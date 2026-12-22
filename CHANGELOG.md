@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Add `MCP_METRICS_ADDR`, which opens a second, plaintext listener for `GET /metrics` with `axiom-server mcp-http`. It is off by default and requires `METRICS_ENABLED=true`. It has no authentication, so bind it to loopback or to a private address. With `METRICS_ENABLED=true` and no address, the command starts as before and logs `mcp.metrics_off`. See [Remote MCP metrics](docs/deployment.md#remote-mcp-metrics).
+
 ## [0.3.2] - 2026-12-22
 
 **Upgrade considerations:**

@@ -453,7 +453,8 @@ In MCP mode, runtime settings are loaded via `internal/config/mcp.go`:
 `axiom-server mcp-http` serves the MCP tools over HTTPS. It loads every HTTP setting that applies to verified callers, quotas and reasoning, plus the settings below. [Remote endpoint](mcp.md#remote-endpoint)
 
 - Other commands ignore these settings, even when their values would fail `mcp-http` startup.
-- `mcp-http` validates `PORT`, `HTTP_LISTENER`, `CORS_ALLOWED_ORIGINS`, `METRICS_ENABLED`, `SWAGGER_ENABLED`, `IDEMPOTENCY_TTL`, `IDEMPOTENCY_MAX_ENTRIES` and `SHUTDOWN_DRAIN_DELAY` but does not use them. `MCP_BIND_ADDR` sets its address and port. It serves no metrics endpoint.
+- `mcp-http` validates `PORT`, `HTTP_LISTENER`, `CORS_ALLOWED_ORIGINS`, `SWAGGER_ENABLED`, `IDEMPOTENCY_TTL`, `IDEMPOTENCY_MAX_ENTRIES` and `SHUTDOWN_DRAIN_DELAY` but does not use them. `MCP_BIND_ADDR` sets its address and port.
+- `METRICS_ENABLED=true` has no effect on `mcp-http` until `MCP_METRICS_ADDR` is set. The command then starts without metrics and logs `mcp.metrics_off`.
 - The command fails before it binds if a setting is missing or invalid. Errors for the MCP settings below omit their values.
 
 Required HTTP settings:
@@ -464,14 +465,17 @@ Required HTTP settings:
 |---|---|---|
 | `MCP_ALLOWED_ORIGINS` | origin of `MCP_PUBLIC_URL` | Comma-separated exact HTTPS origins, at most 32. An explicit list replaces the default. See the notes below. |
 | `MCP_BIND_ADDR` | `127.0.0.1:8443` | A concrete IP address and a port from 1 to 65535. Wildcard (`0.0.0.0`, `::`), host name, multicast and port-0 addresses are rejected. |
+| `MCP_METRICS_ADDR` | `""` (unset) | Address of a plaintext listener that serves only `GET /metrics`. Unset opens none. Requires `METRICS_ENABLED=true`. See the notes below. |
 | `MCP_PUBLIC_URL` | none, required | Absolute `https` URL with a lowercase host, optional port, no credentials, query or fragment, and the path `/mcp`. See the notes below. |
 | `MCP_TLS_CERT_FILE`, `MCP_TLS_KEY_FILE` | none, required | Readable PEM files of at most 1 MiB that hold a matching, unexpired certificate and key. See the notes below. |
 
 - `MCP_ALLOWED_ORIGINS` entries are exact HTTPS origins such as `https://app.example`, with a lowercase host and an optional non-default port. Wildcards, `null`, paths, queries, credentials, duplicates and the default port are rejected.
+- `MCP_METRICS_ADDR` follows the address rules of `MCP_BIND_ADDR` and must differ from it. An IPv4-mapped IPv6 address counts as its IPv4 form. A public IP address is accepted, so read the warning in [Remote MCP metrics](deployment.md#remote-mcp-metrics) first.
 - An explicit `:443` in `MCP_PUBLIC_URL` is accepted and retained in the exact resource identifier and token audience.
-- The listener negotiates TLS 1.2 or newer. Plaintext and proxy-terminated modes are not available.
+- The endpoint negotiates TLS 1.2 or newer. Plaintext and proxy-terminated modes are not available.
 
-The listener uses `REQUEST_TIMEOUT`, `SHUTDOWN_TIMEOUT` and the HTTP read, idle and write timeouts:
+The TLS listener uses `REQUEST_TIMEOUT`, `SHUTDOWN_TIMEOUT` and the HTTP read, idle and write timeouts:
+- The metrics listener uses the same read, idle and write timeouts.
 - `TRUSTED_PROXIES` applies to IP admission as for the HTTP API; without it the direct peer is the client.
 - The command reads the certificate and key at startup, so restart it to rotate them.
 - Load-balanced replicas serve the same public URL and share Redis.
