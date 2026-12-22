@@ -62,6 +62,7 @@ func NewMCPHTTP(cfg config.Config, remote config.MCPHTTP, deps Dependencies, ver
 		origins:   mcpserver.NewOriginPolicy(remote.AllowedOrigins...),
 		authority: strings.ToLower(remote.Authority()),
 	}
+	logKeyRefreshFailures(remote.Verifier, logger)
 	gate := &mcpGate{verifier: remote.Verifier, admission: admission, proxies: m.proxies, metadata: remote.MetadataURL()}
 	curriculum := deps.Curriculum
 	if curriculum == nil {

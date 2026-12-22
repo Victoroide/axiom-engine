@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"slices"
 	"strings"
@@ -35,7 +36,8 @@ var _ mcpserver.Gate = (*mcpGate)(nil)
 
 // Authenticate verifies a bearer token issued for this resource. Missing
 // credentials and invalid tokens receive a challenge that points to the
-// protected resource metadata.
+// protected resource metadata. A token that could not be checked, because no
+// verification keys are available, receives none.
 func (g *mcpGate) Authenticate(w http.ResponseWriter, r *http.Request) (*http.Request, bool) {
 	token, malformed := bearerToken(r.Header)
 	if malformed {
@@ -51,6 +53,9 @@ func (g *mcpGate) Authenticate(w http.ResponseWriter, r *http.Request) (*http.Re
 	if err != nil {
 		if ctx := r.Context(); ctx.Err() != nil {
 			writeMCPCancellation(w, ctx)
+		} else if unavailable, ok := errors.AsType[auth.KeysUnavailableError](err); ok {
+			w.Header().Set("Retry-After", retryAfterSeconds(unavailable))
+			writeMCPJSON(w, http.StatusServiceUnavailable, keysUnavailable)
 		} else {
 			g.unauthorized(w, "invalid_token")
 		}

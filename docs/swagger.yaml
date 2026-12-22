@@ -883,7 +883,8 @@ paths:
           schema:
             $ref: '#/definitions/domain.ErrorResponse'
         "503":
-          description: Shared storage unavailable or server shutdown
+          description: Shared storage or access token keys unavailable, or server
+            shutdown
           headers:
             Retry-After:
               description: Seconds to wait before retrying
@@ -1055,7 +1056,8 @@ paths:
           schema:
             $ref: '#/definitions/domain.ErrorResponse'
         "503":
-          description: Shared storage unavailable or server shutdown
+          description: Shared storage or access token keys unavailable, or server
+            shutdown
           headers:
             Retry-After:
               description: Seconds to wait before retrying
@@ -1212,7 +1214,8 @@ paths:
           schema:
             $ref: '#/definitions/domain.ErrorResponse'
         "503":
-          description: Shared storage unavailable or server shutdown
+          description: Shared storage or access token keys unavailable, or server
+            shutdown
           headers:
             Retry-After:
               description: Seconds to wait before retrying
@@ -1411,7 +1414,8 @@ paths:
           schema:
             $ref: '#/definitions/domain.ErrorResponse'
         "503":
-          description: Shared storage unavailable or server shutdown
+          description: Shared storage or access token keys unavailable, or server
+            shutdown
           headers:
             Retry-After:
               description: Seconds to wait before retrying
@@ -1606,7 +1610,8 @@ paths:
           schema:
             $ref: '#/definitions/domain.ErrorResponse'
         "503":
-          description: Shared storage unavailable or server shutdown
+          description: Shared storage or access token keys unavailable, or server
+            shutdown
           headers:
             Retry-After:
               description: Seconds to wait before retrying

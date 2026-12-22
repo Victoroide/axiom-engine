@@ -347,6 +347,7 @@ func registerAPI(app *fiber.App, cfg config.Config, deps Dependencies, logger *s
 	if cfg.VerifiedAuth == nil {
 		app.Use("/api/v1", limit)
 	} else {
+		logKeyRefreshFailures(cfg.VerifiedAuth, logger)
 		app.Use("/api/v1", verified.authorize)
 	}
 	var resourceLinks *service.ResourceLinkChecker
