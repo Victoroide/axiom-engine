@@ -30,6 +30,7 @@ func TestMCPHTTPTracesContainNoIdentityOrTokens(t *testing.T) {
 		toolCall(t, i, token, "generate_study_plan", planArgs),
 		toolCall(t, i, token, "list_topics", `{}`),
 		toolCall(t, i, token, "get_topic_path", topicArgs),
+		toolCall(t, i, token, "get_next_topics", `{"mastered_topics":["Variables"]}`),
 	} {
 		if reply.Status != http.StatusOK {
 			t.Fatalf("status = %d: %s", reply.Status, reply.Body)
@@ -40,7 +41,8 @@ func TestMCPHTTPTracesContainNoIdentityOrTokens(t *testing.T) {
 	for _, span := range spans {
 		names = append(names, span.Name)
 	}
-	if !strings.Contains(strings.Join(names, "\n"), "tools/call generate_study_plan") || !strings.Contains(strings.Join(names, "\n"), "tools/call list_topics") {
+	joined := strings.Join(names, "\n")
+	if !strings.Contains(joined, "tools/call generate_study_plan") || !strings.Contains(joined, "tools/call list_topics") || !strings.Contains(joined, "tools/call get_next_topics") {
 		t.Fatalf("tool spans are missing: %v", names)
 	}
 	exported := fmt.Sprintf("%+v", spans)

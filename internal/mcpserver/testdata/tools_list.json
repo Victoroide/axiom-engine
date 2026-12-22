@@ -26,6 +26,19 @@
     "outputSchema": "sha256:d316cfbaab94e54f52ac8c1a862abf9297e8f6b02b04327086dead7cf71d6e08",
     "title": "Get cognitive graph"
   },
+  "get_next_topics": {
+    "annotations": {
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get next topics"
+    },
+    "description": "List topics that are not mastered and whose direct prerequisites are all mastered",
+    "inputSchema": "sha256:dde39db6647aab2dd321d54da8161dfbdfe4f8de5909144bc0cf36662e75840b",
+    "name": "get_next_topics",
+    "outputSchema": "sha256:315482996dca880fc4d43dc1bd798b50c3bec45bc03f2b123122b21ad3ff7633",
+    "title": "Get next topics"
+  },
   "get_topic_path": {
     "annotations": {
       "idempotentHint": false,

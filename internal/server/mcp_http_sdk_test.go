@@ -89,7 +89,7 @@ func TestMCPHTTPSDKDiscoversMetadataAndUsesAResourceToken(t *testing.T) {
 		t.Fatalf("discovery result = %+v", info)
 	}
 	tools, err := cs.ListTools(t.Context(), nil)
-	if err != nil || len(tools.Tools) != 4 {
+	if err != nil || len(tools.Tools) != 5 {
 		t.Fatalf("tools=%v err=%v", tools, err)
 	}
 	for _, call := range []*mcp.CallToolParams{
@@ -134,7 +134,7 @@ func TestMCPHTTPSDKFollowsTheDiscoveryScopeChallenge(t *testing.T) {
 	if err != nil || !principal.HasScope("graph:read") || principal.HasScope("plan:generate") {
 		t.Fatalf("discovery retry should have only graph access: %v", err)
 	}
-	if tools, err := cs.ListTools(t.Context(), nil); err != nil || len(tools.Tools) != 4 {
+	if tools, err := cs.ListTools(t.Context(), nil); err != nil || len(tools.Tools) != 5 {
 		t.Fatalf("tools=%v err=%v", tools, err)
 	}
 }

@@ -66,7 +66,7 @@ type RemoteOptions struct {
 // NewRemoteHandler constructs the stateless handler for a protected endpoint.
 // Every request passes the origin policy and the gate before any tool runs.
 // Responses are JSON unless the client prefers an event stream. Only discovery,
-// tool listing and the four tools are served.
+// tool listing and the five tools are served.
 func NewRemoteHandler(cfg config.Config, curriculum *graph.Curriculum, planner service.Planner, logger *slog.Logger, version string, opts RemoteOptions) (http.Handler, error) {
 	if opts.Gate == nil {
 		return nil, errors.New("mcpserver: a remote handler requires a gate")
@@ -104,6 +104,7 @@ var toolScopes = map[string]string{
 	"list_topics":         ScopeGraphRead,
 	"get_topic_path":      ScopeGraphRead,
 	"get_cognitive_graph": ScopeGraphRead,
+	"get_next_topics":     ScopeGraphRead,
 	"generate_study_plan": ScopePlanGenerate,
 }
 
