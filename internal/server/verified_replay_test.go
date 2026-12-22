@@ -29,12 +29,22 @@ func TestVerifiedReplay(t *testing.T) {
 		testVerifiedReplay(t, "redis://"+miniredis.RunT(t).Addr())
 	})
 	t.Run("real Redis", func(t *testing.T) {
-		url := os.Getenv("AXIOM_TEST_REDIS_URL")
-		if url == "" {
-			t.Skip("set AXIOM_TEST_REDIS_URL to run against a Redis server")
-		}
-		testVerifiedReplay(t, url)
+		testVerifiedReplay(t, testRedisURL(t))
 	})
+}
+
+// testRedisURL returns the disposable Redis server of the tests. Without one
+// they are skipped, except in CI, where a skip would hide that they never ran.
+func testRedisURL(t *testing.T) string {
+	t.Helper()
+	url := os.Getenv("AXIOM_TEST_REDIS_URL")
+	if url == "" && os.Getenv("CI") == "true" {
+		t.Fatal("AXIOM_TEST_REDIS_URL must be set in CI to run the Redis tests")
+	}
+	if url == "" {
+		t.Skip("set AXIOM_TEST_REDIS_URL to a disposable Redis server")
+	}
+	return url
 }
 
 func testVerifiedReplay(t *testing.T, redisURL string) {
