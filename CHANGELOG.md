@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - Send a title and hints for each MCP tool in `tools/list`, over stdio and the remote endpoint: `list_topics`, `get_topic_path`, and `get_cognitive_graph` are marked read-only and closed-world, and `generate_study_plan` is marked not read-only, not destructive, and open-world because it calls a model. Hints are information, not permissions. Tool names, inputs, outputs, scopes, and quota do not change.
+- Add the Prometheus counter `axiom_llm_tokens_total{direction="input"|"output"}`, which shows the tokens that model providers report, with `METRICS_ENABLED=true` and without tracing. It is not a bill: calls without reported usage add nothing. See [Cost Controls](docs/operations.md#cost-controls).
 
 ## [0.2.1] - 2026-12-22
 
