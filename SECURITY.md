@@ -74,7 +74,7 @@ With `RESOURCE_LINK_CHECK=true`, both HTTP plan routes and the stdio MCP `genera
 - refuses loopback, private, link-local, multicast, unspecified and IPv6 unique local addresses, IPv4-mapped forms of these addresses, and IANA special-purpose or translation ranges,
 - permits only `http` and `https` on ports 80 and 443,
 - caps redirects at three,
-- sends no cookies or credentials and ignores proxy environment variables,
+- sends no cookies or credentials, ignores proxy environment variables and identifies as `User-Agent: axiom-engine`,
 - shares eight concurrent checks across requests, and includes queue wait in `RESOURCE_LINK_TIMEOUT`.
 
 Client rendering duty: The service filters unsafe URL schemes and removes control characters. Client applications must still treat returned titles and explanations as untrusted text and render them as plain text, not unescaped HTML, to prevent cross-site scripting (XSS) and DOM injection. Escape URLs when placing them in HTML attributes: `'` is returned as `%27`, but other RFC 3986 sub-delimiters such as `&` are returned unencoded.

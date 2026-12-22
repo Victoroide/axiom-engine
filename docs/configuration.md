@@ -309,7 +309,9 @@ A receiver gets only the values below, each capped at 32 KiB on a UTF-8 boundary
 
 Other rules:
 - Each receiver gets its own detached copy of every span, including its resource and instrumentation scope, so content approved for one receiver is removed from the copy sent to the other.
-- The copy for a receiver without consent has all content attributes and GenAI message events removed, including content-named attributes on the resource and instrumentation scope (for example one set through `OTEL_RESOURCE_ATTRIBUTES`). Structural service, scope, parent, timing and status data stay. Spans are not written to disk.
+- The copy for a receiver without consent has all content attributes and GenAI message events removed, including content-named attributes on the resource and instrumentation scope (for example one set through `OTEL_RESOURCE_ATTRIBUTES`).
+  - The content attributes are `gen_ai.prompt`, `gen_ai.completion`, `gen_ai.input.messages`, `gen_ai.output.messages`, `gen_ai.system_instructions`, `gen_ai.tool.definitions`, `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result`, `axiom.topic`, and every attribute that starts with `gen_ai.prompt.`, `gen_ai.completion.`, `input.` or `output.`.
+  - Structural service, scope, parent, timing and status data stay. Spans are not written to disk.
 - When no receiver is allowed, the service does not build prompts, completions, input or output JSON, or topic text. While tracing is on, it still reads token counts from the model call collector, because they are structure and not content.
 - Credentials, principal claims and learner identifiers (`student_id`, `course_id`) are never added to spans. HTTP authorization headers, internal tokens and provider API keys are never captured in span attributes or logged.
 - The setting is read at startup. Remove the list, or set `TRACING_CAPTURE_CONTENT=false`, and restart to stop future capture. Content already sent stays at the receiver.

@@ -131,20 +131,20 @@ Publishing jobs target the protected `release` environment, ensuring registry cr
 
 Published container images include SLSA build provenance attestations and Cosign signatures attached to the multi-architecture index digest.
 
+The examples use version 0.2.0. Replace it with the release you install.
+
 To verify build provenance using the GitHub CLI:
 
 ```sh
-gh attestation verify oci://ghcr.io/victoroide/axiom-engine:<tag> --repo Victoroide/axiom-engine
+gh attestation verify oci://ghcr.io/victoroide/axiom-engine:v0.2.0 --repo Victoroide/axiom-engine
 ```
 
-Use cosign v3 or later.
-
-To verify the Cosign signature against the GitHub Actions OIDC issuer and workflow identity:
+To verify the Cosign signature, use cosign v3 or later. The identity expression must name the exact release tag, with each dot written as `[.]`. An expression that ends in `refs/tags/v` also accepts an image that was signed for another release.
 
 ```sh
-cosign verify ghcr.io/victoroide/axiom-engine:<tag> \
+cosign verify ghcr.io/victoroide/axiom-engine:v0.2.0 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity-regexp '^https://github.com/Victoroide/axiom-engine/.github/workflows/release.yml@refs/tags/v'
+  --certificate-identity-regexp '^https://github[.]com/Victoroide/axiom-engine/[.]github/workflows/release[.]yml@refs/tags/v0[.]2[.]0$'
 ```
 
 ### Supply chain
@@ -407,7 +407,7 @@ Requests that reach the application produce an `http.access` log record with the
 
 A recovered HTTP handler panic emits `panic.recovered` and returns HTTP 500 `internal_error`. A recovered planner panic emits `planner.panic`. Each recovery emits one `ERROR` record with `error_class="internal_error"`, the HTTP or MCP `request_id`, and `trace_id` and `span_id` when available. Standard JSON lines for these records are at most 1024 bytes including the newline. The `request_id` is capped at 128 bytes, the recovered value is omitted, and the record contains zero stack frames. For the responses to a planner panic, see [Planner Panics](operations.md#planner-panics).
 
-The `request.failed` record for pipeline and upstream failures includes `request_id`, `error_class`, and, when known, `topic` capped at 128 characters. This record omits upstream prompt content and error dumps. When hallucinated topics returned by the planner are dropped, a `stage.validation` warning record is emitted with `request_id` and `items_dropped`. When a requested topic has no usable item, a separate `stage.validation` warning carries `request_id` and `topic`.
+The `request.failed` record for pipeline and upstream failures includes `request_id`, `error_class`, and, when known, `topic` capped at 128 characters. This record omits upstream prompt content and error dumps. When hallucinated topics returned by the planner are dropped, a `stage.validation` warning record is emitted with `request_id` and `items_dropped`. When a requested topic has no usable item, a separate `stage.validation` warning carries `request_id` and `topic`. When the output policy drops resources, a `stage.output` warning carries `request_id` and `resources_dropped`.
 
 When a termination signal initiates graceful shutdown, the server emits an `INFO` record `server.shutdown_started` containing:
 - `signal`: signal name string (`terminated` or `interrupt`).
