@@ -4,6 +4,7 @@ package service
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"time"
 
@@ -26,6 +27,10 @@ var ErrCircuitOpen = errors.New("LLM circuit unavailable")
 
 // ErrUpstream identifies a failure of the external planner.
 var ErrUpstream = errors.New("upstream planner failed")
+
+// errLateTopicCut marks a call that the request deadline ended early because it
+// started only after other topics of its plan. It says nothing about the provider.
+var errLateTopicCut = fmt.Errorf("request ended during a later topic: %w", context.DeadlineExceeded)
 
 // TopicRequest carries graph context for a single topic call.
 type TopicRequest struct {
@@ -104,7 +109,7 @@ func breakerSettings(logger *slog.Logger) gobreaker.Settings {
 		Name: "llm", MaxRequests: 2, Interval: 30 * time.Second, Timeout: circuitOpenTimeout,
 		ReadyToTrip: func(c gobreaker.Counts) bool { return c.ConsecutiveFailures >= 3 },
 		IsExcluded: func(err error) bool {
-			return errors.Is(err, context.Canceled) || errors.Is(err, ErrInvalidOutput) || errors.Is(err, ErrUpstreamRejected) || errors.Is(err, ErrPlannerPanic)
+			return errors.Is(err, context.Canceled) || errors.Is(err, ErrInvalidOutput) || errors.Is(err, ErrUpstreamRejected) || errors.Is(err, ErrPlannerPanic) || errors.Is(err, errLateTopicCut)
 		},
 		OnStateChange: func(name string, from, to gobreaker.State) {
 			logger.Warn("circuit_breaker.state_change", "name", name, "from", from.String(), "to", to.String())
@@ -130,77 +135,27 @@ func (p *PreparedPlan) Generate(ctx context.Context, options ...PlanOption) (dom
 		option(&opts)
 	}
 	llmStart := time.Now()
-	eg, egCtx := errgroup.WithContext(ctx)
 	plans := make([][]domain.PlanItem, len(p.topics))
-	for i, prepared := range p.topics {
-		topic, requestIndex := prepared.request.Topic, prepared.index
-		eg.Go(func() (topicErr error) {
-			topicAttrs := []attribute.KeyValue{attribute.Int("axiom.topic.index", requestIndex)}
-			if telemetry.CaptureContent(egCtx) {
-				topicAttrs = append(topicAttrs, attribute.String("axiom.topic", topic))
-			}
-			topicCtx, topicSpan := telemetry.Start(egCtx, "plan.topic", topicAttrs...)
-			defer func() {
-				if topicErr != nil {
-					telemetry.Fail(topicSpan, LLMOutcome(topicErr))
-				}
-				topicSpan.End()
-			}()
-			queueStart := time.Now()
-			queueCtx, queueCancel := context.WithTimeout(topicCtx, s.queueTimeout)
-			err := s.acquirePlannerPermit(queueCtx)
-			queueCancel()
-			topicSpan.SetAttributes(attribute.Float64("axiom.queue_wait_ms", float64(time.Since(queueStart).Microseconds())/1000))
-			s.metrics.ObserveQueueWait(time.Since(queueStart), errors.Is(err, context.DeadlineExceeded) && egCtx.Err() == nil)
-			if err != nil {
-				if egCtx.Err() != nil {
-					return &TopicError{Topic: topic, cause: egCtx.Err()}
-				}
-				return &TopicError{Topic: topic, cause: &UnavailableError{RetryAfter: time.Second}}
-			}
-			started := false
-			defer func() {
-				if !started {
-					s.slots.Release(1)
-				}
-			}()
-			llmCtx, cancel := context.WithTimeout(topicCtx, s.llmTimeout)
-			defer cancel()
-			items, err := s.breaker.Execute(func() (items []domain.PlanItem, callErr error) {
-				callStart := time.Now()
-				defer func() { s.metrics.ObserveLLM(LLMOutcome(callErr), time.Since(callStart)) }()
-				started = true
-				items, callErr = s.generateTopic(llmCtx, prepared.request)
-				if callErr != nil {
-					return nil, callErr
-				}
-				if missing := missingTopic(items, []string{topic}); missing != "" {
-					s.logger.WarnContext(llmCtx, "stage.validation", "request_id", requestIDFromContext(llmCtx), "topic", missing)
-					return nil, ErrInvalidOutput
-				}
-				return items, nil
-			})
-			if started && opts.progress != nil {
-				opts.progress(domain.TopicProgress{Topic: topic, Index: requestIndex, ItemsGenerated: len(items)})
-			}
-			if err != nil {
-				if errors.Is(err, gobreaker.ErrTooManyRequests) {
-					return &TopicError{Topic: topic, cause: &UnavailableError{RetryAfter: time.Second, Err: ErrCircuitOpen}}
-				}
-				if errors.Is(err, gobreaker.ErrOpenState) {
-					return &TopicError{Topic: topic, cause: &UnavailableError{RetryAfter: circuitOpenTimeout, Err: ErrCircuitOpen}}
-				}
-				if errors.Is(err, ErrThrottled) {
-					return &TopicError{Topic: topic, cause: &UnavailableError{RetryAfter: 5 * time.Second, Err: err}}
-				}
-				if errors.Is(err, ErrPlannerPanic) {
-					return &TopicError{Topic: topic, cause: err}
-				}
-				return &TopicError{Topic: topic, cause: errors.Join(ErrUpstream, err)}
-			}
+	next := 0
+	// Until the circuit is closed, run one topic at a time. A refused topic fails
+	// the plan and cancels its running siblings, so a plan with more topics than
+	// free probe slots would cancel its own probes and never close the circuit.
+	// An open circuit can become half-open while a topic waits for its permit.
+	for next < len(p.topics) && s.breaker.State() != gobreaker.StateClosed {
+		items, err := p.generateTopic(ctx, p.topics[next], next > 0, opts)
+		if err != nil {
+			return domain.PlanResponse{}, err
+		}
+		plans[next] = items
+		next++
+	}
+	eg, egCtx := errgroup.WithContext(ctx)
+	for i := next; i < len(p.topics); i++ {
+		eg.Go(func() error {
+			items, err := p.generateTopic(egCtx, p.topics[i], next > 0, opts)
 			// Each goroutine owns one result index; completion order cannot change priorities.
 			plans[i] = items
-			return nil
+			return err
 		})
 	}
 	if err := eg.Wait(); err != nil {
@@ -237,6 +192,84 @@ func (p *PreparedPlan) Generate(ctx context.Context, options ...PlanOption) (dom
 		return domain.PlanResponse{}, &TopicError{Topic: missing, cause: ErrInvalidOutput}
 	}
 	return domain.PlanResponse{StudentID: req.StudentID, CourseID: req.CourseID, Items: validated, Meta: domain.PipelineMeta{SubgraphTuples: p.edges, TopicsProcessed: len(req.FailedTopics), ItemsGenerated: countTotalItems(plans), ItemsValidated: len(validated), ItemsDropped: dropped, ItemsSkippedMastered: p.skipped, ResourcesUnreachable: unreachable, LLMLatencyMs: llmLatency.Milliseconds(), TotalLatencyMs: time.Since(p.start).Milliseconds()}}, nil
+}
+
+// generateTopic runs one topic behind the queue, the circuit and the model timeout.
+// A later topic is one that starts only after others of its plan have finished.
+func (p *PreparedPlan) generateTopic(ctx context.Context, prepared preparedTopic, later bool, opts planOptions) (_ []domain.PlanItem, topicErr error) {
+	s := p.service
+	topic, requestIndex := prepared.request.Topic, prepared.index
+	topicAttrs := []attribute.KeyValue{attribute.Int("axiom.topic.index", requestIndex)}
+	if telemetry.CaptureContent(ctx) {
+		topicAttrs = append(topicAttrs, attribute.String("axiom.topic", topic))
+	}
+	topicCtx, topicSpan := telemetry.Start(ctx, "plan.topic", topicAttrs...)
+	defer func() {
+		if topicErr != nil {
+			telemetry.Fail(topicSpan, LLMOutcome(topicErr))
+		}
+		topicSpan.End()
+	}()
+	queueStart := time.Now()
+	queueCtx, queueCancel := context.WithTimeout(topicCtx, s.queueTimeout)
+	err := s.acquirePlannerPermit(queueCtx)
+	queueCancel()
+	topicSpan.SetAttributes(attribute.Float64("axiom.queue_wait_ms", float64(time.Since(queueStart).Microseconds())/1000))
+	s.metrics.ObserveQueueWait(time.Since(queueStart), errors.Is(err, context.DeadlineExceeded) && ctx.Err() == nil)
+	if err != nil {
+		if ctx.Err() != nil {
+			return nil, &TopicError{Topic: topic, cause: ctx.Err()}
+		}
+		return nil, &TopicError{Topic: topic, cause: &UnavailableError{RetryAfter: time.Second}}
+	}
+	started := false
+	defer func() {
+		if !started {
+			s.slots.Release(1)
+		}
+	}()
+	// A later topic lost time to other calls of its plan, so the request deadline
+	// can leave it less than the model timeout.
+	requestEnd, limited := ctx.Deadline()
+	shortened := later && limited && time.Until(requestEnd) < s.llmTimeout
+	llmCtx, cancel := context.WithTimeout(topicCtx, s.llmTimeout)
+	defer cancel()
+	items, err := s.breaker.Execute(func() (items []domain.PlanItem, callErr error) {
+		callStart := time.Now()
+		defer func() { s.metrics.ObserveLLM(LLMOutcome(callErr), time.Since(callStart)) }()
+		started = true
+		items, callErr = s.generateTopic(llmCtx, prepared.request)
+		if shortened && ctx.Err() != nil && errors.Is(callErr, context.DeadlineExceeded) {
+			return nil, errLateTopicCut
+		}
+		if callErr != nil {
+			return nil, callErr
+		}
+		if missing := missingTopic(items, []string{topic}); missing != "" {
+			s.logger.WarnContext(llmCtx, "stage.validation", "request_id", requestIDFromContext(llmCtx), "topic", missing)
+			return nil, ErrInvalidOutput
+		}
+		return items, nil
+	})
+	if started && opts.progress != nil {
+		opts.progress(domain.TopicProgress{Topic: topic, Index: requestIndex, ItemsGenerated: len(items)})
+	}
+	if err != nil {
+		if errors.Is(err, gobreaker.ErrTooManyRequests) {
+			return nil, &TopicError{Topic: topic, cause: &UnavailableError{RetryAfter: time.Second, Err: ErrCircuitOpen}}
+		}
+		if errors.Is(err, gobreaker.ErrOpenState) {
+			return nil, &TopicError{Topic: topic, cause: &UnavailableError{RetryAfter: circuitOpenTimeout, Err: ErrCircuitOpen}}
+		}
+		if errors.Is(err, ErrThrottled) {
+			return nil, &TopicError{Topic: topic, cause: &UnavailableError{RetryAfter: 5 * time.Second, Err: err}}
+		}
+		if errors.Is(err, ErrPlannerPanic) {
+			return nil, &TopicError{Topic: topic, cause: err}
+		}
+		return nil, &TopicError{Topic: topic, cause: errors.Join(ErrUpstream, err)}
+	}
+	return items, nil
 }
 
 func (s *ReasoningService) acquirePlannerPermit(ctx context.Context) error {
