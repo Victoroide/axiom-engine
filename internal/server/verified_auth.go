@@ -77,7 +77,7 @@ func (a *verifiedAccess) authorize(c fiber.Ctx) error {
 	if parserError {
 		endpoint = a.rejectedOperation(c)
 	}
-	if endpoint == nil || endpoint.Name == "" {
+	if endpoint == nil {
 		return c.Next()
 	}
 	scope, _, _ := strings.Cut(endpoint.Name, "/")
@@ -96,7 +96,11 @@ func (a *verifiedAccess) authorize(c fiber.Ctx) error {
 	case ctx.Err() != nil:
 		return api.WriteRequestCancellation(c, ctx)
 	case errors.Is(err, auth.ErrInsufficientScope):
-		c.Set("WWW-Authenticate", `Bearer error="insufficient_scope", scope="`+scope+`"`)
+		challenge := `Bearer error="insufficient_scope"`
+		if scope != "" {
+			challenge += `, scope="` + scope + `"`
+		}
+		c.Set("WWW-Authenticate", challenge)
 		return c.Status(fiber.StatusForbidden).JSON(domain.ErrorResponse{Error: "insufficient_scope", Details: "access token lacks the required scope"})
 	case noKeys:
 		c.Set(fiber.HeaderRetryAfter, retryAfterSeconds(unavailable))

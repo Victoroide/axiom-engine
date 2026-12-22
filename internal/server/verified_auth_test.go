@@ -18,6 +18,7 @@ import (
 	"time"
 
 	jose "github.com/go-jose/go-jose/v4"
+	"github.com/gofiber/fiber/v3"
 
 	"github.com/Victoroide/axiom-engine/internal/auth"
 	"github.com/Victoroide/axiom-engine/internal/config"
@@ -283,5 +284,75 @@ func TestWireVerifiedAuthorization(t *testing.T) {
 				t.Errorf("shared IP budget status=%d, planner calls=%d", resp.StatusCode, calls.Load())
 			}
 		})
+	}
+}
+
+func TestWireVerifiedUnnamedRouteIsRefused(t *testing.T) {
+	if !runWireSubprocess(t) {
+		return
+	}
+	for _, listener := range []config.HTTPListener{config.HTTPListenerFiber, config.HTTPListenerNetHTTP} {
+		t.Run(string(listener), func(t *testing.T) {
+			cfg, fixture := newVerifiedFixture(t, false)
+			cfg.HTTPListener = listener
+			app := newTestApp(t, cfg, nil, nil)
+			var calls atomic.Int32
+			app.Get("/api/v1/unnamed", func(c fiber.Ctx) error {
+				calls.Add(1)
+				return c.SendStatus(http.StatusOK)
+			})
+			addr, _, _ := serveWireApp(t, cfg, app, nil)
+			conn := addr.dial(t)
+			valid := http.Header{"Authorization": {"Bearer " + fixture.token(t, fixture.signer, "tenant", "caller", "graph:read plan:generate")}}
+			for _, tc := range []struct {
+				name, method, path string
+				headers            http.Header
+				status             int
+			}{
+				{"unnamed without a token", http.MethodGet, "/api/v1/unnamed", nil, http.StatusUnauthorized},
+				{"unnamed with a valid token", http.MethodGet, "/api/v1/unnamed", valid, http.StatusForbidden},
+				{"unknown path without a token", http.MethodGet, "/api/v1/unknown", nil, http.StatusNotFound},
+				{"unknown path with a valid token", http.MethodGet, "/api/v1/unknown", valid, http.StatusNotFound},
+				{"wrong method without a token", http.MethodGet, wirePlan, nil, http.StatusMethodNotAllowed},
+				{"wrong method with a valid token", http.MethodGet, wirePlan, valid, http.StatusMethodNotAllowed},
+				{"named with a valid token", http.MethodGet, "/api/v1/topics", valid, http.StatusOK},
+			} {
+				resp, body := conn.exchange(t, tc.method, tc.path, "", tc.headers)
+				if resp.StatusCode != tc.status {
+					t.Errorf("%s: status=%d want=%d body=%s", tc.name, resp.StatusCode, tc.status, body)
+				}
+				// There is no scope to ask for, so the challenge names none.
+				if challenge := resp.Header.Get("WWW-Authenticate"); tc.status == http.StatusForbidden && challenge != `Bearer error="insufficient_scope"` {
+					t.Errorf("%s: WWW-Authenticate=%s", tc.name, challenge)
+				}
+			}
+			if calls.Load() != 0 {
+				t.Errorf("the unnamed route ran %d times", calls.Load())
+			}
+		})
+	}
+}
+
+func TestWirePublicRoutesNeedNoToken(t *testing.T) {
+	if !runWireSubprocess(t) {
+		return
+	}
+	verified, _ := newVerifiedFixture(t, false)
+	shared := defaultConfig(t)
+	shared.AuthDisabled, shared.InternalToken = false, strings.Repeat("s", 32)
+	for mode, cfg := range map[string]config.Config{"disabled": defaultConfig(t), "shared": shared, "verified": verified} {
+		for _, listener := range []config.HTTPListener{config.HTTPListenerFiber, config.HTTPListenerNetHTTP} {
+			t.Run(mode+" "+string(listener), func(t *testing.T) {
+				cfg.HTTPListener, cfg.MetricsEnabled = listener, true
+				addr, _, _ := startWireApp(t, cfg, nil, nil)
+				conn := addr.dial(t)
+				for _, path := range []string{"/health", "/livez", "/readyz", "/metrics", "/swagger/doc.json", "/swagger/index.html"} {
+					resp, body := conn.exchange(t, http.MethodGet, path, "", nil)
+					if resp.StatusCode != http.StatusOK || resp.Header.Get("WWW-Authenticate") != "" {
+						t.Errorf("%s: status=%d body=%.200s", path, resp.StatusCode, body)
+					}
+				}
+			})
+		}
 	}
 }

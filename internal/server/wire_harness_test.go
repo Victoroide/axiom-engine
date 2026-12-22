@@ -71,7 +71,11 @@ func startWireApp(t *testing.T, cfg config.Config, planner fakePlanner, logs io.
 
 func startWireAppAfter(t *testing.T, cfg config.Config, planner fakePlanner, logs io.Writer, allowAccept <-chan struct{}) (wireAddress, context.CancelFunc, <-chan error) {
 	t.Helper()
-	app := newTestApp(t, cfg, planner, logs)
+	return serveWireApp(t, cfg, newTestApp(t, cfg, planner, logs), allowAccept)
+}
+
+func serveWireApp(t *testing.T, cfg config.Config, app *fiber.App, allowAccept <-chan struct{}) (wireAddress, context.CancelFunc, <-chan error) {
+	t.Helper()
 	ready := make(chan wireAddress, 1)
 	app.Hooks().OnListen(func(data fiber.ListenData) error {
 		ready <- wireAddress(net.JoinHostPort(data.Host, data.Port))
