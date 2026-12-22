@@ -631,6 +631,8 @@ These log records report the listener:
 - `mcp.metrics_off` at `WARN`: `METRICS_ENABLED=true` is set without `MCP_METRICS_ADDR`. `detail` names the missing setting.
 - `mcp.metrics_failed` at `ERROR`: the listener stopped while the command was running. `error` is the cause. The endpoint keeps serving tools, so restart the command to restore metrics.
 
+Example Prometheus alert rules for the `axiom-engine` and `axiom-engine-mcp` jobs are in [axiom-engine.rules.yml](../examples/prometheus/axiom-engine.rules.yml). See [Alert rules](operations.md#alert-rules) for how to load and tune them.
+
 ### Replicas and shared storage
 
 In deployments running multiple service replicas behind a load balancer, configure `REDIS_URL` with a shared Redis endpoint (`redis://` or TLS `rediss://`) reachable by all instances:
