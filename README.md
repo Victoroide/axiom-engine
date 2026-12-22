@@ -8,34 +8,7 @@
 [![Latest Release](https://img.shields.io/github/v/release/Victoroide/axiom-engine)](https://github.com/Victoroide/axiom-engine/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-AxiomEngine is a Go microservice that generates personalized, prerequisite-ordered adaptive study plans from student assessment deficits. It combines an in-memory curriculum knowledge graph with inference executed through a configurable model provider (defaulting to Amazon Bedrock, with support for OpenAI, Anthropic, Google AI, Ollama, and generic OpenAI-compatible endpoints) via a generated BAML client. The service exposes HTTP endpoints for study plan generation, real-time Server-Sent Events (SSE) streaming, cognitive shadow graph visualization, curriculum topic queries, and system health probes, as well as a Model Context Protocol (MCP) server over standard input and output (`axiom-server mcp`) exposing reasoning and curriculum tools.
-
-## Table of Contents
-
-- [Features](#features)
-- [Request Path](#request-path)
-- [Installation](#installation)
-  - [Container Image](#container-image)
-  - [Release Archives](#release-archives)
-  - [Building from Source](#building-from-source)
-- [Quick Start](#quick-start)
-  - [Docker Compose](#docker-compose)
-  - [Local Development](#local-development)
-- [Configuration Summary](#configuration-summary)
-- [Usage](#usage)
-  - [Health Check](#health-check)
-  - [Cognitive Shadow Graph](#cognitive-shadow-graph)
-  - [Adaptive Study Plan](#adaptive-study-plan)
-  - [Adaptive Study Plan Streaming](#adaptive-study-plan-streaming)
-  - [Curriculum Topics](#curriculum-topics)
-  - [Model Context Protocol (MCP) Stdio Server](#model-context-protocol-mcp-stdio-server)
-- [Limitations](#limitations)
-- [Roadmap](#roadmap)
-- [Documentation](#documentation)
-- [Contributing and Support](#contributing-and-support)
-- [Citation](#citation)
-- [Acknowledgements](#acknowledgements)
-- [License](#license)
+AxiomEngine is a Go microservice that generates personalized, prerequisite-ordered adaptive study plans from student assessment deficits. It combines an in-memory curriculum knowledge graph with inference executed through a configurable model provider (defaulting to Amazon Bedrock, with support for OpenAI, Anthropic, Google AI, Ollama, and generic OpenAI-compatible endpoints) via a generated BAML client. The service exposes HTTP endpoints for study plan generation, real-time Server-Sent Events (SSE) streaming, cognitive shadow graph visualization, curriculum topic queries, and system health probes, as well as a Model Context Protocol (MCP) server over standard input and output (`axiom-server mcp`) and, with `axiom-server mcp-http`, to authenticated remote callers, exposing reasoning and curriculum tools.
 
 ## Features
 
@@ -49,7 +22,7 @@ AxiomEngine is a Go microservice that generates personalized, prerequisite-order
 - **Curriculum topic listing**: Exposes endpoints to inspect curriculum topics and retrieve full study-ordered prerequisite chains without model provider calls.
 - **Learner mastery filtering**: Incorporates known mastered concepts into requests to omit mastered prerequisites from recommendations while preserving complete prerequisite chains.
 - **Cognitive shadow graphs**: Computes graph neighborhoods classifying concepts into failed, learning, mastered, and unassessed states for frontend visualization.
-- **Model Context Protocol (MCP)**: Runs as an MCP server over standard input and output (`axiom-server mcp`), exposing reasoning and curriculum tools to MCP-compatible clients.
+- **Model Context Protocol (MCP)**: Runs as an MCP server over standard input and output (`axiom-server mcp`) and, with `axiom-server mcp-http`, to authenticated remote callers, exposing reasoning and curriculum tools to MCP-compatible clients.
 - **Distributed tracing**: Exports OpenTelemetry traces over OTLP/HTTP to generic collectors or LangSmith, supporting span hierarchy correlation. Prompt and completion content is sent only to receivers named in `TRACING_CONTENT_DESTINATIONS`.
 - **Hallucination validation**: Verifies model outputs against known graph nodes, dropping unrecognized concepts and concepts outside the requested topics and their prerequisites before assigning priorities.
 - **HTTP token authentication**. Choose a shared token with rotation support or signed access tokens with route scopes and caller-isolated replay.
@@ -64,33 +37,35 @@ AxiomEngine is a Go microservice that generates personalized, prerequisite-order
 
 ## Installation
 
+The examples use version 0.2.0. Replace it with the release you install.
+
 ### Container Image
 
 Multi-architecture container images (`linux/amd64` and `linux/arm64`) are published to GitHub Packages at `ghcr.io/victoroide/axiom-engine`.
 
 Published releases include the following tag formats:
-- Full release tag: `ghcr.io/victoroide/axiom-engine:v1.2.3`
-- Semantic version tag: `ghcr.io/victoroide/axiom-engine:1.2.3`
-- Minor version tag: `ghcr.io/victoroide/axiom-engine:1.2`
+- Full release tag: `ghcr.io/victoroide/axiom-engine:v0.2.0`
+- Semantic version tag: `ghcr.io/victoroide/axiom-engine:0.2.0`
+- Minor version tag: `ghcr.io/victoroide/axiom-engine:0.2`
 
 Pull an image using Docker:
 
 ```sh
-docker pull ghcr.io/victoroide/axiom-engine:v1.2.3
+docker pull ghcr.io/victoroide/axiom-engine:v0.2.0
 ```
 
 Verify SLSA build provenance using the GitHub CLI:
 
 ```sh
-gh attestation verify oci://ghcr.io/victoroide/axiom-engine:v1.2.3 --repo Victoroide/axiom-engine
+gh attestation verify oci://ghcr.io/victoroide/axiom-engine:v0.2.0 --repo Victoroide/axiom-engine
 ```
 
 Verify the Cosign signature against the release workflow identity:
 
 ```sh
-cosign verify ghcr.io/victoroide/axiom-engine:v1.2.3 \
+cosign verify ghcr.io/victoroide/axiom-engine:v0.2.0 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity-regexp '^https://github[.]com/Victoroide/axiom-engine/[.]github/workflows/release[.]yml@refs/tags/v1[.]2[.]3$'
+  --certificate-identity-regexp '^https://github[.]com/Victoroide/axiom-engine/[.]github/workflows/release[.]yml@refs/tags/v0[.]2[.]0$'
 ```
 
 ### Release Archives
@@ -98,7 +73,7 @@ cosign verify ghcr.io/victoroide/axiom-engine:v1.2.3 \
 Standalone native executable archives are attached to GitHub releases for `linux/amd64`, `linux/arm64`, and `darwin/arm64`. Each archive contains the `axiom-server-launch` launcher, the stripped `axiom-server` binary, the verified native BAML CFFI shared library, `LICENSE`, and `README.md`.
 
 Each release attaches:
-- `axiom-engine_<version>_<os>_<arch>.tar.gz` (where `<version>` omits the leading `v`, for example `axiom-engine_1.2.3_linux_amd64.tar.gz`)
+- `axiom-engine_<version>_<os>_<arch>.tar.gz` (where `<version>` omits the leading `v`, for example `axiom-engine_0.2.0_linux_amd64.tar.gz`)
 - `checksums.txt` (SHA-256 digests of all platform archives)
 - `checksums.txt.sigstore.json` (Cosign keyless signature bundle verifying `checksums.txt`)
 - `axiom-engine_<version>.sigstore.json` (Sigstore bundle containing SLSA build provenance)
@@ -107,10 +82,10 @@ Each release attaches:
 Download release assets using the GitHub CLI:
 
 ```sh
-gh release download v1.2.3 --repo Victoroide/axiom-engine \
+gh release download v0.2.0 --repo Victoroide/axiom-engine \
   --pattern 'axiom-engine_*.tar.gz' \
   --pattern 'checksums.txt*' \
-  --pattern 'axiom-engine_1.2.3.sigstore.json'
+  --pattern 'axiom-engine_0.2.0.sigstore.json'
 ```
 
 Verify the archive checksums:
@@ -126,7 +101,7 @@ Verify the signature of `checksums.txt` using Cosign:
 ```sh
 cosign verify-blob \
   --bundle checksums.txt.sigstore.json \
-  --certificate-identity-regexp '^https://github[.]com/Victoroide/axiom-engine/[.]github/workflows/release[.]yml@refs/tags/v1[.]2[.]3$' \
+  --certificate-identity-regexp '^https://github[.]com/Victoroide/axiom-engine/[.]github/workflows/release[.]yml@refs/tags/v0[.]2[.]0$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   checksums.txt
 ```
@@ -134,7 +109,7 @@ cosign verify-blob \
 Verify archive build provenance using the GitHub CLI:
 
 ```sh
-gh attestation verify axiom-engine_1.2.3_linux_amd64.tar.gz --repo Victoroide/axiom-engine
+gh attestation verify axiom-engine_0.2.0_linux_amd64.tar.gz --repo Victoroide/axiom-engine
 ```
 
 For Cosign provenance verification instructions, see [docs/deployment.md](docs/deployment.md#release-archives).
@@ -198,7 +173,7 @@ The compiled binary is written to `bin/axiom-server`.
 cp .env.example .env
 ```
 
-Generate an internal token and set `AXIOM_INTERNAL_TOKEN=<generated value>` in `.env`:
+In `.env`, uncomment `AXIOM_INTERNAL_TOKEN` and set it to a new value:
 
 ```sh
 openssl rand -hex 32
@@ -216,7 +191,7 @@ The container runs as non-root UID/GID `65532:65532` and binds port 8080 to loop
 
 ### Local Development
 
-Prerequisites: Go 1.27.5, CGO toolchain, and provider credentials.
+Prerequisites: Go 1.27.5, a C compiler, `curl`, `shasum`, `openssl` and provider credentials. The first `make run` downloads the native library.
 
 1. Set the required provider credentials and service token:
 
