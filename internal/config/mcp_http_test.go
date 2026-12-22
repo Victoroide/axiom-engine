@@ -215,6 +215,59 @@ func TestLoadMCPHTTPBindAddress(t *testing.T) {
 	}
 }
 
+func TestLoadMCPHTTPMetricsAddress(t *testing.T) {
+	const (
+		notConcrete = "MCP_METRICS_ADDR must be a concrete IP address and a port from 1 to 65535, not a wildcard"
+		sameAsBind  = "MCP_METRICS_ADDR must differ from MCP_BIND_ADDR"
+		notEnabled  = "MCP_METRICS_ADDR requires METRICS_ENABLED=true"
+	)
+	for _, tc := range []struct {
+		name, value, bind, enabled, want string
+	}{
+		{name: "unset"},
+		{name: "unset with metrics enabled", enabled: "true"},
+		{name: "loopback", value: "127.0.0.1:9090", enabled: "true"},
+		{name: "IPv6 address", value: "[2001:db8::1]:9090", enabled: "true"},
+		{name: "public address", value: "192.0.2.10:9090", enabled: "true"},
+		{name: "default bind address on another port", value: "127.0.0.1:8444", enabled: "true"},
+		{name: "bind port on another address", value: "127.0.0.2:8443", enabled: "true"},
+		{name: "IPv4 wildcard", value: "0.0.0.0:9090", enabled: "true", want: notConcrete},
+		{name: "IPv6 wildcard", value: "[::]:9090", enabled: "true", want: notConcrete},
+		{name: "mapped wildcard", value: "[::ffff:0.0.0.0]:9090", enabled: "true", want: notConcrete},
+		{name: "empty host", value: ":9090", enabled: "true", want: notConcrete},
+		{name: "host name", value: "canary-host:9090", enabled: "true", want: notConcrete},
+		{name: "no port", value: "127.0.0.1", enabled: "true", want: notConcrete},
+		{name: "port zero", value: "127.0.0.1:0", enabled: "true", want: notConcrete},
+		{name: "port too large", value: "127.0.0.1:65536", enabled: "true", want: notConcrete},
+		{name: "multicast", value: "224.0.0.1:9090", enabled: "true", want: notConcrete},
+		{name: "whitespace", value: " 127.0.0.1:9090", enabled: "true", want: notConcrete},
+		{name: "default bind address", value: "127.0.0.1:8443", enabled: "true", want: sameAsBind},
+		{name: "configured bind address", value: "192.0.2.10:9443", bind: "192.0.2.10:9443", enabled: "true", want: sameAsBind},
+		{name: "mapped form of the bind address", value: "[::ffff:127.0.0.1]:8443", enabled: "true", want: sameAsBind},
+		{name: "bind address in mapped form", value: "127.0.0.1:9443", bind: "[::ffff:127.0.0.1]:9443", enabled: "true", want: sameAsBind},
+		{name: "other spelling of the bind address", value: "[2001:db8:0:0::1]:9443", bind: "[2001:db8::1]:9443", enabled: "true", want: sameAsBind},
+		{name: "metrics unset", value: "127.0.0.1:9090", want: notEnabled},
+		{name: "metrics disabled", value: "127.0.0.1:9090", enabled: "false", want: notEnabled},
+		{name: "invalid before same", value: "0.0.0.0:8443", want: notConcrete},
+		{name: "same before disabled", value: "127.0.0.1:8443", want: sameAsBind},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env := mcpHTTPEnv(t)
+			env["MCP_METRICS_ADDR"], env["MCP_BIND_ADDR"], env["METRICS_ENABLED"] = tc.value, tc.bind, tc.enabled
+			cfg, remote, err := loadMCPHTTP(env)
+			if tc.want != "" {
+				if err == nil || err.Error() != tc.want {
+					t.Fatalf("error = %v, want %q", err, tc.want)
+				}
+				return
+			}
+			if err != nil || remote.MetricsAddr != tc.value || cfg.MetricsEnabled != (tc.enabled == "true") {
+				t.Fatalf("metrics=%q enabled=%t err=%v", remote.MetricsAddr, cfg.MetricsEnabled, err)
+			}
+		})
+	}
+}
+
 func TestLoadMCPHTTPAllowedOrigins(t *testing.T) {
 	for _, tc := range []struct {
 		name, value string
@@ -338,6 +391,7 @@ func TestMCPHTTPSettingsDoNotAffectOtherCommands(t *testing.T) {
 			env := map[string]string{
 				"AXIOM_AUTH_DISABLED": "true", "MCP_PUBLIC_URL": "not a url", "MCP_BIND_ADDR": "0.0.0.0:0",
 				"MCP_TLS_CERT_FILE": "/nonexistent", "MCP_TLS_KEY_FILE": "/nonexistent", "MCP_ALLOWED_ORIGINS": "*",
+				"MCP_METRICS_ADDR": "invalid",
 			}
 			if _, err := load.fn(func(key string) string { return env[key] }); err != nil {
 				t.Fatal(err)

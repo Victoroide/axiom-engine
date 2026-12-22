@@ -38,6 +38,8 @@ type MCPHTTP struct {
 	Issuer string
 	// BindAddr is a concrete IP address and nonzero port.
 	BindAddr string
+	// MetricsAddr is the plaintext metrics address. Empty opens no metrics listener.
+	MetricsAddr string
 	// Certificate is the listener's TLS certificate and key.
 	Certificate tls.Certificate
 	// AllowedOrigins lists exact HTTPS browser origins.
@@ -89,6 +91,18 @@ func LoadMCPHTTP(getenv func(string) string) (Config, MCPHTTP, error) {
 			return Config{}, MCPHTTP{}, errors.New("MCP_BIND_ADDR must be a concrete IP address and a port from 1 to 65535, not a wildcard")
 		}
 		remote.BindAddr = value
+	}
+	if value := getenv("MCP_METRICS_ADDR"); value != "" {
+		if !concreteBindAddr(value) {
+			return Config{}, MCPHTTP{}, errors.New("MCP_METRICS_ADDR must be a concrete IP address and a port from 1 to 65535, not a wildcard")
+		}
+		if sameBindAddr(value, remote.BindAddr) {
+			return Config{}, MCPHTTP{}, errors.New("MCP_METRICS_ADDR must differ from MCP_BIND_ADDR")
+		}
+		if !c.MetricsEnabled {
+			return Config{}, MCPHTTP{}, errors.New("MCP_METRICS_ADDR requires METRICS_ENABLED=true")
+		}
+		remote.MetricsAddr = value
 	}
 	if remote.AllowedOrigins, err = parseMCPOrigins(getenv("MCP_ALLOWED_ORIGINS"), public); err != nil {
 		return Config{}, MCPHTTP{}, err
@@ -199,6 +213,13 @@ func concreteBindAddr(value string) bool {
 	}
 	ip := address.Addr().WithZone("").Unmap()
 	return !ip.IsUnspecified() && !ip.IsMulticast()
+}
+
+// sameBindAddr compares two addresses that concreteBindAddr accepted. An
+// IPv4-mapped IPv6 address opens the same socket as its IPv4 form.
+func sameBindAddr(a, b string) bool {
+	first, second := netip.MustParseAddrPort(a), netip.MustParseAddrPort(b)
+	return first.Port() == second.Port() && first.Addr().Unmap() == second.Addr().Unmap()
 }
 
 func loadMCPCertificate(certFile, keyFile string) (tls.Certificate, error) {
