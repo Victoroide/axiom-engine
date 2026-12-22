@@ -191,16 +191,19 @@ When using non-Bedrock providers, AWS credentials, regions, and SDK retry option
 Tagging a commit with `v*` or manually dispatching `.github/workflows/release.yml` initiates the release pipeline.
 
 The release workflow performs the following steps:
-1. **Verification**: runs `make lint test`. A release, or a dry run with native inventories, also runs `make docker-build container-smoke`. A release also confirms that the release commit is an ancestor of `origin/main` (`git merge-base --is-ancestor "$GITHUB_SHA" origin/main`).
+1. **Verification**: checks that [CHANGELOG.md](../CHANGELOG.md) has a section for the release tag (or the version in [CITATION.cff](../CITATION.cff) on a non-tag dry run) and runs `make lint test`. A release stops if its tag is already published, and confirms that the release commit is an ancestor of `origin/main` (`git merge-base --is-ancestor "$GITHUB_SHA" origin/main`). A release, or a dry run with native inventories, also runs `make docker-build container-smoke`.
 2. **Native platform builds**: builds each image natively on `ubuntu-latest` (`linux/amd64`) and `ubuntu-24.04-arm` (`linux/arm64`) with Docker CE installed by the workflow (version pinned in `.github/workflows/release.yml`) and without QEMU. It loads each image into a containerd image store and runs the container smoke test against it.
    - A dry run (`dry_run: true`) exports an OCI archive and publishes nothing.
    - A release pushes the tested image as `ghcr.io/victoroide/axiom-engine:<commit SHA>-<arch>`, checks that the pushed digest equals the built one, and uploads the digest as an artifact. The two candidate tags stay in the registry.
 3. **Platform merge**: waits for all three release archives to pass verification, downloads the platform digests and creates the multi-architecture manifest list using `docker buildx imagetools create` with semantic version tags (`:<tag>`, `:<version>`, `:<major>.<minor>` and `:latest`).
 4. **Provenance attestation**: generates and signs SLSA build provenance attestations for the merged index digest using `actions/attest-build-provenance`.
 5. **Cosign signing**: signs the merged index digest using keyless signing with Sigstore Cosign and GitHub Actions OIDC identity.
-6. **Release**: creates the GitHub release corresponding to the tag and generates release notes.
-7. **Release archives**: signs `checksums.txt` with Cosign and uploads the platform archives, `checksums.txt` and its signature bundle to the release (see [Release archives](#release-archives)).
-8. **Provenance**: generates SLSA build provenance for the archives using `actions/attest-build-provenance` and attaches the Sigstore bundle and DSSE envelope to the release.
+6. **Release**: creates a draft GitHub release for the tag with the matching section of [CHANGELOG.md](../CHANGELOG.md) as its notes, refreshes the notes if one draft already exists, and stops if the release is already published or has more than one draft.
+7. **Release archives**: checks that the release is a single draft, signs `checksums.txt` with Cosign and uploads the platform archives, `checksums.txt` and its signature bundle with `--clobber` (see [Release archives](#release-archives)).
+8. **Provenance**: generates SLSA build provenance for the archives using `actions/attest-build-provenance`, checks that the release is a single draft and attaches the Sigstore bundle and DSSE envelope with `--clobber`.
+9. **Publish release**: checks that the release is a single draft with seven attached files and publishes it (`gh release edit --tag <tag> --verify-tag --draft=false`).
+
+Archive and checksum artifacts expire after one day, so rerunning failed jobs works within one day; after that, run all jobs again, which publishes a new container image index.
 
 Publishing jobs target the protected `release` environment, ensuring registry credentials and OIDC signing permissions are restricted to verified tag references.
 
