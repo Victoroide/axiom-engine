@@ -285,6 +285,12 @@ The service exposes these Prometheus metrics:
   - Missing usable output for a requested topic is recorded as `invalid_output`.
   - Queue rejections and calls blocked by an open circuit breaker do not dispatch upstream calls, so these counts exclude them.
 - `axiom_llm_duration_seconds{outcome}`: Histogram of dispatched upstream call duration in seconds until completion or enforced deadline cancellation. Buckets are `0.05, 0.1, 0.25, 0.5, 1, 2, 4, 8, 12, 16, 20, 30` seconds.
+- `axiom_llm_tokens_total{direction}`: Counter of the tokens that model providers report for dispatched calls. It does not need tracing. The fixed directions `input` and `output` both start at 0.
+  - Each call adds its reported usage once, including a call whose output the service rejects. Attempts that the AWS SDK retries belong to one call and report no usage of their own.
+  - A timeout or a cancellation cancels the provider call, which then adds nothing even if the provider bills it. Only a reply that had already arrived is still counted.
+  - A provider error, a reply without usage, and a reply that the native client cannot read, for example one without any choice or content block, add nothing. Servers behind `ollama` and `openai-generic` can omit usage.
+  - For `google-ai`, `output` leaves out thinking tokens, which the API reports in a separate field.
+  - The counter is not a bill. See [Cost Controls](operations.md#cost-controls).
 - `axiom_llm_inflight`: Gauge of upstream calls currently executing, including calls that run past their response deadline. Concurrency semaphore permits stay occupied until execution finishes.
 - `axiom_llm_inflight_after_cancel`: Unlabeled gauge of dispatched planner calls that still run locally after the service stops waiting because their call context ended. A call leaves this gauge when it returns or unwinds after a panic.
 - `axiom_llm_queue_wait_seconds`: Histogram of the admission wait for an available concurrency slot, including canceled and timed-out waits. Buckets are `0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5` seconds.

@@ -352,6 +352,22 @@ Invocations to Amazon Bedrock incur operational costs based on input and output 
 - **Concurrency Caps**: Configure `LLM_MAX_CONCURRENCY` to control maximum parallel model invocations and prevent traffic spikes from generating unbounded token usage.
 - `LLM_TIMEOUT` and `REQUEST_TIMEOUT` end the service's wait for a result, which can save the client time. If the provider continues processing the call, its tokens may still be billed. Use provider telemetry and billing records to assess that work and its cost.
 
+### Reported Token Use
+
+With `METRICS_ENABLED=true`, `axiom_llm_tokens_total` counts the tokens that model providers report. This query returns the tokens of the last hour for each direction, summed over all replicas:
+
+```promql
+sum by (direction) (increase(axiom_llm_tokens_total[1h]))
+```
+
+The counter holds what providers report and is not a bill. It has no prices. Use the provider's billing records for the cost. [Observability](architecture.md#observability) lists which calls add tokens.
+
+The provider may charge for tokens that the counter misses:
+
+- Calls that end in a timeout or a cancellation before the reply arrives, because the service cancels them and receives no usage.
+- Other calls without reported usage, such as provider errors and replies that the native client cannot read.
+- Thinking tokens of `google-ai` models, because the `output` count leaves them out.
+
 ## Access Logs and Disconnect Monitoring
 
 Requests that reach the application produce an `http.access` structured log record. For streaming routes, `http_server_request_duration_seconds` records the full stream duration. `client_disconnected` marks an observed disconnect. It and the other record fields are in [Log format](deployment.md#log-format).
