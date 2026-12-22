@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 
 - List the required fields and the allowed `vark_profile` and `resource_type` values in the OpenAPI schema, so generated clients treat every response field the server always returns as present and offer only the accepted learning styles and resource types. The server behaves as before.
+- Stop `/api/v1/topics`, `/api/v1/topics/{topic}/path`, and `/api/v1/tutor/student/{student_id}/cognitive-graph` reads when the request context is canceled, returning HTTP 408 `request_timeout` (`request canceled`) on peer cancellation and HTTP 503 `service_unavailable` (`server shutting down`, `Retry-After: 1`) when shutdown cancels requests still in progress.
 
 ## [0.2.0] - 2026-12-22
 
