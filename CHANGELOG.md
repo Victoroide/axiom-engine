@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-22
+
+**Upgrade considerations:**
+
+- **Verified mode:** Upgrade promptly if you run `axiom-server mcp-http`, or the HTTP API in verified mode with `HTTP_LISTENER=net-http`. Versions 0.2.0 to 0.3.0 can refuse valid access tokens for up to 30 seconds. No setting needs to change.
+
 ### Fixed
 
 - Ask Redis again at startup when an answer takes longer than 500 ms, until the check has used its 3 seconds, so a short pause of Redis or its host during a rollout no longer ends startup with `redis startup ping failed`. This applies to the HTTP API with `REDIS_URL` and to `axiom-server mcp-http`. A refused connection, an error reply and a Redis that is slow for the whole 3 seconds still end startup with exit code 1, and the Redis limits for requests do not change.
@@ -237,7 +243,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Require `golang.org/x/crypto v0.58.1-0.20261009181718-2f1f834330b2`, removing the module-version finding for GO-2026-5932; the affected OpenPGP package is not imported by the service.
 - Pin the distroless runtime base to a digest that ships zlib1g 1:1.3.dfsg+really1.3.1-1+deb13u1, fixing CVE-2026-76844, CVE-2026-85091 and CVE-2026-27171.
 
-[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.3.1...HEAD
+[0.3.1]: https://github.com/Victoroide/axiom-engine/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Victoroide/axiom-engine/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/Victoroide/axiom-engine/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Victoroide/axiom-engine/compare/v0.1.1...v0.2.0
