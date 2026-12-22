@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"strings"
 	"unicode"
 
@@ -105,6 +106,7 @@ func newServer(cfg config.Config, curriculum *graph.Curriculum, planner service.
 		return nil, out, toolError(ctx, err)
 	})
 	s.AddReceivingMiddleware(classifyToolErrors)
+	s.AddReceivingMiddleware(recoverTools(logger))
 	if cfg.Tracing.Enabled || cfg.LangSmith.Enabled {
 		s.AddReceivingMiddleware(traceTools(cfg, logger))
 	}
@@ -171,6 +173,22 @@ func classifyToolErrors(next mcp.MethodHandler) mcp.MethodHandler {
 			return result, nil
 		}
 		return toolFailure(envelope(call)), nil
+	}
+}
+
+// recoverTools turns a panic of a tool into a failed call. The SDK runs each call
+// on a goroutine of its own and does not recover there.
+func recoverTools(logger *slog.Logger) mcp.Middleware {
+	return func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (result mcp.Result, err error) {
+			defer func() {
+				if method == "tools/call" && recover() != nil {
+					telemetry.LogRequestPanic(ctx, logger, "panic.recovered", telemetry.RequestID(ctx))
+					result, err = toolFailure(domain.ErrorResponse{Error: "internal_error", Details: http.StatusText(http.StatusInternalServerError)}), nil
+				}
+			}()
+			return next(ctx, method, req)
+		}
 	}
 }
 

@@ -18,6 +18,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - With `HTTP_LISTENER=net-http`, the HTTP API no longer ends with `shutdown: context deadline exceeded` when all requests were answered but a client keeps its HTTP/2 connection open. To leave time to close it, shutdown now cuts off running requests 1.8 seconds before `SHUTDOWN_TIMEOUT` instead of one second. The default listener still does so one second before it. Set `SHUTDOWN_TIMEOUT` to at least `12s` if clients use HTTP/2 (see [configuration](docs/configuration.md)).
 - A panic in a topic of a plan outside the model call, or in a link check, now fails only that plan with `internal_error` and writes one `panic.recovered` record. Before, it ended the process and every request in it.
+- A panic in the event stream or in an MCP tool, over stdio or `mcp-http`, no longer ends the process. The stream ends with an `internal_error` event, or closes without a final event if the code that writes it panics. The tool returns `internal_error`. One `panic.recovered` record is written.
 
 ## [0.4.0] - 2026-12-22
 
