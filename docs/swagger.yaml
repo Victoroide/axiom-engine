@@ -16,6 +16,7 @@ definitions:
         - Recursion
         items:
           type: string
+        minItems: 1
         type: array
       mastered_topics:
         description: MasteredTopics lists concepts already known by the learner.
@@ -38,8 +39,16 @@ definitions:
         description: |-
           VARKProfile specifies the student's dominant learning modality.
           Accepted values: "visual", "auditory", "read_write", "kinesthetic".
+        enum:
+        - visual
+        - auditory
+        - read_write
+        - kinesthetic
         example: visual
         type: string
+    required:
+    - failed_topics
+    - vark_profile
     type: object
   domain.CognitiveGraphResponse:
     properties:
@@ -55,6 +64,9 @@ definitions:
         items:
           $ref: '#/definitions/domain.VisualNode'
         type: array
+    required:
+    - edges
+    - nodes
     type: object
   domain.ErrorResponse:
     properties:
@@ -70,6 +82,8 @@ definitions:
           "rate_limit_exceeded", "service_unavailable").
         example: validation_error
         type: string
+    required:
+    - error
     type: object
   domain.HealthResponse:
     properties:
@@ -77,6 +91,8 @@ definitions:
         description: Status is always "ok" when the service is running.
         example: ok
         type: string
+    required:
+    - status
     type: object
   domain.PipelineMeta:
     properties:
@@ -131,6 +147,14 @@ definitions:
           from request receipt to response serialization.
         example: 3312
         type: integer
+    required:
+    - items_after_validation
+    - items_dropped
+    - items_generated
+    - llm_latency_ms
+    - subgraph_tuples
+    - topics_processed
+    - total_latency_ms
     type: object
   domain.PlanItem:
     properties:
@@ -173,6 +197,12 @@ definitions:
         description: Topic is the knowledge-graph node name this item targets.
         example: Polymorphism
         type: string
+    required:
+    - explanation
+    - prerequisite_chain
+    - priority
+    - resources
+    - topic
     type: object
   domain.PlanResponse:
     properties:
@@ -196,6 +226,11 @@ definitions:
         description: StudentID is echoed from the request for client-side correlation.
         example: student-42
         type: string
+    required:
+    - _meta
+    - course_id
+    - items
+    - student_id
     type: object
   domain.Resource:
     properties:
@@ -206,6 +241,19 @@ definitions:
             visual:      "video", "diagram", "infographic"
             auditory:    "podcast", "lecture", "audio-course"
             read_write:  "article", "textbook", "documentation"
+        enum:
+        - video
+        - diagram
+        - infographic
+        - podcast
+        - lecture
+        - audio-course
+        - article
+        - textbook
+        - documentation
+        - exercise
+        - lab
+        - coding-challenge
         example: video
         type: string
       title:
@@ -220,6 +268,10 @@ definitions:
         example: https://example.com/polymorphism-visual
         maxLength: 2048
         type: string
+    required:
+    - resource_type
+    - title
+    - url
     type: object
   domain.Telemetry:
     properties:
@@ -261,6 +313,10 @@ definitions:
         items:
           type: string
         type: array
+    required:
+    - dependents
+    - name
+    - prerequisites
     type: object
   domain.TopicPathResponse:
     properties:
@@ -280,6 +336,10 @@ definitions:
       topic:
         example: Recursion
         type: string
+    required:
+    - dependents
+    - prerequisite_chain
+    - topic
     type: object
   domain.TopicsResponse:
     properties:
@@ -287,6 +347,8 @@ definitions:
         items:
           $ref: '#/definitions/domain.Topic'
         type: array
+    required:
+    - topics
     type: object
   domain.VisualEdge:
     properties:
@@ -302,6 +364,10 @@ definitions:
         description: Target is the ID of the destination node (the prerequisite concept).
         example: Inheritance
         type: string
+    required:
+    - relation
+    - source
+    - target
     type: object
   domain.VisualNode:
     properties:
@@ -329,6 +395,10 @@ definitions:
         description: Label is the human-readable display text for the node.
         example: Polymorphism
         type: string
+    required:
+    - cognitive_state
+    - id
+    - label
     type: object
 info:
   contact: {}
