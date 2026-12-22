@@ -100,15 +100,7 @@ func TestPlannerPanicPrivacyOverMCP(t *testing.T) {
 		t.Fatal(err)
 	}
 	const envelope = `{"error":"internal_error","details":"reasoning failed"}`
-	structured, err := json.Marshal(result.StructuredContent)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var failure domain.ErrorResponse
-	if err := json.Unmarshal(structured, &failure); err != nil {
-		t.Fatal(err)
-	}
-	if !result.IsError || failure != (domain.ErrorResponse{Error: "internal_error", Details: "reasoning failed"}) || len(result.Content) != 1 {
+	if failure := failureOf(t, result); failure != (domain.ErrorResponse{Error: "internal_error", Details: "reasoning failed"}) {
 		t.Fatalf("unexpected MCP failure envelope: %s", data)
 	}
 	if content, ok := result.Content[0].(*mcp.TextContent); !ok || content.Text != envelope {
@@ -276,7 +268,19 @@ func TestToolErrors(t *testing.T) {
 		{"invalid output", "generate_study_plan", "bad_gateway", nil, service.ErrInvalidOutput},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			cs := session(t, func(context.Context, service.TopicRequest) ([]domain.PlanItem, error) { return nil, tc.cause })
+			cfg := streamableConfig(t)
+			cfg.Tracing.Enabled = true
+			var logs bytes.Buffer
+			planner := plannerFunc(func(context.Context, service.TopicRequest) ([]domain.PlanItem, error) { return nil, tc.cause })
+			st, ct := mcp.NewInMemoryTransports()
+			ss, err := New(cfg, graph.NewInMemoryGraph(), planner, slog.New(slog.NewJSONHandler(&logs, nil)), "test-version").Connect(t.Context(), st, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			cs, err := mcp.NewClient(&mcp.Implementation{Name: "test-client", Version: "1"}, nil).Connect(t.Context(), ct, nil)
+			if err != nil {
+				t.Fatal(err)
+			}
 			input := tc.input
 			if input == nil {
 				input = map[string]any{"failed_topics": []string{"Recursion"}, "vark_profile": "visual"}
@@ -285,13 +289,14 @@ func TestToolErrors(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			data, _ := json.Marshal(result.StructuredContent)
-			var failure domain.ErrorResponse
-			if err := json.Unmarshal(data, &failure); err != nil {
+			if failure := failureOf(t, result); failure.Error != tc.code || failure.Details == "" {
+				t.Fatalf("error=%+v want=%s", failure, tc.code)
+			}
+			if err := errors.Join(cs.Close(), ss.Wait()); err != nil {
 				t.Fatal(err)
 			}
-			if !result.IsError || failure.Error != tc.code || failure.Details == "" {
-				t.Fatalf("error=%s want=%s", data, tc.code)
+			if want := `"error_class":"` + tc.code + `"`; strings.Count(logs.String(), `"msg":"mcp.tool"`) != 1 || strings.Count(logs.String(), want) != 1 {
+				t.Fatalf("logs = %s, want one mcp.tool record with %s", logs.String(), want)
 			}
 		})
 	}
