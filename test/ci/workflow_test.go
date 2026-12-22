@@ -31,8 +31,26 @@ type step struct {
 
 type job struct {
 	Name        string         `yaml:"name"`
+	Needs       any            `yaml:"needs"`
+	If          string         `yaml:"if"`
+	Environment string         `yaml:"environment"`
 	Permissions map[string]any `yaml:"permissions"`
 	Steps       []step         `yaml:"steps"`
+}
+
+func (j job) needsList() []string {
+	switch v := j.Needs.(type) {
+	case string:
+		return []string{v}
+	case []any:
+		out := make([]string, 0, len(v))
+		for _, item := range v {
+			out = append(out, fmt.Sprint(item))
+		}
+		return out
+	default:
+		return nil
+	}
 }
 
 type workflow struct {
@@ -529,6 +547,7 @@ func TestMakeRecipesKeepTheirCoverage(t *testing.T) {
 		"\tgo -C tools run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION) run --config ../.golangci.yml ./...\n",
 		"\tgo tool -modfile=tools/go.mod actionlint\n",
 		"\tshellcheck scripts/ci-go-cache.sh\n",
+		"\tshellcheck scripts/release-notes.sh scripts/release-state.sh\n",
 	} {
 		if !strings.Contains(makefile, line) {
 			t.Errorf("Makefile is missing %q", strings.TrimSpace(line))

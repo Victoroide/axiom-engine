@@ -63,7 +63,7 @@ if [[ "${1:-merge}" == merge ]]; then
 fi
 
 if [[ "${1:-gate}" == gate ]]; then
-  publishing_jobs=(merge attest sign release publish-archives provenance)
+  publishing_jobs=(merge attest sign release publish-archives provenance publish-release)
   # Check whether a publishing job overrides the default success() condition.
   awk -v publishing_jobs="${publishing_jobs[*]}" '
     BEGIN {
