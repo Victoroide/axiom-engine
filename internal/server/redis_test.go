@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"math/rand/v2"
 	"net/http"
 	"strings"
 	"sync/atomic"
@@ -401,5 +402,420 @@ func TestRedisAbortFailureReturnsUnavailable(t *testing.T) {
 	replay, replayed := call(t, app, "POST", "/api/v1/adaptive-plan", requestBody, headers)
 	if replay.StatusCode != http.StatusOK || replay.Header.Get("Idempotent-Replayed") != "true" || replayed != body || calls.Load() != 3 {
 		t.Fatalf("replay status=%d calls=%d body=%s", replay.StatusCode, calls.Load(), replayed)
+	}
+}
+
+type redisBucketSnapshot struct {
+	fields map[string]string
+	ttl    time.Duration
+}
+
+func newTestRedisWindow(t *testing.T, addr string, logs io.Writer) redisWindow {
+	t.Helper()
+	if logs == nil {
+		logs = io.Discard
+	}
+	client := redisclient.NewClient(&redisclient.Options{
+		Addr:                  addr,
+		DialTimeout:           5 * time.Second,
+		ReadTimeout:           5 * time.Second,
+		WriteTimeout:          5 * time.Second,
+		ContextTimeoutEnabled: true,
+		MaxRetries:            -1,
+	})
+	t.Cleanup(func() { _ = client.Close() })
+	storage := redisstorage.NewFromConnectionWithContext(t.Context(), client)
+	return redisWindow{storage: storage, logger: slog.New(slog.NewJSONHandler(logs, nil))}
+}
+
+func snapshotRedisBuckets(t *testing.T, mr *miniredis.Miniredis) map[string]redisBucketSnapshot {
+	t.Helper()
+	keys := mr.Keys()
+	snap := make(map[string]redisBucketSnapshot, len(keys))
+	for _, key := range keys {
+		hkeys, err := mr.HKeys(key)
+		if err != nil {
+			t.Fatalf("HKeys(%q): %v", key, err)
+		}
+		fields := make(map[string]string, len(hkeys))
+		for _, field := range hkeys {
+			fields[field] = mr.HGet(key, field)
+		}
+		snap[key] = redisBucketSnapshot{fields: fields, ttl: mr.TTL(key)}
+	}
+	return snap
+}
+
+func restoreRedisBuckets(t *testing.T, mr *miniredis.Miniredis, at time.Time, snap map[string]redisBucketSnapshot) {
+	t.Helper()
+	mr.ClockTTL(false)
+	mr.FlushAll()
+	mr.SetTime(at)
+	for key, state := range snap {
+		for field, value := range state.fields {
+			mr.HSet(key, field, value)
+		}
+		if state.ttl > 0 {
+			mr.SetTTL(key, state.ttl)
+		}
+	}
+	mr.ClockTTL(true)
+}
+
+func assertRetryAfterExact(t *testing.T, label string, mainMR, probeMR *miniredis.Miniredis, probeWin redisWindow, now time.Time, ip, tenant rateBucket, decision AdmissionDecision) {
+	t.Helper()
+	if decision.RetryAfter < 1 {
+		t.Fatalf("%s: refusal RetryAfter=%d, want >= 1", label, decision.RetryAfter)
+	}
+	probeTenant := tenant
+	if decision.IPLimit == 0 {
+		// An IP refusal returns before inspecting the tenant bucket, so its
+		// Retry-After governs the earliest retry admitted by the IP bucket.
+		probeTenant = rateBucket{}
+	}
+	snap := snapshotRedisBuckets(t, mainMR)
+
+	// One second before Retry-After must still refuse on a separate copy of the state.
+	restoreRedisBuckets(t, probeMR, now, snap)
+	probeMR.SetTime(now.Add(time.Duration(decision.RetryAfter-1) * time.Second))
+	early := probeWin.admit(t.Context(), ip, probeTenant)
+	if early.Status != http.StatusTooManyRequests {
+		t.Fatalf("%s: retry at RetryAfter-1 (%ds) got status=%d (RetryAfter=%d), want 429; state=%+v",
+			label, decision.RetryAfter-1, early.Status, early.RetryAfter, snap)
+	}
+
+	// Exactly Retry-After seconds later must admit on a separate copy of the state.
+	restoreRedisBuckets(t, probeMR, now, snap)
+	probeMR.SetTime(now.Add(time.Duration(decision.RetryAfter) * time.Second))
+	exact := probeWin.admit(t.Context(), ip, probeTenant)
+	if exact.Status != http.StatusOK {
+		t.Fatalf("%s: retry at RetryAfter (%ds) got status=%d (next RetryAfter=%d), want 200; state=%+v",
+			label, decision.RetryAfter, exact.Status, exact.RetryAfter, snap)
+	}
+}
+
+type retryHistoryStep struct {
+	advance    int64
+	useOtherIP bool
+}
+
+func TestRedisRetryAfterAdmitsAtExactSecond(t *testing.T) {
+	mainMR := miniredis.RunT(t)
+	probeMR := miniredis.RunT(t)
+	mainWin := newTestRedisWindow(t, mainMR.Addr(), nil)
+	probeWin := newTestRedisWindow(t, probeMR.Addr(), nil)
+	baseTime := time.Unix(1_700_000_000, 0)
+
+	runScenario := func(t *testing.T, name string, ip, otherIP, tenant rateBucket, steps []retryHistoryStep) (refusals int, tenantRefusals int, ipDominated int) {
+		t.Helper()
+		mainMR.ClockTTL(false)
+		mainMR.FlushAll()
+		now := baseTime
+		mainMR.SetTime(now)
+		mainMR.ClockTTL(true)
+		for idx, step := range steps {
+			now = now.Add(time.Duration(step.advance) * time.Second)
+			mainMR.SetTime(now)
+			reqIP := ip
+			if step.useOtherIP {
+				reqIP = otherIP
+			}
+			decision := mainWin.admit(t.Context(), reqIP, tenant)
+			if decision.Status == http.StatusServiceUnavailable {
+				t.Fatalf("%s step %d: unexpected 503", name, idx)
+			}
+			if decision.Status != http.StatusTooManyRequests {
+				continue
+			}
+			refusals++
+			if decision.IPLimit > 0 {
+				tenantRefusals++
+				if decision.IPLimit != reqIP.maximum || decision.IPRemaining < 0 || decision.IPReset < 1 || decision.IPReset > reqIP.window {
+					t.Fatalf("%s step %d: bad IP headers on tenant refusal: %+v", name, idx, decision)
+				}
+				if decision.IPRemaining == 0 && tenant.key != "" {
+					// Check whether the tenant bucket alone would already admit at RetryAfter-1,
+					// confirming the IP wait governed the combined Retry-After.
+					snap := snapshotRedisBuckets(t, mainMR)
+					restoreRedisBuckets(t, probeMR, now, snap)
+					probeMR.SetTime(now.Add(time.Duration(decision.RetryAfter-1) * time.Second))
+					freshIP := rateBucket{key: ipRatePrefix + "fresh-probe", window: reqIP.window, maximum: 1000}
+					if probeWin.admit(t.Context(), freshIP, tenant).Status == http.StatusOK {
+						ipDominated++
+					}
+				}
+			}
+			label := fmt.Sprintf("%s step=%d now=%d ip=(max=%d,w=%d) tenant=(max=%d,w=%d)",
+				name, idx, now.Unix(), reqIP.maximum, reqIP.window, tenant.maximum, tenant.window)
+			assertRetryAfterExact(t, label, mainMR, probeMR, probeWin, now, reqIP, tenant, decision)
+		}
+		return refusals, tenantRefusals, ipDominated
+	}
+
+	t.Run("ip bucket enumerated", func(t *testing.T) {
+		cases := []struct {
+			name  string
+			ip    rateBucket
+			steps []retryHistoryStep
+		}{
+			{
+				name: "max1-window60-repeat-and-rollover",
+				ip:   rateBucket{key: ipRatePrefix + "ip-1", window: 60, maximum: 1},
+				steps: []retryHistoryStep{
+					{0, false}, {0, false}, {10, false}, {49, false}, {1, false},
+				},
+			},
+			{
+				name: "max1-window1",
+				ip:   rateBucket{key: ipRatePrefix + "ip-2", window: 1, maximum: 1},
+				steps: []retryHistoryStep{
+					{0, false}, {0, false}, {1, false}, {0, false},
+				},
+			},
+			{
+				name: "max2-window10-burst-exceeds-next-window-r0",
+				ip:   rateBucket{key: ipRatePrefix + "ip-3", window: 10, maximum: 2},
+				steps: []retryHistoryStep{
+					{0, false}, {0, false}, {0, false}, {0, false}, {0, false},
+					{0, false}, {0, false}, {0, false}, {0, false}, {0, false},
+					{0, false}, {0, false}, {0, false}, {0, false}, {0, false},
+				},
+			},
+			{
+				name: "max5-window11-current-and-next-window-recovery",
+				ip:   rateBucket{key: ipRatePrefix + "ip-4", window: 11, maximum: 5},
+				steps: []retryHistoryStep{
+					{0, false}, {0, false}, {0, false}, {0, false}, {0, false},
+					{11, false}, {0, false}, {2, false}, {1, false}, {1, false}, {6, false},
+				},
+			},
+			{
+				name: "refusal-at-reset-1",
+				ip:   rateBucket{key: ipRatePrefix + "ip-5", window: 10, maximum: 3},
+				steps: []retryHistoryStep{
+					{0, false}, {0, false}, {0, false}, {9, false}, {0, false},
+				},
+			},
+		}
+		for _, tc := range cases {
+			refusals, _, _ := runScenario(t, tc.name, tc.ip, rateBucket{}, rateBucket{}, tc.steps)
+			if refusals == 0 {
+				t.Fatalf("%s produced no refusals", tc.name)
+			}
+		}
+	})
+
+	t.Run("tenant bucket enumerated", func(t *testing.T) {
+		generousIP := rateBucket{key: ipRatePrefix + "generous", window: 60, maximum: 1000}
+		cases := []struct {
+			name   string
+			tenant rateBucket
+			steps  []retryHistoryStep
+		}{
+			{
+				name:   "max1-window60-rollover-current-zero",
+				tenant: rateBucket{key: tenantRatePrefix + "t-1", window: 60, maximum: 1},
+				steps: []retryHistoryStep{
+					{0, false}, {0, false}, {30, false}, {29, false}, {1, false}, {30, false},
+				},
+			},
+			{
+				name:   "max2-window10-repeated-denials-and-current-window",
+				tenant: rateBucket{key: tenantRatePrefix + "t-2", window: 10, maximum: 2},
+				steps: []retryHistoryStep{
+					{0, false}, {0, false}, {0, false}, {3, false}, {7, false}, {4, false}, {0, false},
+				},
+			},
+			{
+				name:   "max4-window7-mixed-windows",
+				tenant: rateBucket{key: tenantRatePrefix + "t-3", window: 7, maximum: 4},
+				steps: []retryHistoryStep{
+					{0, false}, {0, false}, {0, false}, {0, false}, {0, false},
+					{7, false}, {1, false}, {1, false}, {1, false}, {0, false}, {0, false},
+				},
+			},
+		}
+		for _, tc := range cases {
+			_, tenantRefusals, _ := runScenario(t, tc.name, generousIP, generousIP, tc.tenant, tc.steps)
+			if tenantRefusals == 0 {
+				t.Fatalf("%s produced no tenant refusals", tc.name)
+			}
+		}
+	})
+
+	t.Run("tenant refusal while ip bucket is used up", func(t *testing.T) {
+		cases := []struct {
+			name            string
+			ip, otherIP     rateBucket
+			tenant          rateBucket
+			steps           []retryHistoryStep
+			wantIPDominated bool
+		}{
+			{
+				name:    "ip-window-longer-than-tenant-window",
+				ip:      rateBucket{key: ipRatePrefix + "combo-a", window: 60, maximum: 1},
+				otherIP: rateBucket{key: ipRatePrefix + "combo-a-other", window: 60, maximum: 100},
+				tenant:  rateBucket{key: tenantRatePrefix + "combo-a", window: 10, maximum: 1},
+				// Other IP uses up the 10s tenant bucket; target IP hits IP remaining=0 (120s wait)
+				// while tenant refuses (20s wait), so Retry-After must be 120.
+				steps:           []retryHistoryStep{{0, true}, {0, false}},
+				wantIPDominated: true,
+			},
+			{
+				name:            "tenant-window-longer-than-ip-window",
+				ip:              rateBucket{key: ipRatePrefix + "combo-b", window: 10, maximum: 1},
+				otherIP:         rateBucket{key: ipRatePrefix + "combo-b-other", window: 10, maximum: 100},
+				tenant:          rateBucket{key: tenantRatePrefix + "combo-b", window: 60, maximum: 1},
+				steps:           []retryHistoryStep{{0, true}, {0, false}},
+				wantIPDominated: false,
+			},
+			{
+				name:    "staggered-sliding-windows-ip-wait-exceeds-tenant-wait",
+				ip:      rateBucket{key: ipRatePrefix + "combo-c", window: 20, maximum: 2},
+				otherIP: rateBucket{key: ipRatePrefix + "combo-c-other", window: 20, maximum: 100},
+				tenant:  rateBucket{key: tenantRatePrefix + "combo-c", window: 10, maximum: 2},
+				steps: []retryHistoryStep{
+					{0, false}, // ip: 1/2, tenant: 1/2
+					{2, true},  // otherIP: tenant 2/2 (expires at 10)
+					{1, false}, // ip: 2/2 (remaining=0, wait=27), tenant: refused (wait=12)
+				},
+				wantIPDominated: true,
+			},
+			{
+				name:    "staggered-previous-window-region-1-for-both",
+				ip:      rateBucket{key: ipRatePrefix + "combo-d", window: 12, maximum: 3},
+				otherIP: rateBucket{key: ipRatePrefix + "combo-d-other", window: 12, maximum: 100},
+				tenant:  rateBucket{key: tenantRatePrefix + "combo-d", window: 10, maximum: 3},
+				steps: []retryHistoryStep{
+					{0, false}, {0, false}, {0, true}, // ip: 2/3 (exp 12), tenant: 3/3 (exp 10)
+					{12, false}, // ip rolls over: prev=2, cur=1, rem=0 (r=6, wait=6); tenant: prev=3, cur=0, reset=8, rem=-1 (r=6, wait=2)
+				},
+				wantIPDominated: true,
+			},
+		}
+		for _, tc := range cases {
+			_, tenantRefusals, ipDominated := runScenario(t, tc.name, tc.ip, tc.otherIP, tc.tenant, tc.steps)
+			if tenantRefusals == 0 {
+				t.Fatalf("%s produced no tenant refusals", tc.name)
+			}
+			if tc.wantIPDominated && ipDominated == 0 {
+				t.Fatalf("%s expected an IP-dominated tenant refusal", tc.name)
+			}
+		}
+	})
+
+	t.Run("randomized property sweep", func(t *testing.T) {
+		rng := rand.New(rand.NewPCG(271, 2026))
+		limits := [...]int{1, 2, 3, 4, 5, 7, 10, 13}
+		windows := [...]int64{1, 2, 3, 5, 7, 10, 17, 30, 60}
+		var totalIPRefusals, totalTenantRefusals, totalIPDominated int
+		for trial := range 75 {
+			mode := trial % 3
+			ipLimit := limits[rng.IntN(len(limits))]
+			ipWindow := windows[rng.IntN(len(windows))]
+			var ip, otherIP, tenant rateBucket
+			switch mode {
+			case 0:
+				ip = rateBucket{key: fmt.Sprintf("%sprop-%d", ipRatePrefix, trial), window: ipWindow, maximum: ipLimit}
+			case 1:
+				ip = rateBucket{key: fmt.Sprintf("%sprop-%d", ipRatePrefix, trial), window: 60, maximum: 1000}
+				otherIP = ip
+				tenant = rateBucket{
+					key:     fmt.Sprintf("%sprop-%d", tenantRatePrefix, trial),
+					window:  windows[rng.IntN(len(windows))],
+					maximum: limits[rng.IntN(len(limits))],
+				}
+			case 2:
+				ip = rateBucket{key: fmt.Sprintf("%sprop-%d", ipRatePrefix, trial), window: ipWindow, maximum: ipLimit}
+				otherIP = rateBucket{key: fmt.Sprintf("%sprop-other-%d", ipRatePrefix, trial), window: ipWindow, maximum: 1000}
+				tenant = rateBucket{
+					key:     fmt.Sprintf("%sprop-%d", tenantRatePrefix, trial),
+					window:  windows[rng.IntN(len(windows))],
+					maximum: limits[rng.IntN(len(limits))],
+				}
+			}
+			steps := make([]retryHistoryStep, 20)
+			for i := range steps {
+				var advance int64
+				switch rng.IntN(5) {
+				case 0, 1:
+					advance = 0
+				case 2:
+					advance = 1 + int64(rng.IntN(3))
+				case 3:
+					baseW := ipWindow
+					if tenant.window > 0 && rng.IntN(2) == 0 {
+						baseW = tenant.window
+					}
+					advance = int64(rng.IntN(int(baseW) + 2))
+				default:
+					advance = 1
+				}
+				steps[i] = retryHistoryStep{
+					advance:    advance,
+					useOtherIP: mode == 2 && rng.IntN(3) == 0,
+				}
+			}
+			refusals, tenantRefusals, ipDominated := runScenario(t, fmt.Sprintf("trial-%d-mode-%d", trial, mode), ip, otherIP, tenant, steps)
+			totalIPRefusals += refusals - tenantRefusals
+			totalTenantRefusals += tenantRefusals
+			totalIPDominated += ipDominated
+		}
+		if totalIPRefusals == 0 || totalTenantRefusals == 0 || totalIPDominated == 0 {
+			t.Fatalf("property sweep coverage incomplete: ipRefusals=%d tenantRefusals=%d ipDominated=%d",
+				totalIPRefusals, totalTenantRefusals, totalIPDominated)
+		}
+	})
+}
+
+func TestRedisRetryAfterNonPositiveMaximum(t *testing.T) {
+	mr := miniredis.RunT(t)
+	now := time.Unix(1_700_000_000, 0)
+	mr.SetTime(now)
+	mr.ClockTTL(true)
+	win := newTestRedisWindow(t, mr.Addr(), nil)
+
+	for _, maxVal := range []int{0, -1, -5} {
+		// IP bucket with non-positive maximum (fresh and with existing counts).
+		ip := rateBucket{key: fmt.Sprintf("%snonpos-ip-%d", ipRatePrefix, maxVal), window: 60, maximum: maxVal}
+		for attempt := range 2 {
+			decision := win.admit(t.Context(), ip, rateBucket{})
+			if decision.Status != http.StatusTooManyRequests || decision.RetryAfter < 1 || decision.RetryAfter > 2*ip.window {
+				t.Fatalf("ip max=%d attempt=%d got %+v", maxVal, attempt, decision)
+			}
+		}
+
+		// Tenant bucket with non-positive maximum (fresh and with pre-existing counts).
+		goodIP := rateBucket{key: fmt.Sprintf("%sgood-ip-%d", ipRatePrefix, maxVal), window: 60, maximum: 10}
+		tenant := rateBucket{key: fmt.Sprintf("%snonpos-tenant-%d", tenantRatePrefix, maxVal), window: 60, maximum: maxVal}
+		mr.HSet(tenant.key, "current", "3", "previous", "2", "expires", fmt.Sprintf("%d", now.Unix()+30), "window", "60")
+		decision := win.admit(t.Context(), goodIP, tenant)
+		if decision.Status != http.StatusTooManyRequests || decision.RetryAfter < 1 || decision.RetryAfter > 2*tenant.window ||
+			decision.IPLimit != goodIP.maximum || decision.IPReset != goodIP.window {
+			t.Fatalf("tenant max=%d got %+v", maxVal, decision)
+		}
+	}
+}
+
+func TestRedisTenantStorageFailurePreservesIPHeaders(t *testing.T) {
+	mr := miniredis.RunT(t)
+	mr.SetTime(time.Unix(1_700_000_000, 0))
+	mr.ClockTTL(true)
+	var logs bytes.Buffer
+	win := newTestRedisWindow(t, mr.Addr(), &logs)
+
+	ip := rateBucket{key: ipRatePrefix + "storage-fail-ip", window: 60, maximum: 5}
+	tenant := rateBucket{key: tenantRatePrefix + "storage-fail-tenant", window: 60, maximum: 5}
+	// Trigger a Redis WRONGTYPE error inside pcall(consume, ...) for the tenant key.
+	if err := mr.Set(tenant.key, "not-a-hash"); err != nil {
+		t.Fatal(err)
+	}
+	decision := win.admit(t.Context(), ip, tenant)
+	if decision.Status != http.StatusServiceUnavailable || decision.RetryAfter != 1 ||
+		decision.IPLimit != 5 || decision.IPRemaining != 4 || decision.IPReset != 60 {
+		t.Fatalf("tenant storage failure got %+v", decision)
+	}
+	if !strings.Contains(logs.String(), `"operation":"tenant_quota.consume"`) {
+		t.Fatalf("missing tenant storage failure log: %s", logs.String())
 	}
 }

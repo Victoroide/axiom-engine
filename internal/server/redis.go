@@ -60,6 +60,22 @@ func ipRateBucket(ipKey string, maximum int, window time.Duration) rateBucket {
 // Apply IP and tenant decisions in order within one Redis operation.
 var rateScript = redis.NewScript(`
 local now = tonumber(redis.call('TIME')[1])
+local function retryAfter(current, previous, reset, window, maximum)
+ if maximum < 1 then
+  return reset + window
+ end
+ if current + 1 <= maximum and previous > 0 then
+  local r = math.floor((maximum - current - 1) * window / previous)
+  if r >= 1 then
+   return math.max(1, reset - math.min(r, reset))
+  end
+ end
+ local r = window
+ if current > 0 then
+  r = math.min(window, math.floor((maximum - 1) * window / current))
+ end
+ return reset + window - r
+end
 local function consume(key, window, maximum, admittedOnly)
  local values = redis.call('HMGET', key, 'current', 'previous', 'expires', 'window')
  local current = tonumber(values[1]) or 0
@@ -82,6 +98,7 @@ local function consume(key, window, maximum, admittedOnly)
  local reset = expires - now
  local next = current + 1
  local remaining = maximum - next - math.ceil(previous * reset / window)
+ local stored = current
  -- Tenant buckets count only admissions, so their counters stay bounded and
  -- repeated denials cannot extend their expiry.
  if remaining >= 0 or not admittedOnly then
@@ -91,18 +108,29 @@ local function consume(key, window, maximum, admittedOnly)
    redis.call('HSET', key, 'current', next, 'previous', previous, 'expires', expires)
   end
   redis.call('EXPIRE', key, reset + window)
+  stored = next
  end
- return remaining, reset
+ local retry = 0
+ if remaining <= 0 then
+  retry = retryAfter(stored, previous, reset, window, maximum)
+ end
+ return remaining, reset, retry
 end
 
-local remaining, reset = consume(KEYS[1], tonumber(ARGV[1]), tonumber(ARGV[2]), false)
-if remaining < 0 or #KEYS == 1 then
+local remaining, reset, retry = consume(KEYS[1], tonumber(ARGV[1]), tonumber(ARGV[2]), false)
+if remaining < 0 then
+ return {remaining, retry}
+end
+if #KEYS == 1 then
  return {remaining, reset}
 end
-local ok, tenantRemaining, tenantReset = pcall(consume, KEYS[2], tonumber(ARGV[3]), tonumber(ARGV[4]), true)
+local ok, tenantRemaining, tenantReset, tenantRetry = pcall(consume, KEYS[2], tonumber(ARGV[3]), tonumber(ARGV[4]), true)
 if not ok then
  -- A zero reset signals a tenant storage failure after IP admission.
  return {remaining, reset, 0, 0}
+end
+if tenantRemaining < 0 then
+ return {remaining, reset, tenantRemaining, math.max(tenantRetry, retry)}
 end
 return {remaining, reset, tenantRemaining, tenantReset}
 `)

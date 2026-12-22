@@ -93,7 +93,8 @@ func (f tenantFixture) testConcurrentAndBoundary(t *testing.T) {
 	ttl := f.client.PTTL(t.Context(), key).Val()
 	for i := 100; i < 105; i++ {
 		res := f.check(t, replicas[i%2], http.MethodGet, tenantTopics, callers[i%3], f.ip(i), "", "", http.StatusTooManyRequests)
-		checkRetryAfter(t, res, 60)
+		// Tenant maximum 13 in a 60s window waits at most 60 + 60 - floor((13-1)*60/13) = 65s.
+		checkRetryAfter(t, res, 60+60-(13-1)*60/13)
 	}
 	if fields := f.bucket(t, key); fields["current"] != "13" || f.client.PTTL(t.Context(), key).Val() > ttl {
 		t.Fatalf("denials prolonged the hot tenant's budget: %v", fields)
@@ -140,7 +141,8 @@ func (f tenantFixture) testIPAdmission(t *testing.T) {
 		!strings.Contains(string(tenantDenied.Body), `"error":"rate_limit_exceeded"`) {
 		t.Fatalf("tenant denial headers=%v body=%s", tenantDenied.Header, tenantDenied.Body)
 	}
-	checkRetryAfter(t, tenantDenied, 60)
+	// Maximum 1 in a 60s window waits at most reset + 60 = 120s.
+	checkRetryAfter(t, tenantDenied, 60+60)
 	_, router := loadContract(t)
 	validateResponse(t, router, request(http.MethodGet, tenantTopics, ""), tenantDenied)
 	ipDenied = f.check(t, endpoint, http.MethodGet, tenantTopics, other, ip3, "", "", http.StatusTooManyRequests)
@@ -218,7 +220,8 @@ func (f tenantFixture) testPolicyRestart(t *testing.T) {
 		f.check(t, endpoint, http.MethodGet, tenantTopics, token, ip, "", "", http.StatusOK)
 		f.check(t, endpoint, http.MethodGet, tenantTopics, token, ip, "", "", http.StatusOK)
 		denied := f.check(t, endpoint, http.MethodGet, tenantTopics, token, ip, "", "", http.StatusTooManyRequests)
-		checkRetryAfter(t, denied, 60)
+		// Tenant maximum 2 in a 60s window waits at most 60 + 60 - floor((2-1)*60/2) = 90s.
+		checkRetryAfter(t, denied, 60+60-(2-1)*60/2)
 	})
 }
 
