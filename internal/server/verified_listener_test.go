@@ -186,6 +186,31 @@ func TestWireVerifiedParserQuota(t *testing.T) {
 					}
 				})
 			}
+			t.Run("tenant quota without Redis", func(t *testing.T) {
+				redis := miniredis.RunT(t)
+				cfg := loadTestQuota(t, base, "redis://"+redis.Addr())
+				cfg.HTTPListener = listener
+				var calls atomic.Int32
+				var logs syncBuffer
+				addr, _, _ := startWireApp(t, cfg, func(_ context.Context, req service.TopicRequest) ([]domain.PlanItem, error) {
+					calls.Add(1)
+					return wireItems(req), nil
+				}, &logs)
+				redis.SetError("ERR unavailable")
+				conn := addr.dial(t)
+				conn.sendRaw(t, wirePlan, "Content-Type: application/json\r\nAuthorization: "+plan+"\r\nContent-Length: 65537\r\n\r\n")
+				resp := conn.response(t, nil)
+				body := readWireBody(t, resp.Body)
+				if resp.StatusCode != http.StatusRequestEntityTooLarge || resp.Header.Get("Retry-After") != "" ||
+					!strings.Contains(body, `"error":"payload_too_large"`) || calls.Load() != 0 {
+					t.Errorf("status=%d headers=%v body=%s calls=%d", resp.StatusCode, resp.Header, body, calls.Load())
+				}
+				// The parser's answer replaces the body and status that admission
+				// writes, so only the access record shows a decision that leaks.
+				if got := logs.String(); !strings.Contains(got, `"status":413,`) || !strings.Contains(got, "storage.failed") {
+					t.Errorf("logs: %s", got)
+				}
+			})
 		})
 	}
 }

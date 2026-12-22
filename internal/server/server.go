@@ -333,7 +333,7 @@ func registerAPI(app *fiber.App, cfg config.Config, deps Dependencies, logger *s
 		app.Use("/api/v1", internalTokenMiddleware(tokenDigests(cfg.InternalToken, cfg.InternalTokenPrevious), logger, recorder))
 	}
 	limitConfig := limiter.Config{Max: cfg.RateLimitMax, Expiration: cfg.RateLimitWindow, LimiterMiddleware: limiter.SlidingWindow{}, KeyGenerator: rateLimitKey, LimitReached: func(c fiber.Ctx) error {
-		return c.Status(fiber.StatusTooManyRequests).JSON(domain.ErrorResponse{Error: "rate_limit_exceeded", Details: "too many requests"})
+		return c.Status(fiber.StatusTooManyRequests).JSON(rateLimitExceeded)
 	}}
 	if admission != nil {
 		limitConfig.Storage = admission.storage

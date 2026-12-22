@@ -13,7 +13,6 @@ import (
 	"github.com/Victoroide/axiom-engine/internal/auth"
 	"github.com/Victoroide/axiom-engine/internal/domain"
 	"github.com/Victoroide/axiom-engine/internal/mcpserver"
-	"github.com/Victoroide/axiom-engine/internal/service"
 )
 
 type mcpPrincipalKey struct{}
@@ -86,12 +85,8 @@ func (g *mcpGate) Authorize(w http.ResponseWriter, r *http.Request, op mcpserver
 		decision = g.admission.AdmitIP(ctx, ip)
 	}
 	decision.setHeaders(w.Header().Set)
-	switch decision.Status {
-	case http.StatusTooManyRequests:
-		writeMCPJSON(w, http.StatusTooManyRequests, domain.ErrorResponse{Error: "rate_limit_exceeded", Details: "too many requests"})
-		return false
-	case http.StatusServiceUnavailable:
-		writeMCPJSON(w, http.StatusServiceUnavailable, domain.ErrorResponse{Error: "service_unavailable", Details: "rate limit storage temporarily unavailable"})
+	if decision.Status != http.StatusOK {
+		writeMCPJSON(w, decision.Status, decision.Refusal)
 		return false
 	}
 	return true
@@ -172,7 +167,7 @@ func afterAuthParamValue(value string) (string, bool) {
 }
 
 func writeMCPCancellation(w http.ResponseWriter, ctx context.Context) {
-	failure := service.ClassifyError(ctx.Err(), ctx.Err() == context.Canceled && !api.ClientDisconnected(ctx))
+	failure := api.CancellationFailure(ctx)
 	if failure.RetryAfter > 0 {
 		w.Header().Set("Retry-After", "1")
 	}

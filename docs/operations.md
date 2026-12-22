@@ -210,7 +210,7 @@ An access record holds the request ID, HTTP method, route (`/mcp`, `metadata` or
 | 401 with `error="invalid_token"` | The token failed verification. See the notes below. |
 | 403 `forbidden` | The `Host` is not the public authority, or the `Origin` is repeated or missing from `MCP_ALLOWED_ORIGINS`. |
 | 403 `insufficient_scope` | The token lacks the scope named in the challenge. A discovery or listing request needs `graph:read` or `plan:generate`. |
-| 408, 413 | The body did not arrive within the read timeout (408) or exceeds 4 MiB (413). |
+| 408, 413 | The body did not arrive within the read timeout or the client canceled the request (408), or the body exceeds 4 MiB (413). |
 | 429 | The client IP budget or the issuer and tenant budget is spent. See the notes below. |
 | 503 | Redis could not decide (`storage.failed`), or the process is draining. Retry after `Retry-After`. |
 

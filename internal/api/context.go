@@ -3,6 +3,8 @@ package api
 import (
 	"context"
 	"errors"
+
+	"github.com/Victoroide/axiom-engine/internal/service"
 )
 
 type peerCancellationKey struct{}
@@ -23,6 +25,12 @@ func ClientDisconnected(ctx context.Context) bool {
 	}
 	enabled, _ := ctx.Value(peerCancellationKey{}).(bool)
 	return enabled && errors.Is(context.Cause(ctx), context.Canceled)
+}
+
+// CancellationFailure classifies an ended request context, telling a client
+// that left from a server that is shutting down.
+func CancellationFailure(ctx context.Context) service.Failure {
+	return service.ClassifyError(ctx.Err(), shuttingDown(ctx))
 }
 
 func shuttingDown(ctx context.Context) bool {
