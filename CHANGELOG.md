@@ -6,13 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-22
+
 **Upgrade considerations:**
 
 - **MCP tool errors:** MCP tool errors no longer have `structuredContent`. Read the same JSON from the text content.
+- **MCP tool list:** `tools/list` has new descriptions and lists the accepted values of `vark_profile`. A contract test that compares the whole result needs the new list. No tool name or output schema changes. A `vark_profile` that is not accepted is still a `validation_error`, but its `details` have a new text.
+- **Log filters:** `request.failed` is logged at `ERROR` only for HTTP 500, 502 and 504. To watch model calls, use the new record `planner.failed`.
+- **Error texts:** A script that matches these texts needs the new ones:
+  - Curriculum errors about one tuple name the line: `tuple 41 is a self loop` is now `tuple 41 at line 44 is a self loop`. `has an empty field` names the field, for example `has an empty relation`.
+  - With `GRAPH_RELOAD_ENABLED=true`, a refused first `GRAPH_FILE` gives `initial GRAPH_FILE is not usable:` and the reason.
+  - A wrong setting in verified mode no longer starts with `AXIOM_AUTH_MODE=verified: auth:`.
 
 ### Added
 
-- Add `MCP_METRICS_ADDR`, which opens a second, plaintext listener for `GET /metrics` with `axiom-server mcp-http`. It is off by default and requires `METRICS_ENABLED=true`. It has no authentication, so bind it to loopback or to a private address. With `METRICS_ENABLED=true` and no address, the command starts as before and logs `mcp.metrics_off`. See [Remote MCP metrics](docs/deployment.md#remote-mcp-metrics).
+- Add `MCP_METRICS_ADDR`, which opens a second, plaintext listener for `GET /metrics` with `axiom-server mcp-http`. It is off by default and requires `METRICS_ENABLED=true`. The address must be an IP address with a port, not a wildcard, and must differ from `MCP_BIND_ADDR`. The listener has no authentication, so bind it to loopback or to a private address. With `METRICS_ENABLED=true` and no address, the command starts as before and logs `mcp.metrics_off`. See [Remote MCP metrics](docs/deployment.md#remote-mcp-metrics).
 - Add example Prometheus alert rules in [examples/prometheus/axiom-engine.rules.yml](examples/prometheus/axiom-engine.rules.yml) covering target availability, HTTP 5xx share, model call failures, circuit breaker state, throttling, queue timeouts, calls outliving canceled requests, and curriculum reload failures for both the HTTP API and remote MCP jobs. Thresholds are starting points; see [Alert rules](docs/operations.md#alert-rules).
 - Describe every parameter of the MCP tools in `tools/list`, say that topic names come from `list_topics`, and list the accepted values of `vark_profile`. No input that was valid before is refused.
 - Write one `WARN` log record, `planner.failed`, for each dispatched model call that fails over HTTP or MCP. It records `outcome`, `request_id`, `topic`, `duration_ms`, and the provider `status`, Bedrock `exception` name, or fixed `reason` (`connection`, `credentials`, `token_limit`, or `unreadable_reply`), without logging any text from the provider. See [Circuit Breaker Trips](docs/operations.md#circuit-breaker-trips) and [Log format](docs/deployment.md#log-format).
@@ -25,8 +33,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - Every MCP client can now read the reason of a failed tool call. The structured copy of the error did not match the output schema of the tool, so some clients, such as the 1.x TypeScript client, reported a schema error instead of, for example, `unknown topic: "Recusion"`. The structured copy is gone over stdio and `mcp-http`.
-- An MCP tool error for wrong arguments now names the argument and what is wrong with it, for example `invalid tool arguments: required: missing properties: ["vark_profile"]`. Before, `details` was always `invalid tool arguments`.
-- With `axiom-server mcp-http`, a tool call that reaches `REQUEST_TIMEOUT` now returns `gateway_timeout`, and a call that shutdown cuts off returns `service_unavailable` with `server shutting down`. Before, the client could get an empty HTTP 200 response.
+- An MCP tool error for wrong arguments now names the argument and what is wrong with it, for example `invalid tool arguments: required: missing properties: ["vark_profile"]`. The reason is cut after 300 characters. Before, `details` was always `invalid tool arguments`.
+- With `axiom-server mcp-http`, a tool call that reaches `REQUEST_TIMEOUT` now returns the tool error `gateway_timeout`, and a call that shutdown cuts off returns the tool error `service_unavailable` with `server shutting down`. Before, the client could get an empty HTTP 200 response.
 - `axiom-server mcp-http` no longer ends with `shutdown: context deadline exceeded` when all calls were answered but a client keeps its HTTP/2 connection open. To leave time to close it, shutdown now cuts off running tool calls 2.1 seconds before `SHUTDOWN_TIMEOUT` instead of one second, and every other request 1.8 seconds before it instead of 0.7.
 - Accept about 8 KiB of request headers over HTTP/2 with `HTTP_LISTENER=net-http`. The limit was about 4 KiB, about half of the HTTP/1.1 limit, so a request with a larger valid access token received HTTP 431 or a closed connection. The HTTP/1.1 limit of this listener rises from about 8 to about 12 KiB. The configuration guide now states the limits.
 - With `RESOURCE_LINK_CHECK=true`, slow link checks no longer discard a finished plan. They end 500 ms before `REQUEST_TIMEOUT`, and the plan is returned without the links that have no result by then. Before, the request ended with HTTP 504 or an MCP tool error, and a retry called the model again.
@@ -290,7 +298,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Require `golang.org/x/crypto v0.58.1-0.20261009181718-2f1f834330b2`, removing the module-version finding for GO-2026-5932; the affected OpenPGP package is not imported by the service.
 - Pin the distroless runtime base to a digest that ships zlib1g 1:1.3.dfsg+really1.3.1-1+deb13u1, fixing CVE-2026-76844, CVE-2026-85091 and CVE-2026-27171.
 
-[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.3.2...HEAD
+[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/Victoroide/axiom-engine/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/Victoroide/axiom-engine/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/Victoroide/axiom-engine/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Victoroide/axiom-engine/compare/v0.2.1...v0.3.0
