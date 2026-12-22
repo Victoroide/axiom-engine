@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"mime"
@@ -56,7 +57,9 @@ type RemoteOptions struct {
 	// Origins lists the browser origins allowed to call the endpoint. The
 	// zero value allows none, so only native clients without an Origin work.
 	Origins OriginPolicy
-	// RequestTimeout bounds each authorized request. Zero applies no bound.
+	// RequestTimeout bounds each authorized request. Zero applies no bound. A
+	// request that ends here gets no answer, so set it above the configured
+	// request timeout, which bounds each tool call.
 	RequestTimeout time.Duration
 	// ReadTimeout bounds reading each authorized request body. Zero applies no bound.
 	ReadTimeout time.Duration
@@ -78,6 +81,7 @@ func NewRemoteHandler(cfg config.Config, curriculum *graph.Curriculum, planner s
 		SupportedProtocolVersions: []string{streamableProtocolVersion},
 		Capabilities:              &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
 	}, nil, opts.Metrics)
+	s.AddReceivingMiddleware(limitToolCalls(cfg.RequestTimeout))
 	if opts.Lifecycle != nil {
 		s.AddReceivingMiddleware(opts.Lifecycle.Middleware)
 	}
@@ -85,6 +89,21 @@ func NewRemoteHandler(cfg config.Config, curriculum *graph.Curriculum, planner s
 		writeTimeout: cfg.WriteTimeout, readTimeout: opts.ReadTimeout, requestTimeout: opts.RequestTimeout,
 		negotiate: true, origins: &opts.Origins, gate: opts.Gate,
 	}), nil
+}
+
+// limitToolCalls ends every tool call after timeout. The request that carries
+// the call may last longer, so that the tool can still report the timeout.
+func limitToolCalls(timeout time.Duration) mcp.Middleware {
+	return func(next mcp.MethodHandler) mcp.MethodHandler {
+		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
+			if method != "tools/call" {
+				return next(ctx, method, req)
+			}
+			ctx, cancel := context.WithTimeout(ctx, timeout)
+			defer cancel()
+			return next(ctx, method, req)
+		}
+	}
 }
 
 // OriginPolicy is a set of exact browser origins.

@@ -21,10 +21,15 @@ func TestLifecycleCancelsToolWork(t *testing.T) {
 		close(canceled)
 		return nil, ctx.Err()
 	}, lifecycle.Middleware)
-	done := make(chan error, 1)
+	type reply struct {
+		result *mcp.CallToolResult
+		err    error
+	}
+	shuttingDown := domain.ErrorResponse{Error: "service_unavailable", Details: "server shutting down"}
+	done := make(chan reply, 1)
 	go func() {
-		_, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "generate_study_plan", Arguments: map[string]any{"failed_topics": []string{"Recursion"}, "vark_profile": "visual"}})
-		done <- err
+		result, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "generate_study_plan", Arguments: map[string]any{"failed_topics": []string{"Recursion"}, "vark_profile": "visual"}})
+		done <- reply{result, err}
 	}()
 	select {
 	case <-entered:
@@ -40,8 +45,11 @@ func TestLifecycleCancelsToolWork(t *testing.T) {
 	default:
 	}
 	result, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "list_topics", Arguments: map[string]any{}})
-	if err != nil || !result.IsError {
-		t.Fatalf("new call during drain: result=%v error=%v", result, err)
+	if err != nil {
+		t.Fatalf("new call during drain: %v", err)
+	}
+	if failure := failureOf(t, result); failure != shuttingDown {
+		t.Fatalf("new call during drain: %+v", failure)
 	}
 	lifecycle.Cancel()
 	select {
@@ -54,8 +62,12 @@ func TestLifecycleCancelsToolWork(t *testing.T) {
 	case <-time.After(time.Second):
 		t.Fatal("canceled call did not drain")
 	}
-	if err := <-done; err != nil {
-		t.Fatal(err)
+	call := <-done
+	if call.err != nil {
+		t.Fatal(call.err)
+	}
+	if failure := failureOf(t, call.result); failure != shuttingDown {
+		t.Fatalf("call that shutdown cut off: %+v", failure)
 	}
 	if lifecycle.StopAccepting() != drained {
 		t.Fatal("drain channel changed")

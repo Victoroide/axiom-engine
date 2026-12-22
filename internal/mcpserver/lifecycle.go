@@ -2,12 +2,16 @@ package mcpserver
 
 import (
 	"context"
+	"errors"
 	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/Victoroide/axiom-engine/internal/service"
 )
+
+// errDraining is the cause of a cancellation by Lifecycle.Cancel.
+var errDraining = errors.New("server shutting down")
 
 // Lifecycle tracks admitted tool calls and cancels them when draining expires.
 type Lifecycle struct {
@@ -59,8 +63,9 @@ func (l *Lifecycle) Middleware(next mcp.MethodHandler) mcp.MethodHandler {
 		requestCtx := ctx
 		defer func() { context.AfterFunc(requestCtx, l.finish) }()
 
-		ctx, cancel := context.WithCancel(ctx)
-		defer cancel()
+		ctx, cancelCause := context.WithCancelCause(ctx)
+		defer cancelCause(nil)
+		cancel := func() { cancelCause(errDraining) }
 		stop := context.AfterFunc(l.ctx, cancel) //nolint:contextcheck // Combine shutdown cancellation with the inherited request context.
 		defer stop()
 		if l.ctx.Err() != nil {

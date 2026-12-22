@@ -308,8 +308,9 @@ func statusCounts(exposition string) map[string]int {
 }
 
 // The SDK's handler returns when the request ends or when it has written the
-// response, whichever comes first. These tests repeat the call until it has
-// returned without a response, and check every count on the way.
+// response, whichever comes first. The first test repeats the call until it has
+// returned without a response, and checks every count on the way. The others use
+// an endpoint that never writes one.
 func TestMCPHTTPMetricsWithoutAWrittenStatus(t *testing.T) {
 	const attempts = 50
 	unwritten := func(records []map[string]any) (n int) {
@@ -355,25 +356,21 @@ func TestMCPHTTPMetricsWithoutAWrittenStatus(t *testing.T) {
 		}
 	})
 	t.Run("request timeout", func(t *testing.T) {
-		for n := 1; ; n++ {
-			// Three timeouts in a row open the circuit breaker, and later calls
-			// then fail at once. Each attempt therefore uses its own instance.
-			i := fx.start(t, mcpOptions{metrics: true, planner: blockingPlanner(make(chan struct{}, 1), nil), cfg: func(c *config.Config) { c.RequestTimeout = 100 * time.Millisecond }})
-			// The connection is still open, so net/http sends an implicit 200.
-			if reply := toolCall(t, i, token, "generate_study_plan", planArgs); reply.Status != http.StatusOK {
-				t.Fatalf("status = %d", reply.Status)
-			}
-			records := i.waitRecords(t, "mcp.access", 1)
-			if counts := statusCounts(i.scrape(t)); len(counts) != 1 || counts["200"] != 1 {
-				t.Fatalf("counts = %v", counts)
-			}
-			i.stop(t)
-			if unwritten(records) > 0 {
-				break
-			}
-			if n == attempts {
-				t.Fatal("no request ended without a written status")
-			}
+		endpoint := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			ctx, cancel := context.WithTimeout(r.Context(), 10*time.Millisecond)
+			defer cancel()
+			<-ctx.Done()
+		})
+		i := fx.start(t, mcpOptions{metrics: true, endpoint: endpoint})
+		// The connection is still open, so net/http sends an implicit 200.
+		if reply := i.call(t, token, "tools/list", "", `{}`); reply.Status != http.StatusOK || reply.Body != "" {
+			t.Fatalf("status = %d, body = %q", reply.Status, reply.Body)
+		}
+		if records := i.waitRecords(t, "mcp.access", 1); unwritten(records) != 1 {
+			t.Fatalf("records = %v, want one without a written status", records)
+		}
+		if counts := statusCounts(i.scrape(t)); len(counts) != 1 || counts["200"] != 1 {
+			t.Fatalf("counts = %v", counts)
 		}
 	})
 	t.Run("shutdown deadline", func(t *testing.T) {
@@ -395,6 +392,41 @@ func TestMCPHTTPMetricsWithoutAWrittenStatus(t *testing.T) {
 			t.Fatalf("counts = %v", counts)
 		}
 	})
+}
+
+// A plan call that times out or that shutdown cuts off is answered, so it counts
+// like any other failed tool call.
+func TestMCPHTTPMetricsCountAnsweredTimeoutsAndCutOffs(t *testing.T) {
+	fx := newMCPFixture(t)
+	token := fx.issuer.token(t, mcpPublicURL, privateID, callerID, allScopes)
+	for _, tc := range []struct {
+		name     string
+		shutdown bool
+		cfg      func(*config.Config)
+		want     domain.ErrorResponse
+	}{
+		{"request timeout", false, func(c *config.Config) { c.RequestTimeout = 100 * time.Millisecond }, domain.ErrorResponse{Error: "gateway_timeout", Details: "reasoning exceeded deadline"}},
+		{"shutdown", true, func(c *config.Config) { c.ShutdownTimeout = 1500 * time.Millisecond }, domain.ErrorResponse{Error: "service_unavailable", Details: "server shutting down"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			started := make(chan struct{}, 1)
+			i := fx.start(t, mcpOptions{metrics: true, planner: blockingPlanner(started, nil), cfg: tc.cfg})
+			replies := make(chan mcpReply, 1)
+			go func() { replies <- toolCall(t, i, token, "generate_study_plan", planArgs) }()
+			receive(t, started, "the call to start")
+			if tc.shutdown {
+				i.cancel()
+			}
+			wantToolFailure(t, receive(t, replies, "the reply"), tc.want)
+			records := i.waitRecords(t, "mcp.access", 1)
+			if len(records) != 1 || records[0]["status"] != float64(http.StatusOK) {
+				t.Fatalf("records = %v, want one with status 200", records)
+			}
+			if counts := statusCounts(i.recorded(t)); len(counts) != 1 || counts["200"] != 1 {
+				t.Fatalf("counts = %v", counts)
+			}
+		})
+	}
 }
 
 func TestMCPHTTPMetricsListenerServesOnlyMetrics(t *testing.T) {

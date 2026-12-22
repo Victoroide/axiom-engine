@@ -4,6 +4,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -82,23 +83,23 @@ func newServer(cfg config.Config, curriculum *graph.Curriculum, planner service.
 		if err == nil {
 			telemetry.CaptureJSON(ctx, "output.value", out.Items)
 		}
-		return nil, out, toolError(err)
+		return nil, out, toolError(ctx, err)
 	})
 	mcp.AddTool(s, readOnlyTool("get_cognitive_graph", "Get cognitive graph", "Explore failed concepts and their prerequisite neighborhood"), func(ctx context.Context, _ *mcp.CallToolRequest, in CognitiveGraphInput) (*mcp.CallToolResult, domain.CognitiveGraphResponse, error) {
 		out, err := service.CognitiveGraphContext(ctx, in.Topics, []string{in.TargetTopic}, in.Mastered, cfg.MaxFailedTopics, cfg.Mastery.MaxTopics, curriculum.Current().Graph())
-		return nil, out, toolError(err)
+		return nil, out, toolError(ctx, err)
 	})
 	mcp.AddTool(s, readOnlyTool("list_topics", "List topics", "List curriculum topics and direct prerequisites and dependents"), func(ctx context.Context, _ *mcp.CallToolRequest, in ListTopicsInput) (*mcp.CallToolResult, domain.TopicsResponse, error) {
 		topics, err := curriculum.Current().Graph().TopicsContext(ctx, in.Q)
-		return nil, domain.TopicsResponse{Topics: topics}, toolError(err)
+		return nil, domain.TopicsResponse{Topics: topics}, toolError(ctx, err)
 	})
 	mcp.AddTool(s, readOnlyTool("get_topic_path", "Get topic path", "Get a topic's prerequisite chain in study order"), func(ctx context.Context, _ *mcp.CallToolRequest, in TopicPathInput) (*mcp.CallToolResult, domain.TopicPathResponse, error) {
 		out, err := service.TopicPathContext(ctx, in.Topic, curriculum.Current().Graph())
-		return nil, out, toolError(err)
+		return nil, out, toolError(ctx, err)
 	})
 	mcp.AddTool(s, readOnlyTool("get_next_topics", "Get next topics", "List topics that are not mastered and whose direct prerequisites are all mastered"), func(ctx context.Context, _ *mcp.CallToolRequest, in NextTopicsInput) (*mcp.CallToolResult, domain.NextTopicsResponse, error) {
 		out, err := service.NextTopicsContext(ctx, domain.NextTopicsRequest{MasteredTopics: in.MasteredTopics, TargetTopics: in.TargetTopics, Limit: in.Limit}, cfg.MaxFailedTopics, cfg.Mastery.MaxTopics, curriculum.Current().Graph())
-		return nil, out, toolError(err)
+		return nil, out, toolError(ctx, err)
 	})
 	s.AddReceivingMiddleware(classifyToolErrors)
 	if cfg.Tracing.Enabled || cfg.LangSmith.Enabled {
@@ -131,11 +132,13 @@ func withToolRequestID(next mcp.MethodHandler) mcp.MethodHandler {
 	}
 }
 
-func toolError(err error) error {
+// toolError encodes a failure as the envelope of the HTTP API. If shutdown cut
+// the call off, the envelope says so instead of reporting a canceled request.
+func toolError(ctx context.Context, err error) error {
 	if err == nil {
 		return nil
 	}
-	data, _ := json.Marshal(service.ClassifyError(err, false).Response)
+	data, _ := json.Marshal(service.ClassifyError(err, errors.Is(context.Cause(ctx), errDraining)).Response)
 	return fmt.Errorf("%s", data)
 }
 

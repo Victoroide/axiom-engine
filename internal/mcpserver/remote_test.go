@@ -371,6 +371,38 @@ func TestRemoteHandlerAppliesTheRequestDeadline(t *testing.T) {
 	}
 }
 
+// The request may last longer than a tool call, so every tool, also one without a
+// limit of its own, must stop at the configured request timeout and say so.
+func TestRemoteHandlerLimitsEveryToolCall(t *testing.T) {
+	cfg := streamableConfig(t)
+	cfg.RequestTimeout = time.Nanosecond
+	h, err := NewRemoteHandler(cfg, graph.StaticCurriculum(graph.NewInMemoryGraph()), &countingPlanner{}, streamableLogger(), "test-version", RemoteOptions{Gate: &recordingGate{}, RequestTimeout: time.Minute})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	for tool, arguments := range map[string]string{
+		"generate_study_plan": `{"failed_topics":["Recursion"],"vark_profile":"visual"}`,
+		"get_cognitive_graph": `{"topics":["Recursion"]}`,
+		"get_next_topics":     `{}`,
+		"get_topic_path":      `{"topic":"Recursion"}`,
+		"list_topics":         `{}`,
+	} {
+		t.Run(tool, func(t *testing.T) {
+			body := streamableMessage("tools/call", julyProtocol, `{"name":"`+tool+`","arguments":`+arguments+`}`)
+			status, _, reply := streamableHTTPReply(t, srv.Client(), streamableRequest(t, srv.URL, "tools/call", tool, body))
+			var message struct{ Result mcp.CallToolResult }
+			if err := json.Unmarshal([]byte(reply), &message); err != nil || status != http.StatusOK {
+				t.Fatalf("status = %d, body = %q: %v", status, reply, err)
+			}
+			if failure := failureOf(t, &message.Result); failure != (domain.ErrorResponse{Error: "gateway_timeout", Details: "reasoning exceeded deadline"}) {
+				t.Fatalf("failure = %+v", failure)
+			}
+		})
+	}
+}
+
 func TestRemoteHandlerRecordsMetrics(t *testing.T) {
 	cfg := streamableConfig(t)
 	cfg.ResourceLinks.Enabled, cfg.ResourceLinks.Timeout = true, time.Second
