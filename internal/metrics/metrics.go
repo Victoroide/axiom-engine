@@ -22,6 +22,7 @@ type Metrics struct {
 	previousToken    prometheus.Counter
 	llmCalls         *prometheus.CounterVec
 	llmDuration      *prometheus.HistogramVec
+	llmTokens        *prometheus.CounterVec
 	inflight         prometheus.Gauge
 	afterCancel      prometheus.Gauge
 	queueWait        prometheus.Histogram
@@ -45,6 +46,7 @@ func New() *Metrics {
 		previousToken:    prometheus.NewCounter(prometheus.CounterOpts{Name: "axiom_auth_previous_token_total", Help: "Requests authenticated with the previous internal token."}),
 		llmCalls:         prometheus.NewCounterVec(prometheus.CounterOpts{Name: "axiom_llm_calls_total", Help: "Dispatched upstream calls by pipeline outcome."}, []string{"outcome"}),
 		llmDuration:      prometheus.NewHistogramVec(prometheus.HistogramOpts{Name: "axiom_llm_duration_seconds", Buckets: latencyBuckets, Help: "Upstream call duration until completion or enforced cancellation."}, []string{"outcome"}),
+		llmTokens:        prometheus.NewCounterVec(prometheus.CounterOpts{Name: "axiom_llm_tokens_total", Help: "Tokens that model providers reported for upstream calls, by direction."}, []string{"direction"}),
 		inflight:         prometheus.NewGauge(prometheus.GaugeOpts{Name: "axiom_llm_inflight", Help: "Upstream calls still executing, including calls past their deadline."}),
 		afterCancel:      prometheus.NewGauge(prometheus.GaugeOpts{Name: "axiom_llm_inflight_after_cancel", Help: "Planner calls still executing locally after their wait ended due to cancellation or deadline."}),
 		queueWait:        prometheus.NewHistogram(prometheus.HistogramOpts{Name: "axiom_llm_queue_wait_seconds", Buckets: []float64{0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5}, Help: "Time waiting for an upstream concurrency slot."}),
@@ -55,6 +57,9 @@ func New() *Metrics {
 	}
 	for _, outcome := range []string{"ok", "throttled", "unavailable", "rejected", "invalid_output", "deadline", "canceled", "error"} {
 		m.llmCalls.WithLabelValues(outcome)
+	}
+	for _, direction := range []string{"input", "output"} {
+		m.llmTokens.WithLabelValues(direction)
 	}
 	for _, reason := range []string{"duplicate", "validation"} {
 		m.itemsDropped.WithLabelValues(reason)
@@ -71,7 +76,7 @@ func New() *Metrics {
 		}
 		return float64(source())
 	})
-	m.registry.MustRegister(telemetry.LangSmithDroppedSpansCollector(), m.httpDuration, m.httpRequests, m.previousToken, m.llmCalls, m.llmDuration, m.inflight, m.afterCancel, m.queueWait, m.queueTimeouts, m.promptRejections, m.itemsDropped, m.resourcesDropped, m.resourceLinks, state, collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
+	m.registry.MustRegister(telemetry.LangSmithDroppedSpansCollector(), m.httpDuration, m.httpRequests, m.previousToken, m.llmCalls, m.llmDuration, m.llmTokens, m.inflight, m.afterCancel, m.queueWait, m.queueTimeouts, m.promptRejections, m.itemsDropped, m.resourcesDropped, m.resourceLinks, state, collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return m
 }
 
@@ -131,6 +136,20 @@ func (m *Metrics) ObserveLLM(outcome string, elapsed time.Duration) {
 		}
 		m.llmCalls.WithLabelValues(outcome).Inc()
 		m.llmDuration.WithLabelValues(outcome).Observe(elapsed.Seconds())
+	}
+}
+
+// ObserveTokens adds the token counts reported for one upstream call. Counts
+// below one add nothing.
+func (m *Metrics) ObserveTokens(input, output int64) {
+	if m == nil {
+		return
+	}
+	if input > 0 {
+		m.llmTokens.WithLabelValues("input").Add(float64(input))
+	}
+	if output > 0 {
+		m.llmTokens.WithLabelValues("output").Add(float64(output))
 	}
 }
 

@@ -1,6 +1,8 @@
 package metrics
 
 import (
+	"maps"
+	"math"
 	"runtime"
 	"sync"
 	"testing"
@@ -133,4 +135,53 @@ func TestRuntimeCollectors(t *testing.T) {
 	if (runtime.GOOS == "linux" || runtime.GOOS == "darwin" || runtime.GOOS == "windows") && !found["process_cpu_seconds_total"] {
 		t.Error("process CPU usage is missing")
 	}
+}
+
+func TestTokenCounters(t *testing.T) {
+	m := New()
+	assertTokens := func(wantInput, wantOutput float64) {
+		t.Helper()
+		families, err := m.registry.Gather()
+		if err != nil {
+			t.Fatal(err)
+		}
+		got := map[string]float64{}
+		for _, family := range families {
+			if family.GetName() != "axiom_llm_tokens_total" {
+				continue
+			}
+			for _, metric := range family.GetMetric() {
+				labels := metric.GetLabel()
+				if len(labels) != 1 || labels[0].GetName() != "direction" {
+					t.Fatalf("token labels = %v, want only direction", labels)
+				}
+				got[labels[0].GetValue()] = metric.GetCounter().GetValue()
+			}
+		}
+		if want := map[string]float64{"input": wantInput, "output": wantOutput}; !maps.Equal(got, want) {
+			t.Fatalf("token series = %v, want %v", got, want)
+		}
+	}
+	assertTokens(0, 0)
+	for _, usage := range [][2]int64{{0, 0}, {-1, -5}, {math.MinInt64, math.MinInt64}} {
+		m.ObserveTokens(usage[0], usage[1])
+	}
+	assertTokens(0, 0)
+	m.ObserveTokens(100, 50)
+	m.ObserveTokens(7, 0)
+	m.ObserveTokens(-7, 3)
+	assertTokens(107, 53)
+	var calls sync.WaitGroup
+	for range 20 {
+		calls.Go(func() {
+			for range 50 {
+				m.ObserveTokens(2, 1)
+			}
+		})
+	}
+	calls.Wait()
+	assertTokens(2107, 1053)
+
+	var disabled *Metrics
+	disabled.ObserveTokens(1, 1)
 }
