@@ -334,6 +334,11 @@ curl -i -X POST http://localhost:8080/api/v1/adaptive-plan \
     "failed_topics": [
       "Polymorphism"
     ],
+    "mastered_topics": [
+      "Variables",
+      "Objects",
+      "Classes"
+    ],
     "vark_profile": "visual"
   }'
 ```
@@ -394,6 +399,7 @@ X-RateLimit-Reset: 60
     "items_generated": 2,
     "items_after_validation": 2,
     "items_dropped": 0,
+    "items_skipped_mastered": 3,
     "llm_latency_ms": 1120,
     "total_latency_ms": 1135
   }
