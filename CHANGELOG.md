@@ -6,12 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-22
+
 ### Fixed
 
-- List the required fields and the allowed `vark_profile` and `resource_type` values in the OpenAPI schema, so generated clients treat every response field the server always returns as present and offer only the accepted learning styles and resource types. The server behaves as before.
-- Stop `/api/v1/topics`, `/api/v1/topics/{topic}/path`, and `/api/v1/tutor/student/{student_id}/cognitive-graph` reads when the request context is canceled, returning HTTP 408 `request_timeout` (`request canceled`) on peer cancellation and HTTP 503 `service_unavailable` (`server shutting down`, `Retry-After: 1`) when shutdown cancels requests still in progress.
-- Stop reporting a canceled request as a Redis failure in the shared rate limiter and tenant quotas, over HTTP and remote MCP. A client cancellation returns HTTP 408 `request_timeout` (`request canceled`) and a shutdown returns HTTP 503 `service_unavailable` (`server shutting down`, `Retry-After: 1`), without a `storage.failed` record. Redis failures are still recorded, and keep their response while the request is active.
-- Report a request that the HTTP parser rejects, such as an oversized body, with the same status in the response, the access log and the request metrics when the IP limiter also refuses it, and omit `Retry-After`. Before, an HTTP 413 response could carry `Retry-After` and be recorded as 429 or 503. Charging of the IP budget does not change.
+- List the required fields, the allowed `vark_profile` and `resource_type` values and the minimum of one entry in `failed_topics` in the OpenAPI schema, so generated clients treat every field the server always returns as present and offer only the accepted values. Regenerating a client can change fields from optional to required. The schema now also says that `telemetry` is accepted for compatibility and is not stored, logged or exported. The server behaves as before.
+- Stop `/api/v1/topics`, `/api/v1/topics/{topic}/path` and `/api/v1/tutor/student/{student_id}/cognitive-graph` reads when the request is canceled. A read that shutdown cancels returns HTTP 503 `service_unavailable` (`server shutting down`, `Retry-After: 1`). A client cancellation ends as HTTP 408 `request_timeout` (`request canceled`), only with `HTTP_LISTENER=net-http`, because the default listener does not detect it.
+- Stop reporting a canceled request as a Redis failure in the shared rate limiter and tenant quotas. A shutdown returns HTTP 503 `service_unavailable` (`server shutting down`, `Retry-After: 1`). A client cancellation returns HTTP 408 `request_timeout` (`request canceled`) over remote MCP and, with `HTTP_LISTENER=net-http`, over the HTTP API. Neither writes a `storage.failed` record. Redis failures are still recorded, and keep their response while the request is active.
+- Report a request that the HTTP parser rejects, such as an oversized body (413) or an invalid trailer (400), with the same status in the response, the access log, the request metrics and the trace span when the IP limiter also refuses it, and omit `Retry-After`. Before, an HTTP 413 response could carry `Retry-After` and be recorded as 429 or 503. Charging of the IP budget does not change.
+- Correct statements in the guides that did not match the service: `AWS_MAX_ATTEMPTS` and `AWS_RETRY_MODE` apply only to `aws-bedrock`, and the service configures no retries for other providers; the causes of HTTP 408, 502 and 503; the shutdown of `axiom-server mcp` and `axiom-server mcp-http`; and which settings these two commands use.
+
+### Security
+
+- Require the exact release tag in the image signature check of the deployment guide. The earlier `cosign verify` example there also accepted an image that was signed for another release. If you copied it, use the new expression.
+- Publish the port on loopback in the `docker run` examples of the deployment guide. The earlier examples opened it on every interface, one of them with authentication disabled. If you started a container from them, publish the port as `127.0.0.1:8080:8080`.
 
 ## [0.2.0] - 2026-12-22
 
@@ -203,7 +211,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Require `golang.org/x/crypto v0.58.1-0.20261009181718-2f1f834330b2`, removing the module-version finding for GO-2026-5932; the affected OpenPGP package is not imported by the service.
 - Pin the distroless runtime base to a digest that ships zlib1g 1:1.3.dfsg+really1.3.1-1+deb13u1, fixing CVE-2026-76844, CVE-2026-85091 and CVE-2026-27171.
 
-[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.2.1...HEAD
+[0.2.1]: https://github.com/Victoroide/axiom-engine/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Victoroide/axiom-engine/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/Victoroide/axiom-engine/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Victoroide/axiom-engine/releases/tag/v0.1.0
