@@ -212,7 +212,7 @@ func (g *InMemoryGraph) localSubgraph(failedTopics []string, depth int, canceled
 
 // GenerateCognitiveShadow constructs a filtered Cognitive Shadow Graph for
 // frontend visualization (Cytoscape.js / D3.js). Given a target topic, it
-// extracts a depth-1 local subgraph around each failed topic, classifies
+// extracts a depth-1 local subgraph around each seed topic, classifies
 // every node using failure and prerequisite evidence, and prunes orphan nodes
 // (nodes with no edges in the filtered subgraph).
 //
@@ -225,7 +225,9 @@ func (g *InMemoryGraph) localSubgraph(failedTopics []string, depth int, canceled
 //
 // The targetTopic parameter selects which failed topic's local neighborhood
 // to visualize. If targetTopic is empty, all failedTopics are used as BFS
-// seeds. The subgraph is limited to depth 1 (direct neighbors only).
+// seeds. The subgraph covers depth 1: it contains every edge of a seed and
+// every edge of its direct neighbors, so nodes two steps from a seed appear
+// as the far end of those edges.
 // Optional mastered topics override learning; other unevidenced nodes become unassessed.
 func (g *InMemoryGraph) GenerateCognitiveShadow(failedTopics []string, targetTopic string, masteredTopics ...[]string) domain.CognitiveGraphResponse {
 	graph, _ := g.GenerateCognitiveShadowContext(context.Background(), failedTopics, targetTopic, masteredTopics...)

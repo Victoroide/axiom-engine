@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- List the required fields and the allowed `vark_profile` and `resource_type` values in the OpenAPI schema, so generated clients treat every response field the server always returns as present and offer only the accepted learning styles and resource types. The server behaves as before.
+
 ## [0.2.0] - 2026-12-22
 
 **Upgrade considerations:**

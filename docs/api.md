@@ -262,7 +262,7 @@ Supplying `Idempotency-Key` enables replay of successful HTTP 200 responses for 
   - Any topic in both `failed_topics` and `mastered_topics` returns HTTP 400 `validation_error` (`a topic must not be both failed and mastered: "TOPIC"`).
   - Mastered prerequisites are excluded from the upstream prerequisite order and returned items; requested failed topics always remain, and returned items keep their full graph `prerequisite_chain`.
 - **`vark_profile`** (required): Must be `visual`, `auditory`, `read_write`, or `kinesthetic`.
-- **`telemetry`** (optional): Object (`session_id`, `timestamp_unix`, `duration_ms`, `client_version`), accepted for compatibility and validated (unknown nested fields are rejected). The service does not store, log, or export it.
+- **`telemetry`** (optional): Object (`session_id`, `timestamp_unix`, `duration_ms`, `client_version`), accepted for compatibility and validated (unknown nested fields are rejected). The service does not store, log, or export it. It is part of the request body, so a retry with the same `Idempotency-Key` and different telemetry returns HTTP 422 `idempotency_key_mismatch`.
 
 #### Responses
 

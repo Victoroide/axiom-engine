@@ -33,8 +33,8 @@ definitions:
         allOf:
         - $ref: '#/definitions/domain.Telemetry'
         description: |-
-          Telemetry carries optional client-side diagnostic metadata.
-          When nil, telemetry is omitted from the serialized payload.
+          Telemetry is accepted for compatibility. The server does not store, log
+          or export it, and it has no effect on the plan.
       vark_profile:
         description: |-
           VARKProfile specifies the student's dominant learning modality.
@@ -88,7 +88,8 @@ definitions:
   domain.HealthResponse:
     properties:
       status:
-        description: Status is always "ok" when the service is running.
+        description: Status is "ok", or "draining" when GET /readyz returns HTTP 503
+          during shutdown.
         example: ok
         type: string
     required:

@@ -1699,7 +1699,7 @@ const docTemplate = `{
                     "example": "student-42"
                 },
                 "telemetry": {
-                    "description": "Telemetry carries optional client-side diagnostic metadata.\nWhen nil, telemetry is omitted from the serialized payload.",
+                    "description": "Telemetry is accepted for compatibility. The server does not store, log\nor export it, and it has no effect on the plan.",
                     "allOf": [
                         {
                             "$ref": "#/definitions/domain.Telemetry"
@@ -1767,7 +1767,7 @@ const docTemplate = `{
             ],
             "properties": {
                 "status": {
-                    "description": "Status is always \"ok\" when the service is running.",
+                    "description": "Status is \"ok\", or \"draining\" when GET /readyz returns HTTP 503 during shutdown.",
                     "type": "string",
                     "example": "ok"
                 }
