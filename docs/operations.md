@@ -48,6 +48,8 @@ The reasoning service recovers a panic in a running planner call and logs `plann
 
 A panic in the code around the planner call of a topic fails the plan in the same way and cancels the other topics, but its record is `panic.recovered`. `planner.panic` always means that the model call itself panicked.
 
+A panic later in the plan, for example in a link check, also logs `panic.recovered`. Only a panic in the network dial of a link check that has already timed out leaves no record: the plan continues without that link. A stream ends with the same `error` event as below, and an MCP tool returns `internal_error`. If the code that writes the event stream panics, the service cancels the generation and closes the stream, possibly without a final event.
+
 When a recovered panic determines the plan failure, the process keeps serving and the caller sees:
 - JSON route: HTTP 500 `internal_error`.
 - An open, connected SSE stream: HTTP 200 stays, followed by a terminal `error` event with `internal_error` and `status=500`.

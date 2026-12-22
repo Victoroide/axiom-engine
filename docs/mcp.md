@@ -259,7 +259,7 @@ Tool errors carry no `Retry-After` value. Error codes and causes match the HTTP 
 - `request_timeout`: Indicates the request was canceled.
 - `bad_gateway`, `gateway_timeout`, `internal_error`: Mirror the HTTP API (`internal_error` covers unexpected server errors or a recovered planner panic determining the plan failure).
 
-A recovered planner panic emits a `planner.panic` record on stderr with `error_class="internal_error"` and the tool call's request ID, including when tracing is disabled, and omits the recovered value (see [Planner panics](operations.md#planner-panics)). If cancellation, a deadline, or an earlier error from another topic determines the plan failure, the tool error carries that outcome and a late panic still logs its recovery record.
+A recovered planner panic emits a `planner.panic` record on stderr with `error_class="internal_error"` and the tool call's request ID, including when tracing is disabled, and omits the recovered value (see [Planner panics](operations.md#planner-panics)). If cancellation, a deadline, or an earlier error from another topic determines the plan failure, the tool error carries that outcome and a late panic still logs its recovery record. A panic elsewhere in a tool also returns `internal_error`, and its record is `panic.recovered`.
 
 ---
 

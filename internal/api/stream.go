@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
 	"strings"
 	"time"
 
@@ -98,11 +99,17 @@ func (h *Handler) handlePlanStream(c fiber.Ctx) error {
 	c.Response().ImmediateHeaderFlush = true
 	stream := fasthttp.NewStreamReader(func(w *bufio.Writer) {
 		disconnected := false
+		defer close(finished)
+		defer close(done)
+		// This function and the generation run outside the HTTP recover middleware.
+		defer func() {
+			if recover() != nil {
+				telemetry.LogRequestPanic(ctx, h.logger, "panic.recovered", requestID)
+			}
+		}()
 		defer func() {
 			cancel()
 			done <- disconnected || ClientDisconnected(parent)
-			close(done)
-			close(finished)
 		}()
 		if err := writeKeepalive(w); err != nil {
 			disconnected = true
@@ -110,6 +117,14 @@ func (h *Handler) handlePlanStream(c fiber.Ctx) error {
 		}
 		events := make(chan planEvent, len(req.FailedTopics)+1)
 		go func() {
+			var event planEvent
+			defer func() {
+				if recover() != nil {
+					telemetry.LogRequestPanic(ctx, h.logger, "panic.recovered", requestID)
+					event = planEvent{name: "error", payload: domain.PlanStreamError{ErrorResponse: domain.ErrorResponse{Error: "internal_error", Details: http.StatusText(http.StatusInternalServerError)}, Status: http.StatusInternalServerError}}
+				}
+				events <- event
+			}()
 			plan, err := prepared.Generate(ctx, service.WithProgress(func(progress domain.TopicProgress) {
 				select {
 				case events <- planEvent{name: "topic", payload: progress}:
@@ -119,12 +134,11 @@ func (h *Handler) handlePlanStream(c fiber.Ctx) error {
 			if err == nil {
 				telemetry.CaptureJSON(ctx, "output.value", plan.Items)
 			}
-			event := planEvent{name: "plan", payload: plan}
+			event = planEvent{name: "plan", payload: plan}
 			if err != nil {
 				failure := h.classifyPipelineError(ctx, requestID, err, shuttingDown(parent))
 				event = planEvent{name: "error", payload: domain.PlanStreamError{ErrorResponse: failure.envelope, Status: failure.status}}
 			}
-			events <- event
 		}()
 		ticker := time.NewTicker(2 * time.Second)
 		defer ticker.Stop()
