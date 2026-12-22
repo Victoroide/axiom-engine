@@ -77,7 +77,7 @@ With `RESOURCE_LINK_CHECK=true`, both HTTP plan routes and the stdio MCP `genera
 - sends no cookies or credentials and ignores proxy environment variables,
 - shares eight concurrent checks across requests, and includes queue wait in `RESOURCE_LINK_TIMEOUT`.
 
-Client rendering duty: The service filters unsafe URL schemes and removes control characters. Client applications must still treat returned titles and explanations as untrusted text and render them as plain text, not unescaped HTML, to prevent cross-site scripting (XSS) and DOM injection. Escape URLs when placing them in HTML attributes. RFC 3986 sub-delimiters such as `'` are returned unencoded.
+Client rendering duty: The service filters unsafe URL schemes and removes control characters. Client applications must still treat returned titles and explanations as untrusted text and render them as plain text, not unescaped HTML, to prevent cross-site scripting (XSS) and DOM injection. Escape URLs when placing them in HTML attributes: `'` is returned as `%27`, but other RFC 3986 sub-delimiters such as `&` are returned unencoded.
 
 ### Data handling
 
