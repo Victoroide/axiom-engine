@@ -1,0 +1,84 @@
+# Example Prometheus alert rules for AxiomEngine (HTTP API and remote MCP).
+# Thresholds are starting points and were not measured in operation; adjust
+# them to match your traffic and latency SLOs.
+groups:
+  - name: axiom-engine
+    rules:
+      - alert: AxiomEngineDown
+        expr: up{job=~"axiom-engine(-mcp)?"} == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: AxiomEngine scrape target is down
+          runbook: docs/deployment.md#probes
+
+      - alert: AxiomEngineServerErrors
+        expr: >-
+          sum by (job, instance) (rate(http_server_requests_total{job=~"axiom-engine(-mcp)?",route!~"/livez|/readyz|/health|/metrics",status=~"5..",status!="501"}[10m]))
+          / sum by (job, instance) (rate(http_server_requests_total{job=~"axiom-engine(-mcp)?",route!~"/livez|/readyz|/health|/metrics"}[10m]))
+          > 0.05
+          and sum by (job, instance) (increase(http_server_requests_total{job=~"axiom-engine(-mcp)?",route!~"/livez|/readyz|/health|/metrics"}[10m])) >= 10
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: AxiomEngine HTTP 5xx error share exceeds 5%
+          runbook: docs/operations.md#alert-rules
+
+      - alert: AxiomEngineModelCallsFailing
+        expr: >-
+          sum by (job, instance) (rate(axiom_llm_calls_total{outcome!~"ok|canceled"}[10m]))
+          / sum by (job, instance) (rate(axiom_llm_calls_total[10m]))
+          > 0.2
+          and sum by (job, instance) (increase(axiom_llm_calls_total[10m])) >= 10
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: AxiomEngine model call failure share exceeds 20%
+          runbook: docs/operations.md#circuit-breaker-trips
+
+      - alert: AxiomEngineBreakerNotClosed
+        expr: axiom_circuit_breaker_state > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: AxiomEngine model circuit breaker is not closed
+          runbook: docs/operations.md#circuit-breaker-trips
+
+      - alert: AxiomEngineModelThrottled
+        expr: sum by (job, instance) (increase(axiom_llm_calls_total{outcome="throttled"}[10m])) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: AxiomEngine model calls are being throttled
+          runbook: docs/operations.md#bedrock-throttling
+
+      - alert: AxiomEngineQueueTimeouts
+        expr: sum by (job, instance) (increase(axiom_llm_queue_timeouts_total[10m])) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: AxiomEngine planner queue waits are timing out
+          runbook: docs/operations.md#queue-saturation
+
+      - alert: AxiomEngineCallsOutliveRequests
+        expr: axiom_llm_inflight_after_cancel > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: AxiomEngine model calls keep running after request wait ended
+          runbook: docs/operations.md#queue-saturation
+
+      - alert: AxiomEngineReloadFailed
+        expr: sum by (job, instance) (increase(axiom_graph_reload_failure_total[15m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: AxiomEngine curriculum reload failed
+          runbook: docs/operations.md#curriculum-rollout
