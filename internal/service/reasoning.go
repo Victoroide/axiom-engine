@@ -246,10 +246,11 @@ func (p *PreparedPlan) generateTopic(ctx context.Context, prepared preparedTopic
 		defer func() { s.metrics.ObserveLLM(LLMOutcome(callErr), time.Since(callStart)) }()
 		started = true
 		items, callErr = s.generateTopic(llmCtx, prepared.request)
-		if shortened && ctx.Err() != nil && errors.Is(callErr, context.DeadlineExceeded) {
-			return nil, errLateTopicCut
-		}
 		if callErr != nil {
+			s.logPlannerFailure(llmCtx, topic, callErr, time.Since(callStart))
+			if shortened && ctx.Err() != nil && errors.Is(callErr, context.DeadlineExceeded) {
+				return nil, errLateTopicCut
+			}
 			return nil, callErr
 		}
 		if missing := missingTopic(items, []string{topic}); missing != "" {
@@ -332,6 +333,35 @@ func (s *ReasoningService) generateTopic(ctx context.Context, req TopicRequest) 
 		}
 		return got.items, got.err
 	}
+}
+
+// logPlannerFailure records why a dispatched call failed, without text from the
+// provider. A canceled call is not a failure, and a panic has its own record.
+func (s *ReasoningService) logPlannerFailure(ctx context.Context, topic string, err error, elapsed time.Duration) {
+	outcome := LLMOutcome(err)
+	if outcome == "ok" || outcome == "canceled" || errors.Is(err, ErrPlannerPanic) {
+		return
+	}
+	attrs := make([]slog.Attr, 0, 7)
+	attrs = append(attrs,
+		slog.String("request_id", requestIDFromContext(ctx)),
+		slog.String("topic", fmt.Sprintf("%.128s", topic)),
+		slog.String("outcome", outcome),
+	)
+	var upstream *UpstreamError
+	if errors.As(err, &upstream) {
+		if upstream.Reason != "" {
+			attrs = append(attrs, slog.String("reason", upstream.Reason))
+		}
+		if upstream.Exception != "" {
+			attrs = append(attrs, slog.String("exception", upstream.Exception))
+		}
+		if upstream.Reason == "" && upstream.Exception == "" && upstream.Status != 0 {
+			attrs = append(attrs, slog.Int("status", upstream.Status))
+		}
+	}
+	attrs = append(attrs, slog.Float64("duration_ms", float64(elapsed.Microseconds())/1000))
+	s.logger.LogAttrs(ctx, slog.LevelWarn, "planner.failed", attrs...)
 }
 
 func countTotalItems(plans [][]domain.PlanItem) int {
