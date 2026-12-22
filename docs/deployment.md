@@ -407,7 +407,7 @@ Requests that reach the application produce an `http.access` log record with the
 
 A recovered HTTP handler panic emits `panic.recovered` and returns HTTP 500 `internal_error`. A recovered planner panic emits `planner.panic`. Each recovery emits one `ERROR` record with `error_class="internal_error"`, the HTTP or MCP `request_id`, and `trace_id` and `span_id` when available. Standard JSON lines for these records are at most 1024 bytes including the newline. The `request_id` is capped at 128 bytes, the recovered value is omitted, and the record contains zero stack frames. For the responses to a planner panic, see [Planner Panics](operations.md#planner-panics).
 
-The `request.failed` record for pipeline and upstream failures includes `request_id`, `error_class`, and, when known, `topic` capped at 128 characters. This record omits upstream prompt content and error dumps. When hallucinated topics returned by the planner are dropped, a `stage.validation` warning record is emitted with `request_id` and `items_dropped`. When a requested topic has no usable item, the record carries `request_id` and `topic`.
+The `request.failed` record for pipeline and upstream failures includes `request_id`, `error_class`, and, when known, `topic` capped at 128 characters. This record omits upstream prompt content and error dumps. When hallucinated topics returned by the planner are dropped, a `stage.validation` warning record is emitted with `request_id` and `items_dropped`. When a requested topic has no usable item, a separate `stage.validation` warning carries `request_id` and `topic`.
 
 When a termination signal initiates graceful shutdown, the server emits an `INFO` record `server.shutdown_started` containing:
 - `signal`: signal name string (`terminated` or `interrupt`).
@@ -444,9 +444,9 @@ If the platform needs an additional pre-stop delay, use native `preStop.sleep`. 
 The service captures `SIGINT` and `SIGTERM` signals. On receipt of the first signal:
 1. The server restores default signal behavior synchronously, then emits a `server.shutdown_started` record (see [Log format](#log-format)) and cancels the serving context.
 2. The server enters the draining state. `/readyz` immediately returns HTTP 503 `{"status":"draining"}` so load balancers stop routing new traffic.
-3. The TCP listener stays open and keeps serving requests for `SHUTDOWN_DRAIN_DELAY` (default `0s`). `/livez` keeps returning HTTP 200.
+3. The TCP listener stays open and keeps serving requests for `SHUTDOWN_DRAIN_DELAY`. `/livez` keeps returning HTTP 200.
 4. After `SHUTDOWN_DRAIN_DELAY` elapses, the server closes the TCP listener to reject new connections.
-5. Active requests drain within `SHUTDOWN_TIMEOUT` (see [configuration](configuration.md)). One second before the shutdown deadline, the server cancels in-flight request contexts to reserve time for sending responses. Requests that complete before cancellation keep their normal response. Requests interrupted by cancellation return HTTP 503 `service_unavailable` with `Retry-After: 1`.
+5. Active requests drain within `SHUTDOWN_TIMEOUT` (see [configuration](configuration.md)). One second before the shutdown deadline, the server cancels in-flight request contexts to reserve time for sending responses. Requests that complete before cancellation keep their normal response. Requests interrupted by cancellation return HTTP 503 `service_unavailable` with `Retry-After: 1`. An open SSE stream keeps HTTP 200 and ends with an `error` event with `status` 503.
 6. The process exits with code 0 once all in-flight requests finish cleanly. If the shutdown deadline expires first, it exits with code 1.
 
 A second `SIGINT` or `SIGTERM` after shutdown begins terminates the process immediately. This includes a second signal that was queued before the default dispositions were restored, for example `SIGTERM` followed immediately by `SIGINT`. The server re-delivers it after restoration, and the process terminates without waiting for graceful shutdown.
@@ -478,13 +478,12 @@ export AXIOM_AUTH_AUDIENCE=https://api.example/axiom
 export AXIOM_AUTH_JWKS_URL=https://identity.example/keys
 ```
 
-Configure the issuer to issue signed access tokens for the API audience, with stable tenant and caller claims and the scopes each client needs. Allow the server to reach the configured key set URL over HTTPS.
+Configure the issuer to issue signed access tokens for the API audience, with stable tenant and caller claims and the scopes each client needs. Allow the server to reach the configured key set URL over HTTPS. Verified HTTP mode uses zero clock skew.
 
 The server handles the key set as follows:
 - It loads keys on demand.
 - It starts refresh attempts at least 30 seconds apart and waits at most two seconds per refresh.
 - It expires a cached set after ten minutes.
-- Verified HTTP mode uses zero clock skew.
 
 To rotate a signing key, publish the new key with a distinct key ID before you issue tokens with it. Keep the existing public key available while clients still use tokens signed with that key.
 
@@ -497,13 +496,13 @@ Run `axiom-server mcp-http` as its own process or container to serve the MCP too
 1. Run the HTTP API in verified mode with `AXIOM_TENANT_QUOTA_ENABLED=true` and one Redis database, as in [Verified access tokens](#verified-access-tokens). Give the endpoint the same issuer, key set, algorithms and claim mappings. `AXIOM_AUTH_AUDIENCE` stays the API's audience.
 2. Choose the public URL, for example `https://mcp.example/mcp`, and configure the issuer to issue tokens for that exact resource with `graph:read`, `plan:generate` or both. The URL is the token audience and must differ from the API audience.
 3. Issue a certificate for the public host and mount the certificate and key. Set `MCP_TLS_CERT_FILE`, `MCP_TLS_KEY_FILE` and `MCP_PUBLIC_URL`.
-4. Bind a concrete address with `MCP_BIND_ADDR` (default `127.0.0.1:8443`). Wildcard addresses are rejected. A load balancer or reverse proxy must connect to the TLS listener, send the public host in `Host` and add no unlisted `Origin`. Listing the proxy in `TRUSTED_PROXIES` lets quota use the client address it forwards.
+4. Bind a concrete address with `MCP_BIND_ADDR`. Wildcard addresses are rejected. A load balancer or reverse proxy must connect to the TLS listener, send the public host in `Host` and add no unlisted `Origin`. Listing the proxy in `TRUSTED_PROXIES` lets quota use the client address it forwards.
 5. Add every browser origin that may call the endpoint to `MCP_ALLOWED_ORIGINS`. Without it only the endpoint's own origin and native clients without an `Origin` header are allowed.
 6. Start the command. It checks Redis and every setting before it binds. Probe readiness with `GET /.well-known/oauth-protected-resource/mcp` over TLS, which needs no credential and does not use Redis. The image's built-in health check probes the HTTP API port, so start this command with `--no-healthcheck`.
 
 Replicas serve the same public URL and share quota through Redis. The key set rotation steps for verified access tokens apply unchanged. Restart the command to rotate the certificate.
 
-On `SIGTERM` the listener closes and admitted tool calls drain. The server cancels the calls still running one second before `SHUTDOWN_TIMEOUT` ends. There is no `SHUTDOWN_DRAIN_DELAY`. [Remote endpoint](mcp.md#remote-endpoint) · [Configuration](configuration.md#remote-mcp-endpoint)
+On `SIGTERM` the listener closes and admitted tool calls drain. The server cancels the calls still running one second before `SHUTDOWN_TIMEOUT` ends. `mcp-http` does not use `SHUTDOWN_DRAIN_DELAY`. [Remote endpoint](mcp.md#remote-endpoint) · [Configuration](configuration.md#remote-mcp-endpoint)
 
 ### Metrics
 

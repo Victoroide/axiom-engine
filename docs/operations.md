@@ -13,7 +13,7 @@ Each process has one in-memory circuit breaker (`gobreaker`) for its configured 
 - If `LLM_QUEUE_TIMEOUT` expires first while the request is active, the route returns HTTP 503 `service_unavailable` with `Retry-After: 1` for [queue saturation](#queue-saturation).
 - The breaker excludes four errors from its counts: cancellation (`context.Canceled`), unusable model output (`ErrInvalidOutput`), provider rejection (`ErrUpstreamRejected`) and a recovered planner panic received while the call context is active (`ErrPlannerPanic`). An excluded outcome in `Half-Open` frees a probe slot without advancing recovery.
 - After the 15 seconds, the breaker enters `Half-Open` and allows two probe requests. If both succeed, it returns to `Closed`. If either fails, it trips to `Open` for another 15 seconds.
-- While the breaker is half-open and both probe slots are taken, the route returns `Retry-After: 1`.
+- While the breaker is half-open and both probe slots are taken, the JSON plan route returns HTTP 503 `service_unavailable` with `Retry-After: 1`.
 
 ### Telemetry Signals
 
@@ -70,7 +70,7 @@ When inbound request rates or concurrent token throughput exceed Amazon Bedrock 
 
 ## Queue Saturation
 
-AxiomEngine limits concurrent planner calls in each HTTP or stdio MCP process with a bounded semaphore (`LLM_MAX_CONCURRENCY`). When all slots are busy, topic planning tasks wait in a FIFO queue.
+AxiomEngine limits concurrent planner calls in each HTTP or stdio MCP process with a bounded semaphore (`LLM_MAX_CONCURRENCY`). When all slots are busy, topic planning tasks wait in a FIFO queue. Defaults are in [Planner and request limit settings](configuration.md#planner-and-request-limit-settings).
 
 ### Symptoms and Behavior
 
@@ -138,7 +138,7 @@ AxiomEngine executes Bedrock calls via BAML's native CFFI engine, which resolves
 
 ### Symptoms and Behavior
 
-- **Region source and lifetime**: [Region Resolution](configuration.md#region-resolution) describes how startup inspects the region and whether a later call can change it.
+- **Region source and lifetime**: Startup logs `llm.region.unresolved` when it finds no static region source. In default mode, a later call can use another region if the environment, profile file or metadata reply changes. See [Region Resolution](configuration.md#region-resolution).
 - **IMDS latency**. If a Bedrock call needs a region and the environment and selected profile provide none, the service tries IMDSv2. Lookup time depends on the metadata endpoint and the call deadline. The native credential chain can also contact metadata when it needs credentials. [AWS SDK support for IMDS credentials](https://docs.aws.amazon.com/sdkref/latest/guide/feature-imds-credentials.html).
 - **Credential Errors**: Missing or expired credentials cause upstream Bedrock calls to fail with native engine errors (for example, `Unspecified error code: 2` or `NoCredentialsError`), returned to the client as HTTP 502 `bad_gateway`. Repeated failures open the breaker (see [Circuit Breaker Trips](#circuit-breaker-trips)).
 
@@ -200,12 +200,13 @@ For a verified HTTP 401, check that the client sends one Bearer header, that the
 - `mcp.access` records each request.
 - `server.failed` names a setting that stopped startup.
 
-An access record holds the request ID, HTTP method, route (`/mcp`, `metadata` or `unmatched`), status, duration and client IP. Once a request is authorized, it also holds `rpc_method` and `tool`. It never holds tokens, issuer, tenant or caller values.
+An access record holds the request ID, HTTP method, route (`/mcp`, `metadata` or `unmatched`), status, duration and client IP. Once the token is verified and the operation is recognized, it also holds `rpc_method` and, for a tool call, `tool`. Requests then denied for scope or quota hold these fields too, so read `status` to see the outcome. It never holds tokens, issuer, tenant or caller values.
 
 | Status | Meaning and first check |
 |---|---|
 | 400 with a JSON-RPC error | A header disagrees with the body, the protocol version is unsupported, or the method or tool is not served. |
-| 401 with `Bearer resource_metadata=...` | No usable bearer token. Confirm the client sends one `Authorization: Bearer` header and no `X-Internal-Token`. |
+| 400 `invalid_request` | The credentials are malformed. Confirm the client sends one `Authorization: Bearer` header with one token and no `X-Internal-Token`. |
+| 401 with `Bearer resource_metadata=...` | No bearer token arrived. Confirm the client sends `Authorization: Bearer` and that no proxy removes it. |
 | 401 with `error="invalid_token"` | The token failed verification. See the notes below. |
 | 403 `forbidden` | The `Host` is not the public authority, or the `Origin` is repeated or missing from `MCP_ALLOWED_ORIGINS`. |
 | 403 `insufficient_scope` | The token lacks the scope named in the challenge. A discovery or listing request needs `graph:read` or `plan:generate`. |
@@ -346,16 +347,16 @@ Invocations to Amazon Bedrock incur operational costs based on input and output 
 ### Operational Cost Factors
 
 - **Non-Idempotent Inferences**: Requests omitting `Idempotency-Key` or retried after failure trigger fresh model inferences and generate additional token consumption. Callers should supply an `Idempotency-Key` on retryable requests to replay cached responses without incurring model token costs.
-- **Client disconnects**: With `HTTP_LISTENER=net-http`, a peer closing an HTTP/1 connection or resetting an HTTP/2 stream cancels queued and running reasoning for that request ([HTTP Listener](configuration.md#http-listener)). With the default Fiber listener, JSON reasoning runs to completion or its deadline after a disconnect. SSE cancels on a failed write or flush, with keepalives every two seconds.
-- **Permits after cancellation**: In both modes a dispatched call holds its permit until the planner returns or unwinds after a panic. See [Queue Saturation](#queue-saturation).
+- **Client disconnects**: With `HTTP_LISTENER=net-http`, a peer closing an HTTP/1 connection or resetting an HTTP/2 stream cancels queued and running reasoning and graph reads for that request ([HTTP Listener](configuration.md#http-listener)). With the default Fiber listener, JSON reasoning runs to completion or its deadline after a disconnect, and graph reads run to completion. SSE cancels on a failed write or flush, with keepalives every two seconds.
+- **Permits after cancellation**: With either listener, a dispatched call holds its permit until the planner returns or unwinds after a panic. See [Queue Saturation](#queue-saturation).
 - **Concurrency Caps**: Configure `LLM_MAX_CONCURRENCY` to control maximum parallel model invocations and prevent traffic spikes from generating unbounded token usage.
 - `LLM_TIMEOUT` and `REQUEST_TIMEOUT` end the service's wait for a result, which can save the client time. If the provider continues processing the call, its tokens may still be billed. Use provider telemetry and billing records to assess that work and its cost.
 
 ## Access Logs and Disconnect Monitoring
 
-Requests that reach the application produce an `http.access` structured log record. For streaming routes, `http_server_request_duration_seconds` records the full stream duration. The record fields are in [Log format](deployment.md#log-format).
+Requests that reach the application produce an `http.access` structured log record. For streaming routes, `http_server_request_duration_seconds` records the full stream duration. `client_disconnected` marks an observed disconnect. It and the other record fields are in [Log format](deployment.md#log-format).
 
-The opt-in HTTP/1 server can reject a request before application logging or request ID assignment. Clients and ingress logs can observe these failures:
+The opt-in HTTP/1 server can reject a request before application logging or request ID assignment. Clients and ingress logs can observe these failures, for example:
 - plain-text 400 or 431 for malformed or oversized headers,
 - plain-text 400 for chunked declarations of `Content-Length`, `Trailer` or `Transfer-Encoding`,
 - an empty 417 for an unsupported `Expect` value,

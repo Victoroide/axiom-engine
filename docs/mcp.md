@@ -98,7 +98,7 @@ The response is JSON unless `Accept` ranks `text/event-stream` above `applicatio
 - **Providers**: Model provider credentials stay on the host running the command and are never read from the caller.
 - **Curriculum reload**: With `GRAPH_RELOAD_ENABLED=true`, `SIGHUP` publishes a validated replacement from `GRAPH_FILE` for subsequent tool calls (see [Curriculum rollout](operations.md#curriculum-rollout)).
 - **Shutdown**: On the first `SIGINT` or `SIGTERM`, the listener stops accepting connections, new tool calls are rejected, and admitted calls drain for `SHUTDOWN_TIMEOUT`. Calls still running one second before that deadline are canceled. A second signal ends the process at once.
-- **Privacy**: Access logs (`mcp.access`) record request ID, HTTP method, route, status, duration, client IP, and—for authorized requests—the protocol method and tool name. Logs, errors, Redis keys, and prompts never contain tokens or caller, tenant, or issuer strings.
+- **Privacy**: Access logs (`mcp.access`) record request ID, HTTP method, route, status, duration and client IP. Once the token is verified and the operation is recognized, they also record the protocol method and, for a tool call, the tool name, even when the request is then denied for scope or quota. Logs, errors, Redis keys, and prompts never contain tokens or caller, tenant, or issuer strings.
 
 ---
 
