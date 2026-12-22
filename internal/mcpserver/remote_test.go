@@ -19,6 +19,7 @@ import (
 
 	"github.com/Victoroide/axiom-engine/internal/domain"
 	"github.com/Victoroide/axiom-engine/internal/graph"
+	"github.com/Victoroide/axiom-engine/internal/metrics"
 	"github.com/Victoroide/axiom-engine/internal/service"
 )
 
@@ -367,6 +368,39 @@ func TestRemoteHandlerAppliesTheRequestDeadline(t *testing.T) {
 	// The configured tool budget is 20 seconds, so a shorter deadline comes from the handler.
 	if got := <-deadline; got <= 0 || got > 3*time.Second {
 		t.Fatalf("tool deadline in %s, want within the 3 s request timeout", got)
+	}
+}
+
+func TestRemoteHandlerRecordsMetrics(t *testing.T) {
+	cfg := streamableConfig(t)
+	cfg.ResourceLinks.Enabled, cfg.ResourceLinks.Timeout = true, time.Second
+	planner := &countingPlanner{next: func(ctx context.Context, req service.TopicRequest) ([]domain.PlanItem, error) {
+		service.RecordTokenUsage(ctx, 100, 50)
+		// The default policy refuses this address without a connection.
+		return []domain.PlanItem{{Topic: req.Topic, Explanation: "Practice", Resources: []domain.Resource{{Title: "Local", URL: "https://127.0.0.1/", ResourceType: "video"}}}}, nil
+	}}
+	recorder := metrics.New()
+	h, err := NewRemoteHandler(cfg, graph.StaticCurriculum(graph.NewInMemoryGraph()), planner, streamableLogger(), "test-version", RemoteOptions{Gate: &recordingGate{}, Metrics: recorder})
+	if err != nil {
+		t.Fatal(err)
+	}
+	srv := httptest.NewServer(h)
+	t.Cleanup(srv.Close)
+	body := streamableMessage("tools/call", julyProtocol, `{"name":"generate_study_plan","arguments":{"failed_topics":["Recursion"],"vark_profile":"visual"}}`)
+	if status, _, reply := streamableHTTPReply(t, srv.Client(), streamableRequest(t, srv.URL, "tools/call", "generate_study_plan", body)); status != http.StatusOK || strings.Contains(reply, `"isError":true`) {
+		t.Fatalf("status=%d body=%s", status, reply)
+	}
+	rec := httptest.NewRecorder()
+	recorder.Handler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", nil))
+	for _, sample := range []string{
+		`axiom_llm_calls_total{outcome="ok"} 1`,
+		`axiom_llm_tokens_total{direction="input"} 100`,
+		`axiom_llm_tokens_total{direction="output"} 50`,
+		`axiom_resource_links_checked_total{result="refused"} 1`,
+	} {
+		if !strings.Contains(rec.Body.String(), sample+"\n") {
+			t.Errorf("missing sample %s", sample)
+		}
 	}
 }
 

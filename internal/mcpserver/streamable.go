@@ -44,7 +44,7 @@ func NewStreamableHTTPHandlerWithCurriculum(cfg config.Config, curriculum *graph
 	s := newServer(cfg, curriculum, planner, logger, version, mcp.ServerOptions{
 		SupportedProtocolVersions: []string{streamableProtocolVersion},
 		Capabilities:              &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
-	}, nil)
+	}, nil, nil)
 	return streamableHTTPHandler(s, logger, cfg.WriteTimeout, jsonResponse)
 }
 

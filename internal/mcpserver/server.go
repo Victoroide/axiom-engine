@@ -13,6 +13,7 @@ import (
 	"github.com/Victoroide/axiom-engine/internal/config"
 	"github.com/Victoroide/axiom-engine/internal/domain"
 	"github.com/Victoroide/axiom-engine/internal/graph"
+	"github.com/Victoroide/axiom-engine/internal/metrics"
 	"github.com/Victoroide/axiom-engine/internal/service"
 	"github.com/Victoroide/axiom-engine/internal/telemetry"
 )
@@ -57,17 +58,17 @@ func New(cfg config.Config, g *graph.InMemoryGraph, planner service.Planner, log
 
 // NewWithCurriculum constructs tools that pin the current snapshot on each call.
 func NewWithCurriculum(cfg config.Config, curriculum *graph.Curriculum, planner service.Planner, logger *slog.Logger, version string) *mcp.Server {
-	return newServer(cfg, curriculum, planner, logger, version, mcp.ServerOptions{}, nil)
+	return newServer(cfg, curriculum, planner, logger, version, mcp.ServerOptions{}, nil, nil)
 }
 
-func newServer(cfg config.Config, curriculum *graph.Curriculum, planner service.Planner, logger *slog.Logger, version string, options mcp.ServerOptions, policy service.ResourceLinkPolicy) *mcp.Server {
+func newServer(cfg config.Config, curriculum *graph.Curriculum, planner service.Planner, logger *slog.Logger, version string, options mcp.ServerOptions, policy service.ResourceLinkPolicy, recorder *metrics.Metrics) *mcp.Server {
 	options.Logger = logger
 	s := mcp.NewServer(&mcp.Implementation{Name: "axiom-engine", Version: version}, &options)
 	var resourceLinks *service.ResourceLinkChecker
 	if cfg.ResourceLinks.Enabled {
-		resourceLinks = service.NewResourceLinkChecker(cfg.ResourceLinks.Timeout, policy, nil)
+		resourceLinks = service.NewResourceLinkChecker(cfg.ResourceLinks.Timeout, policy, recorder)
 	}
-	reasoning := service.NewReasoningServiceWithCurriculum(curriculum, planner, service.Options{ResourceLinks: resourceLinks, PromptBudget: cfg.PromptBudget, PreserveDisplayJoins: cfg.PreserveDisplayJoins, MaxMasteredTopics: cfg.Mastery.MaxTopics, LLMTimeout: cfg.LLMTimeout, MaxFailedTopics: cfg.MaxFailedTopics, MaxConcurrency: cfg.LLMMaxConcurrency, QueueTimeout: cfg.LLMQueueTimeout, Logger: logger})
+	reasoning := service.NewReasoningServiceWithCurriculum(curriculum, planner, service.Options{Metrics: recorder, ResourceLinks: resourceLinks, PromptBudget: cfg.PromptBudget, PreserveDisplayJoins: cfg.PreserveDisplayJoins, MaxMasteredTopics: cfg.Mastery.MaxTopics, LLMTimeout: cfg.LLMTimeout, MaxFailedTopics: cfg.MaxFailedTopics, MaxConcurrency: cfg.LLMMaxConcurrency, QueueTimeout: cfg.LLMQueueTimeout, Logger: logger})
 	mcp.AddTool(s, newTool("generate_study_plan", "Generate study plan", "Generate a study plan for failed curriculum topics", mcp.ToolAnnotations{DestructiveHint: boolHint(false), OpenWorldHint: boolHint(true)}), func(ctx context.Context, _ *mcp.CallToolRequest, in PlanInput) (*mcp.CallToolResult, domain.PlanResponse, error) {
 		ctx, cancel := context.WithTimeout(ctx, cfg.RequestTimeout)
 		defer cancel()
