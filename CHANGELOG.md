@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Ask Redis again at startup when an answer takes longer than 500 ms, until the check has used its 3 seconds, so a short pause of Redis or its host during a rollout no longer ends startup with `redis startup ping failed`. This applies to the HTTP API with `REDIS_URL` and to `axiom-server mcp-http`. A refused connection, an error reply and a Redis that is slow for the whole 3 seconds still end startup with exit code 1, and the Redis limits for requests do not change.
 
+### Security
+
+- Verified mode no longer refuses valid access tokens with HTTP 401 for up to 30 seconds after another request ended while the key set was being fetched. The shared key refresh now finishes or reaches its own time limit, and its keys serve later requests. This affected `axiom-server mcp-http` and the HTTP API with `HTTP_LISTENER=net-http` in versions 0.2.0 to 0.3.0. The default listener was not affected.
+
 ## [0.3.0] - 2026-12-22
 
 **Upgrade considerations:**
