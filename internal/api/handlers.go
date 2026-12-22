@@ -75,8 +75,6 @@ func (h *Handler) RegisterRoutes(app *fiber.App, replay fiber.Handler) {
 // @Failure 422 {object} domain.ErrorResponse "Unknown curriculum topic, curriculum_context_too_large or idempotency key mismatch"
 // @Failure 429 {object} domain.ErrorResponse "IP or tenant rate limit exceeded"
 // @Failure 502 {object} domain.ErrorResponse "Upstream failure or no usable item for a requested topic"
-// @Failure 503 {object} domain.ErrorResponse "Temporary unavailability, upstream throttling or server shutdown"
-// @Header 503 {integer} Retry-After "Seconds to wait before retrying"
 // @Failure 504 {object} domain.ErrorResponse
 // @Failure 431 {object} domain.ErrorResponse "Request headers exceed the server limit"
 // @Failure 500 {object} domain.ErrorResponse

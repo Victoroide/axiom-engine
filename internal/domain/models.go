@@ -27,14 +27,14 @@ type AdaptivePlanRequest struct {
 	// Accepted values: "visual", "auditory", "read_write", "kinesthetic".
 	VARKProfile string `json:"vark_profile" validate:"required" example:"visual" enums:"visual,auditory,read_write,kinesthetic"`
 
-	// Telemetry carries optional client-side diagnostic metadata.
-	// When nil, telemetry is omitted from the serialized payload.
+	// Telemetry is accepted for compatibility. The server does not store, log
+	// or export it, and it has no effect on the plan.
 	Telemetry *Telemetry `json:"telemetry,omitempty"`
 }
 
-// Telemetry captures optional client-side diagnostics attached to an
-// AdaptivePlanRequest. It is intended for downstream analytics pipelines
-// and has no effect on the reasoning logic.
+// Telemetry holds client-side diagnostics that an AdaptivePlanRequest may carry.
+// The server accepts the object for compatibility; it does not store, log or
+// export it, and it has no effect on the reasoning logic.
 type Telemetry struct {
 	// SessionID is a client-generated correlation identifier.
 	SessionID string `json:"session_id" example:"sess-a1b2c3"`
@@ -222,8 +222,8 @@ type ErrorResponse struct {
 	Details string `json:"details,omitempty" example:"failed_topics must contain at least one topic"`
 }
 
-// HealthResponse is the payload returned by GET /health.
+// HealthResponse is the payload returned by GET /livez, /readyz and /health.
 type HealthResponse struct {
-	// Status is always "ok" when the service is running.
+	// Status is "ok", or "draining" when GET /readyz returns HTTP 503 during shutdown.
 	Status string `json:"status" validate:"required" example:"ok"`
 }
