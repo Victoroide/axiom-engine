@@ -29,7 +29,8 @@ The service reads its settings once at startup in `internal/config`. The AWS SDK
 
 - During `SHUTDOWN_DRAIN_DELAY`, `/readyz` returns HTTP 503 while the listener continues accepting traffic. Negative, malformed, or overflowing durations fail startup.
 - `SHUTDOWN_TIMEOUT` is the maximum time to drain in-flight HTTP connections during graceful shutdown on `SIGINT` or `SIGTERM`. The drain delay precedes this window, and trace shutdown flushes within the remaining post-drain deadline.
-- In HTTP mode the minimum is `11s`, so a client that holds an incomplete request until the 10-second read timeout cannot push shutdown past its budget. In HTTP mode, in-flight request work is cancelled 1s before this deadline to reserve time for responses.
+- In HTTP mode the minimum is `11s`, so a client that holds an incomplete request until the 10-second read timeout cannot push shutdown past its budget. With `HTTP_LISTENER=net-http`, set at least `12s` if clients use HTTP/2: closing the connection of such a request, if it began before the listener closed, takes up to 1.55 seconds more, and shutdown can otherwise end with an error.
+- In HTTP mode, in-flight request work is cancelled 1s before this deadline to reserve time for responses, or 1.8s before it with `HTTP_LISTENER=net-http`. With the minimum of `11s`, a running request therefore has 10s or 9.2s to finish.
 - `SHUTDOWN_TIMEOUT` also bounds MCP shutdown. See [MCP Mode Configuration](#mcp-mode-configuration).
 
 ### Authentication settings

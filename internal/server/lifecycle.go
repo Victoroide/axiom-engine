@@ -20,6 +20,13 @@ const requestContextKey = "requestContext"
 const drainStateKey = "drainState"
 const listenerSettingsKey = "listenerSettings"
 
+// requestMargin is how long before SHUTDOWN_TIMEOUT a net/http server ends the
+// requests that are still running. It needs more than 1.55 s: Go closes an
+// HTTP/2 connection that the client keeps open one second after its last
+// request, and http.Server.Shutdown waits up to 550 ms before it checks again
+// whether all connections are closed. The rest is for a busy host.
+const requestMargin = 1800 * time.Millisecond
+
 type listenerSettings struct {
 	mode   config.HTTPListener
 	logger *slog.Logger
@@ -54,12 +61,18 @@ func serveListener(ctx context.Context, app *fiber.App, ln net.Listener, shutdow
 		_ = ln.Close()
 		return app.ShutdownWithContext(ctx)
 	}
+	// Fiber closes a connection right after its last response and checks every
+	// 100 ms whether all are closed.
+	margin, closeLate := time.Second, func(context.Context) {}
 	if settings, ok := fiber.GetState[listenerSettings](app.State(), listenerSettingsKey); ok {
 		mode := config.HTTPListenerFiber
 		if settings.mode == config.HTTPListenerNetHTTP {
 			mode = settings.mode
 			srv := newHTTPServer(app, base)
 			serve = func() error { return srv.Serve(httpReadListener{ln}) }
+			// Shutdown asks only the HTTP/2 connections to close that exist when it
+			// is called. Ask again for those whose preface ended later.
+			margin, closeLate = requestMargin, func(ctx context.Context) { _ = srv.Shutdown(ctx) }
 			shutdown = func(ctx context.Context) error {
 				err := srv.Shutdown(ctx)
 				if err != nil {
@@ -87,10 +100,13 @@ func serveListener(ctx context.Context, app *fiber.App, ln net.Listener, shutdow
 				return err
 			}
 		}
-		cancelTimer := time.AfterFunc(shutdownTimeout-time.Second, cancel)
-		defer cancelTimer.Stop()
 		shutdownCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 		defer stop()
+		cancelTimer := time.AfterFunc(shutdownTimeout-margin, func() {
+			cancel()
+			closeLate(shutdownCtx)
+		})
+		defer cancelTimer.Stop()
 		shutdownErr := shutdown(shutdownCtx)
 		serveErr := <-stopped
 		if serveErr != nil && !errors.Is(serveErr, net.ErrClosed) && !errors.Is(serveErr, http.ErrServerClosed) {
