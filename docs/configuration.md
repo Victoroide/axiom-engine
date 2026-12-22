@@ -180,45 +180,73 @@ Set `AXIOM_AUTH_MODE=verified` to validate signed bearer access tokens before IP
 
 | Variable | Default | Accepted value |
 |---|---|---|
-| `AXIOM_AUTH_ISSUER` | Required | One exact HTTPS issuer URL. The token's `iss` must match it verbatim. |
-| `AXIOM_AUTH_AUDIENCE` | Required | One explicit API resource audience. The token must name this value in `aud`. |
-| `AXIOM_AUTH_JWKS_URL` | Required | One HTTPS key set URL. The server fetches keys from this URL and rejects redirects. |
 | `AXIOM_AUTH_ALGORITHMS` | `RS256` | A comma-separated subset of `RS256` and `ES256`. Each algorithm may appear once. |
-| `AXIOM_AUTH_TENANT_CLAIM` | `tenant_id` | Top-level claim containing the stable tenant identifier. |
-| `AXIOM_AUTH_SCOPE_CLAIM` | `scope` | Top-level claim containing a space-delimited string of case-sensitive scopes. |
+| `AXIOM_AUTH_AUDIENCE` | Required | One explicit API resource audience. The token must name this value in `aud`. |
 | `AXIOM_AUTH_CLIENT_ID_CLAIM` | Unset | Optional top-level claim containing the stable caller identifier. Requires a registered-client list. |
+| `AXIOM_AUTH_ISSUER` | Required | One exact HTTPS issuer URL. The token's `iss` must match it verbatim. |
+| `AXIOM_AUTH_JWKS_URL` | Required | One HTTPS key set URL. The server fetches keys from this URL and rejects redirects. |
 | `AXIOM_AUTH_REGISTERED_CLIENTS` | Unset | Comma-separated allowlist of up to 256 distinct client IDs. Requires a client ID claim. |
+| `AXIOM_AUTH_SCOPE_CLAIM` | `scope` | Top-level claim containing a space-delimited string of case-sensitive scopes. |
+| `AXIOM_AUTH_TENANT_CLAIM` | `tenant_id` | Top-level claim containing the stable tenant identifier. |
 
-By default the caller is the `sub` claim. With the optional client mapping, the mapped ID must appear in the allowlist and any supplied `sub` must equal that ID. Claim mappings must be distinct and cannot reuse reserved token claims such as `sub`, `iss` or `aud`. Tenant and caller IDs are case-sensitive strings of 1 to 128 visible ASCII bytes. The [API reference](api.md#verified-mode) lists the required scopes.
+- By default the caller is the `sub` claim. With the optional client mapping, the mapped ID must appear in the allowlist and any supplied `sub` must equal that ID.
+- Claim mappings must be distinct and cannot reuse reserved token claims such as `sub`, `iss` or `aud`.
+- Tenant and caller IDs are case-sensitive strings of 1 to 128 visible ASCII bytes.
+- The [API reference](api.md#verified-mode) lists the required scopes.
 
 ## Shared tenant quotas
 
-Set `AXIOM_TENANT_QUOTA_ENABLED=true` with `AXIOM_AUTH_MODE=verified` and a working `REDIS_URL`. The default is 50 protected actions per tenant every minute. The IP limit runs first and uses its own settings. Leave the tenant maximum, window and overrides unset when the feature is disabled.
+Set `AXIOM_TENANT_QUOTA_ENABLED=true` with `AXIOM_AUTH_MODE=verified` and a working `REDIS_URL`. The IP limit runs first and uses its own settings. Leave the tenant maximum, window and overrides unset when the feature is disabled.
 
-Overrides use the exact, case-sensitive verified tenant claim. An example policy is `{"school-east":100,"school-west":25}`. Tenant IDs follow the same format as signed claims. Startup rejects duplicate JSON member names and invalid limits. Use the same issuer, tenant mapping, limits, window and Redis database on all replicas. Restart the replicas together to change policy. Each tenant starts a fresh window on its first IP-admitted action when its stored window duration differs from the configured duration or is missing. Changes to the default or override maximum keep accrued usage when the window duration is the same. [Deployment details](deployment.md#replicas-and-shared-storage)
+- Overrides use the exact, case-sensitive verified tenant claim. An example policy is `{"school-east":100,"school-west":25}`. Tenant IDs follow the same format as signed claims.
+- Startup rejects duplicate JSON member names and invalid limits.
+- Use the same issuer, tenant mapping, limits, window and Redis database on all replicas. Restart the replicas together to change policy.
+- Each tenant starts a fresh window on its first IP-admitted action when its stored window duration differs from the configured duration or is missing.
+- Changes to the default or override maximum keep accrued usage when the window duration is the same.
+- See [Deployment details](deployment.md#replicas-and-shared-storage).
 
 ## Curriculum prompt budget
 
-JSON, SSE and MCP use the configured provider's inclusive limits. Each topic includes the shared neighborhood, target, learning style and full prerequisite order after mastery filtering. Accounting includes UTF-8 bytes, JSON escaping, graph lines, numbered prerequisite lines and a 3,072-byte allowance for instructions, the output schema and chat framing. The smallest valid input uses 3,094 accounted bytes for one edge, a one-byte target and the `visual` learning style. Both HTTP and MCP reject lower caps at startup.
+JSON, SSE and MCP use the configured provider's inclusive limits. Each topic includes the shared neighborhood, target, learning style and full prerequisite order after mastery filtering.
 
-The general maximum is 16,384 accounted bytes per topic and 131,072 accounted bytes across the default limit of ten unique failed topics. The aggregate cap applies even when each topic fits individually. Requests that exceed a limit return `curriculum_context_too_large` before dispatch, with the graph and prerequisite orders kept intact for accepted requests.
+- Accounting includes UTF-8 bytes, JSON escaping, graph lines, numbered prerequisite lines and a 3,072-byte allowance for instructions, the output schema and chat framing.
+- The general maximum is 16,384 accounted bytes per topic and 131,072 accounted bytes across the default limit of ten unique failed topics. The aggregate cap applies even when each topic fits individually.
+- The smallest valid input uses 3,094 accounted bytes for one edge, a one-byte target and the `visual` learning style. Both HTTP and MCP reject lower caps at startup.
+- Requests that exceed a limit return `curriculum_context_too_large` before dispatch, with the graph and prerequisite orders kept intact for accepted requests.
+- For Ollama, the effective per-topic ceiling is 3,072 bytes plus the provisioned context in tokens minus 640 tokens for fixed text and framing and 2,048 for completion. Startup rejects topic caps above the calculated ceiling.
+- At 4,096 context tokens, the default per-topic cap is 4,480 bytes and ten topics can account for up to 44,800 bytes together.
+- Set `LLM_OLLAMA_CONTEXT_TOKENS` to the loaded context. For a different Ollama selection or template, verify input and completion fit in the provisioned context before setting the limits.
 
-For Ollama, the effective per-topic ceiling is 3,072 bytes plus the provisioned context in tokens minus 640 tokens for fixed text and framing and 2,048 for completion. The `mistral:v0.3` calibration measured 614 tokens for the fixed spans with framing. The remaining curriculum allowance budgets up to one token per accounted curriculum byte for this profile. At 4,096 context tokens, the default per-topic cap is 4,480 bytes and ten topics can account for up to 44,800 bytes together. The maximum-render fixture used 1,997 input tokens including framing and the leading token. With the full completion allowance it uses 4,045 of 4,096 tokens. Startup rejects topic caps above the calculated ceiling. Set `LLM_OLLAMA_CONTEXT_TOKENS` to the loaded context. For a different Ollama selection or template, verify input and completion fit in the provisioned context before setting the limits. [Ollama context settings](https://docs.ollama.com/context-length) · [Ollama Mistral v0.3 chat template](https://ollama.com/library/mistral:v0.3/blobs/1ff5b64b61b9) · [Pinned Mistral v0.3 tokenizer](https://huggingface.co/mistralai/Mistral-7B-Instruct-v0.3/blob/c170c70/tokenizer.json)
+### Effect of the default limits
 
-At the general per-topic cap the template can produce at most 15,466 rendered UTF-8 bytes. The fixed text is 2,167 bytes. Each edge or prerequisite line costs at least one more byte in accounting than in the render because the line break is escaped. A render with at most 12 such lines has at most 13,027 curriculum bytes, since each line is at most 1,042 bytes and the target and style add at most 523 bytes. With 13 or more lines, subtract at least 13 from the 13,312-byte curriculum allowance. A fixture with 13 edges and unescaped four-byte Unicode characters attains the resulting maximum. For the 4,480-byte Ollama cap, one edge suffices to attain the maximum of 3,574 rendered UTF-8 bytes.
+- The 12-entry prerequisite limit keeps the requested output to at most 13 study items by default.
+- The [example curriculum](../examples/graphs/computer-science.json) has a longest path of 11 prerequisites, while a full order also includes distinct prerequisites from other branches.
+- With the general byte limits, the default admits 113 of 130 single-topic requests without mastery and rejects 17. `Write Ahead Logging` has 13 prerequisites and `Sharding` has 24 prerequisites.
+- Raising only `LLM_MAX_PREREQUISITES` to `24` admitted all 130 inputs in the fixture. Check completion length before raising the limit for production traffic.
+
+### Derivation and fixtures
+
+For Ollama:
+- The `mistral:v0.3` calibration measured 614 tokens for the fixed spans with framing. The remaining curriculum allowance budgets up to one token per accounted curriculum byte for this profile.
+- The maximum-render fixture used 1,997 input tokens including framing and the leading token. With the full completion allowance it uses 4,045 of 4,096 tokens.
+- Sources: [Ollama context settings](https://docs.ollama.com/context-length) · [Ollama Mistral v0.3 chat template](https://ollama.com/library/mistral:v0.3/blobs/1ff5b64b61b9) · [Pinned Mistral v0.3 tokenizer](https://huggingface.co/mistralai/Mistral-7B-Instruct-v0.3/blob/c170c70/tokenizer.json)
+
+For the general per-topic cap:
+- The template can produce at most 15,466 rendered UTF-8 bytes. The fixed text is 2,167 bytes.
+- Each edge or prerequisite line costs at least one more byte in accounting than in the render because the line break is escaped.
+- A render with at most 12 such lines has at most 13,027 curriculum bytes, since each line is at most 1,042 bytes and the target and style add at most 523 bytes. With 13 or more lines, subtract at least 13 from the 13,312-byte curriculum allowance.
+- A fixture with 13 edges and unescaped four-byte Unicode characters attains the resulting maximum. For the 4,480-byte Ollama cap, one edge suffices to attain the maximum of 3,574 rendered UTF-8 bytes.
 
 The table shows separate escape-heavy fixtures at their accounted limits, with exactly one extra byte rejected before dispatch for each configuration. The JSON payload includes the provider envelope. Each dispatch requests up to 2,048 completion tokens. Fit depends on the configured context, tokenizer and chat template.
 
-| Provider | Fixture selection | Accounted bytes | Rendered UTF-8 bytes | JSON payload bytes |
-|---|---|---:|---:|---:|
-| `aws-bedrock` | `amazon.nova-micro-v1:0` | 16,384 | 12,539 | 15,714 |
-| `openai` | `gpt-4.1-mini` | 16,384 | 12,539 | 15,684 |
-| `anthropic` | `claude-haiku-4-5` | 16,384 | 12,539 | 15,686 |
-| `google-ai` | `gemini-2.5-flash` | 16,384 | 12,539 | 15,669 |
-| `ollama` | `mistral:v0.3` | 4,480 | 3,281 | 3,778 |
-| `openai-generic` | `meta-llama/Llama-3.1-8B-Instruct` | 16,384 | 12,539 | 15,679 |
-
-The 12-entry prerequisite limit keeps the requested output to at most 13 study items by default. The [example curriculum](../examples/graphs/computer-science.json) has a longest path of 11 prerequisites, while a full order also includes distinct prerequisites from other branches. With the general byte limits, the default admits 113 of 130 single-topic requests without mastery and rejects 17. `Write Ahead Logging` has 13 prerequisites and `Sharding` has 24 prerequisites. Raising only `LLM_MAX_PREREQUISITES` to `24` admitted all 130 inputs in the fixture. Check completion length before raising the limit for production traffic.
+| Provider and fixture selection | Accounted bytes | Rendered UTF-8 bytes | JSON payload bytes |
+|---|---:|---:|---:|
+| `aws-bedrock`, `amazon.nova-micro-v1:0` | 16,384 | 12,539 | 15,714 |
+| `openai`, `gpt-4.1-mini` | 16,384 | 12,539 | 15,684 |
+| `anthropic`, `claude-haiku-4-5` | 16,384 | 12,539 | 15,686 |
+| `google-ai`, `gemini-2.5-flash` | 16,384 | 12,539 | 15,669 |
+| `ollama`, `mistral:v0.3` | 4,480 | 3,281 | 3,778 |
+| `openai-generic`, `meta-llama/Llama-3.1-8B-Instruct` | 16,384 | 12,539 | 15,679 |
 
 ## Tracing
 
@@ -230,23 +258,22 @@ When `TRACING_ENABLED=true`, traces are exported over OTLP/HTTP protobuf to an e
 
 | Variable | Default | Description |
 |---|---|---|
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://localhost:4318` | Base URL for the generic OTLP/HTTP exporter. When neither endpoint variable is set, the exporter explicitly selects HTTP. The exporter appends `/v1/traces` automatically. |
-| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | `""` (unset) | Overrides the complete trace export URL, including the path (for example `http://collector:4318/v1/traces`). |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://localhost:4318` | Base URL for the generic OTLP/HTTP exporter. The exporter appends `/v1/traces` automatically. See the note below. |
 | `OTEL_EXPORTER_OTLP_HEADERS` | `""` (unset) | Comma-separated list of key-value header pairs (`key=value,key2=value2`) sent with generic OTLP export requests. |
+| `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | `""` (unset) | Overrides the complete trace export URL, including the path (for example `http://collector:4318/v1/traces`). |
 | `OTEL_EXPORTER_OTLP_TRACES_HEADERS` | `""` (unset) | Trace-specific header pairs replacing the entire `OTEL_EXPORTER_OTLP_HEADERS` map (does not extend it; users needing both sets must configure all headers here). |
-| `OTEL_SERVICE_NAME` | `axiom-engine` | Service name attribute associated with all emitted trace spans. |
 | `OTEL_RESOURCE_ATTRIBUTES` | `""` (unset) | Comma-separated key-value attributes attached to the OpenTelemetry resource. |
-| `OTEL_TRACES_SAMPLER` | `parentbased_always_on` | Trace sampling strategy evaluated by the OpenTelemetry SDK. Supports standard sampler types (`always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio`). |
+| `OTEL_SERVICE_NAME` | `axiom-engine` | Service name attribute associated with all emitted trace spans. |
+| `OTEL_TRACES_SAMPLER` | `parentbased_always_on` | Trace sampling strategy evaluated by the OpenTelemetry SDK. See the note below for the supported types. |
+
+- When neither endpoint variable is set, the exporter explicitly selects HTTP.
+- `OTEL_TRACES_SAMPLER` supports the standard sampler types: `always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off` and `parentbased_traceidratio`.
 
 Standard OpenTelemetry exporter timeout, TLS (`OTEL_EXPORTER_OTLP_INSECURE`, `OTEL_EXPORTER_OTLP_CERTIFICATE`), and compression (`OTEL_EXPORTER_OTLP_COMPRESSION`) settings are evaluated directly by the underlying OTel SDK. Refer to the [OpenTelemetry Specification](https://opentelemetry.io/docs/specs/otel/configuration/sdk-environment-variables/) for additional standard parameters.
 
 ### LangSmith Exporter
 
-When `LANGSMITH_TRACING=true`, the service enables a dedicated OTLP/HTTP exporter sending traces directly to LangSmith:
-
-- **`LANGSMITH_API_KEY`**: Required secret key sent in the `x-api-key` header. Startup fails if missing or whitespace-only. The key is never logged.
-- **`LANGSMITH_ENDPOINT`**: Base URL for LangSmith trace ingestion (default `https://api.smith.langchain.com`). The exporter trims trailing slashes and appends `/otel/v1/traces` to the configured path. Must be an absolute HTTPS URL (HTTP is permitted only for loopback addresses).
-- **`LANGSMITH_PROJECT`**: Optional project identifier sent in the `Langsmith-Project` header. When unset, the header is omitted.
+When `LANGSMITH_TRACING=true`, the service enables a dedicated OTLP/HTTP exporter sending traces directly to LangSmith. Its settings are listed under [Tracing settings](#tracing-settings). The exporter trims trailing slashes from `LANGSMITH_ENDPOINT` and appends `/otel/v1/traces` to the configured path.
 
 ### Exporter Isolation
 
@@ -267,9 +294,25 @@ By default both exporters send structure only: span names and hierarchy, timing,
 | unset or `true` | `langsmith`, `otlp`, or `langsmith,otlp` | only the listed receivers |
 | `false` | any valid list or empty | none |
 
-- A receiver gets only the content values documented below, each capped at 32 KiB on a UTF-8 boundary: `gen_ai.prompt.N.role` and `.content`, `gen_ai.completion.0.role` and `.content`, `input.value`, `output.value` and `axiom.topic`. A structured value keeps its shape and each text, byte and key value inside it is capped the same way. Each receiver gets its own detached copy of every span, including its resource and instrumentation scope, so content approved for one receiver is removed from the copy sent to the other.
+- `TRACING_CONTENT_DESTINATIONS` names are lower case and may be padded with spaces. `langsmith` requires `LANGSMITH_TRACING=true` and `otlp` requires `TRACING_ENABLED=true`.
+- Startup fails for an unknown name, a repeated name, an empty entry (as in `langsmith,,otlp` or a trailing comma) or a receiver whose exporter is disabled, even when `TRACING_CAPTURE_CONTENT=false`.
+- Invalid `TRACING_CAPTURE_CONTENT` values fail startup.
+
+A receiver gets only the values below, each capped at 32 KiB on a UTF-8 boundary. A structured value keeps its shape and each text, byte and key value inside it is capped the same way.
+
+- Downstream model calls (`chat <model>`):
+  - `gen_ai.prompt.N.role` and `gen_ai.prompt.N.content`: rendered prompt messages parsed from the underlying model request body across all supported providers (Bedrock, OpenAI, Anthropic, Google AI, Ollama, generic).
+  - `gen_ai.completion.0.role` (`assistant`) and `gen_ai.completion.0.content`: the raw model completion payload from the Boundary ML collector.
+- Plan request spans (`POST /api/v1/adaptive-plan`, `/api/v1/adaptive-plan/stream`, `tools/call generate_study_plan`):
+  - `input.value`: JSON payload containing `failed_topics` and `vark_profile`.
+  - `output.value`: JSON payload containing the validated study `items`.
+- Per-topic spans (`plan.topic`): `axiom.topic`, the topic name. `axiom.topic.index` is a position, not content, and is always sent.
+
+Other rules:
+- Each receiver gets its own detached copy of every span, including its resource and instrumentation scope, so content approved for one receiver is removed from the copy sent to the other.
+- The copy for a receiver without consent has all content attributes and GenAI message events removed, including content-named attributes on the resource and instrumentation scope (for example one set through `OTEL_RESOURCE_ATTRIBUTES`). Structural service, scope, parent, timing and status data stay. Spans are not written to disk.
 - When no receiver is allowed, the service does not build prompts, completions, input or output JSON, or topic text. While tracing is on, it still reads token counts from the model call collector, because they are structure and not content.
-- Credentials, principal claims and learner identifiers (`student_id`, `course_id`) are never added to spans.
+- Credentials, principal claims and learner identifiers (`student_id`, `course_id`) are never added to spans. HTTP authorization headers, internal tokens and provider API keys are never captured in span attributes or logged.
 - The setting is read at startup. Remove the list, or set `TRACING_CAPTURE_CONTENT=false`, and restart to stop future capture. Content already sent stays at the receiver.
 - Native BAML logging (`BAML_LOG`) is configured separately and is not affected.
 
@@ -284,17 +327,38 @@ export TRACING_CONTENT_DESTINATIONS=langsmith   # the generic OTLP collector kee
 
 The control is the allowlist, so deployments that relied on the old default must add it before upgrading. See [Content Capture and Privacy](operations.md#content-capture-and-privacy) for retention and access guidance.
 
----
-
 ## HTTP Listener
 
-`HTTP_LISTENER=net-http` opts into a single cleartext listener that accepts HTTP/1.1 and prior-knowledge HTTP/2 on `PORT`. An HTTP/1 connection close or HTTP/2 stream reset cancels the affected request context. Other streams on the same HTTP/2 connection continue. Linux and macOS also detect an HTTP/1 close when pipelined requests are waiting. A TCP write-half close cancels active reasoning too. A client that keeps its read side open may receive the JSON 408 response and responses for subsequent parsed requests in order. A reverse proxy must propagate downstream cancellation to the service for it to take effect. Use `HTTP_LISTENER=fiber` to switch back to the default HTTP/1 listener on restart. [Go request context documentation](https://pkg.go.dev/net/http@go1.27.4#Request.Context).
+`HTTP_LISTENER=net-http` opts into a single cleartext listener that accepts HTTP/1.1 and prior-knowledge HTTP/2 on `PORT`. Use `HTTP_LISTENER=fiber` to switch back to the default HTTP/1 listener on restart.
 
-Both listeners return the application JSON envelope for an oversized body (413) or a body read timeout (408). A payload read failure discards request metadata and leaves quota available. A declared length over the limit or a rejected HTTP/1 chunk trailer retains the parsed headers and follows the normal quota policy. Both listeners return 400 for malformed trailers and for received trailer fields that Fiber disallows. Oversized and stalled trailers return 431 and 408 respectively.
+### Client disconnects
+
+With `net-http`, a client disconnect cancels the request ([Go request context documentation](https://pkg.go.dev/net/http@go1.27.4#Request.Context)):
+- An HTTP/1 connection close or HTTP/2 stream reset cancels the affected request context. Other streams on the same HTTP/2 connection continue.
+- Linux and macOS also detect an HTTP/1 close when pipelined requests are waiting.
+- A TCP write-half close cancels active reasoning too. A client that keeps its read side open may receive the JSON 408 response and responses for subsequent parsed requests in order.
+- A reverse proxy must propagate downstream cancellation to the service for it to take effect.
+
+### Responses written by the application
+
+- Both listeners return the application JSON envelope for an oversized body (413) or a body read timeout (408).
+- A payload read failure discards request metadata and leaves quota available.
+- A declared length over the limit or a rejected HTTP/1 chunk trailer retains the parsed headers and follows the normal quota policy.
+- Both listeners return 400 for malformed trailers and for received trailer fields that Fiber disallows. Oversized and stalled trailers return 431 and 408 respectively.
+- A prohibited trailer name in an initial HTTP/1 `Trailer` header is rejected before the body is read. When the declaration reaches application error handling, the response is JSON 400 with a generated request ID and quota remains available.
+- Fiber also uses the application envelope for malformed or oversized HTTP headers and incomplete headers that time out.
 
 In verified mode, a parser rejection with intact headers charges the IP budget only when the method and path identify a protected operation and the credential grants its scope. The parser status still determines the response.
 
-A prohibited trailer name in an initial HTTP/1 `Trailer` header is rejected before the body is read. When the declaration reaches application error handling, the response is JSON 400 with a generated request ID and quota remains available. Fiber also uses the application envelope for malformed or oversized HTTP headers and incomplete headers that time out. The opt-in HTTP/1 server handles some failures before dispatch. Its native behavior includes plain-text 400 or 431 for malformed or oversized headers, plain-text 400 for chunked declarations of `Content-Length`, `Trailer`, and `Transfer-Encoding`, an empty 417 for an unsupported `Expect` value, and a connection close at the incomplete-header deadline. Those pre-handler outcomes have no application request ID. HTTP/2 framing errors follow the HTTP/2 protocol.
+### Responses sent before the application runs
+
+The opt-in HTTP/1 server handles some failures before dispatch. Its native behavior includes:
+- plain-text 400 or 431 for malformed or oversized headers,
+- plain-text 400 for chunked declarations of `Content-Length`, `Trailer`, and `Transfer-Encoding`,
+- an empty 417 for an unsupported `Expect` value,
+- a connection close at the incomplete-header deadline.
+
+Those pre-handler outcomes have no application request ID. HTTP/2 framing errors follow the HTTP/2 protocol.
 
 ## Derived Transport Timeouts
 
@@ -303,8 +367,6 @@ Both listeners use the transport deadlines derived in `internal/config/config.go
 - **Read timeout**. The listener has 10 seconds to read request headers and body.
 - **Write timeout**. The listener bounds response writes with `REQUEST_TIMEOUT + 10s` (default `30s`). Fiber starts the write deadline after the handler returns. The opt-in listener sets it before dispatch. Config loading rejects `REQUEST_TIMEOUT` values that would cause duration overflow.
 - **Idle timeout**. The listener waits up to 1 minute for traffic on a keep-alive connection.
-
----
 
 ## AWS Credential Resolution
 
@@ -337,11 +399,13 @@ The IAM principal executing AxiomEngine requires permissions to invoke Amazon Be
 }
 ```
 
----
-
 ## Region Resolution
 
-Set `BEDROCK_REQUIRE_EXPLICIT_REGION=true` with `LLM_PROVIDER=aws-bedrock` to require an explicit target region. HTTP and MCP startup fail if `AWS_REGION` is missing, blank or malformed. Use a lowercase, hyphenated region identifier ending in a numeric segment, such as `us-east-1` or `us-gov-west-1`, with no surrounding whitespace. The validated `AWS_REGION` takes precedence over `AWS_DEFAULT_REGION`, the selected profile and instance metadata. The native client signs every Bedrock request for that region, even if the environment, profile or metadata changes later.
+Set `BEDROCK_REQUIRE_EXPLICIT_REGION=true` with `LLM_PROVIDER=aws-bedrock` to require an explicit target region.
+
+- HTTP and MCP startup fail if `AWS_REGION` is missing, blank or malformed. Use a lowercase, hyphenated region identifier ending in a numeric segment, such as `us-east-1` or `us-gov-west-1`, with no surrounding whitespace.
+- The validated `AWS_REGION` takes precedence over `AWS_DEFAULT_REGION`, the selected profile and instance metadata.
+- The native client signs every Bedrock request for that region, even if the environment, profile or metadata changes later. Restart HTTP or MCP to change a region pinned with `BEDROCK_REQUIRE_EXPLICIT_REGION=true`.
 
 With the setting off, startup inspects static sources in this order for the diagnostic.
 
@@ -349,13 +413,20 @@ With the setting off, startup inspects static sources in this order for the diag
 2. Non-empty `AWS_DEFAULT_REGION` environment variable.
 3. The `region` setting in the AWS configuration file specified by `AWS_CONFIG_FILE` (defaulting to `$HOME/.aws/config`), reading the `[profile <name>]` section selected by `AWS_PROFILE`. When `AWS_PROFILE` is unset or `default`, both `[default]` and `[profile default]` are accepted.
 
-When parsing the configuration file, blank lines and whole-line comments starting with `#` or `;` are ignored. If `AWS_PROFILE` specifies a named profile that lacks a `region` setting, resolution does not fall back to `[default]`. Missing or unreadable configuration files yield no confirmed static source.
+When parsing the configuration file:
+- Blank lines and whole-line comments starting with `#` or `;` are ignored.
+- If `AWS_PROFILE` specifies a named profile that lacks a `region` setting, resolution does not fall back to `[default]`.
+- Missing or unreadable configuration files yield no confirmed static source.
 
-In default mode, the service leaves region selection to the native AWS provider chain. Each Bedrock call resolves the region from the environment or selected AWS profile, then tries EC2 instance metadata (IMDSv2) if needed. A later call can use a different region if the environment, the profile file or the metadata reply changes. Startup emits `llm.region.unresolved` at `WARN` when it finds no static source. Non-Bedrock providers skip AWS region resolution.
+In default mode, the service leaves region selection to the native AWS provider chain:
+- Each Bedrock call resolves the region from the environment or selected AWS profile, then tries EC2 instance metadata (IMDSv2) if needed.
+- A later call can use a different region if the environment, the profile file or the metadata reply changes.
+- Startup emits `llm.region.unresolved` at `WARN` when it finds no static source.
+- Non-Bedrock providers skip AWS region resolution.
 
-The `server.started` record reports `aws_region_source` in either mode. Startup checks the region offline, without resolving credentials or calling Bedrock. Model availability and IAM permissions are determined when Bedrock handles a request. The native credential chain can use IMDS on a call. Restart HTTP or MCP to change a region pinned with `BEDROCK_REQUIRE_EXPLICIT_REGION=true`.
-
----
+In either mode:
+- The `server.started` record reports `aws_region_source`.
+- Startup checks the region offline, without resolving credentials or calling Bedrock. Model availability and IAM permissions are determined when Bedrock handles a request. The native credential chain can use IMDS on a call.
 
 ## MCP Mode Configuration
 
@@ -364,17 +435,19 @@ When started with `axiom-server mcp`, the server runs in Model Context Protocol 
 In MCP mode, runtime settings are loaded via `internal/config/mcp.go`:
 - **Shared configuration**: `GRAPH_FILE`, `GRAPH_RELOAD_ENABLED`, `LOG_LEVEL`, `REQUEST_TIMEOUT`, `LLM_TIMEOUT`, `LLM_QUEUE_TIMEOUT`, `LLM_MAX_CONCURRENCY`, `LLM_MAX_CONTEXT_EDGES`, `LLM_MAX_PREREQUISITES`, `LLM_MAX_TOPIC_INPUT_BYTES`, `LLM_MAX_REQUEST_INPUT_BYTES`, `LLM_OLLAMA_CONTEXT_TOKENS`, `MAX_FAILED_TOPICS`, `MAX_MASTERED_TOPICS`, `PRESERVE_DISPLAY_JOINS`, `RESOURCE_LINK_CHECK`, `RESOURCE_LINK_TIMEOUT`, and `SHUTDOWN_TIMEOUT` retain their standard default values and bounds.
 - **Shutdown timeout**: `SHUTDOWN_TIMEOUT` also bounds MCP shutdown, defaulting to `max(REQUEST_TIMEOUT + 5s, 11s)` (`25s`). Admitted tool calls drain within this timeout before remaining work is canceled and the transport is closed. If explicitly configured, it must be a positive Go duration; unlike HTTP mode, the `11s` HTTP minimum is not enforced because there is no HTTP listener or connection draining.
-- MCP ignores HTTP-only settings even when their values would fail HTTP startup validation. These include [HTTP authentication settings](#verified-http-authentication), [tenant quota settings](#shared-tenant-quotas), `HTTP_LISTENER`, `REDIS_URL`, `IDEMPOTENCY_TTL`, `IDEMPOTENCY_MAX_ENTRIES`, `PORT`, `CORS_ALLOWED_ORIGINS`, `TRUSTED_PROXIES`, `RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW`, `METRICS_ENABLED`, `SWAGGER_ENABLED`, and `SHUTDOWN_DRAIN_DELAY`.
+- **HTTP-only settings**: MCP ignores them even when their values would fail HTTP startup validation. These include [HTTP authentication settings](#verified-http-authentication), [tenant quota settings](#shared-tenant-quotas), `HTTP_LISTENER`, `REDIS_URL`, `IDEMPOTENCY_TTL`, `IDEMPOTENCY_MAX_ENTRIES`, `PORT`, `CORS_ALLOWED_ORIGINS`, `TRUSTED_PROXIES`, `RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW`, `METRICS_ENABLED`, `SWAGGER_ENABLED`, and `SHUTDOWN_DRAIN_DELAY`.
 - **Provider selection**: `LLM_PROVIDER`, `LLM_MODEL`, `LLM_BASE_URL` and provider API keys have the same validation and defaults as HTTP; the selected client registry is shared by all plan tools. Startup records on stderr include `llm_provider` and `llm_model`.
 - **Validation**. Bedrock uses the same explicit region setting and AWS retry validation as HTTP. BAML logging (`BAML_LOG`) is always validated.
 - **Tracing**: `TRACING_ENABLED` and standard `OTEL_*` settings apply to MCP tool-call spans. EOF and signal shutdown flush the provider; signal shutdown uses the remaining `SHUTDOWN_TIMEOUT` after tool draining and transport closure.
 - **LangSmith and content**: `LANGSMITH_TRACING`, endpoint, project, key, `TRACING_CAPTURE_CONTENT` and `TRACING_CONTENT_DESTINATIONS` settings apply to MCP just as HTTP. Model-bearing tool traces receive run attributes; captured plan input/output omits learner identifiers. No MCP-specific environment variables are introduced.
 
----
-
 ## Remote MCP Endpoint
 
-`axiom-server mcp-http` serves the MCP tools over HTTPS. It loads every HTTP setting that applies to verified callers, quotas and reasoning, plus the settings below. Other commands ignore these settings, even when their values would fail `mcp-http` startup. `mcp-http` validates `HTTP_LISTENER`, `CORS_ALLOWED_ORIGINS`, `METRICS_ENABLED`, `SWAGGER_ENABLED`, `IDEMPOTENCY_TTL`, `IDEMPOTENCY_MAX_ENTRIES` and `SHUTDOWN_DRAIN_DELAY` but does not use them. It serves no metrics endpoint. The command fails before it binds if a setting is missing or invalid. Errors for the MCP settings below omit their values. [Remote endpoint](mcp.md#remote-endpoint)
+`axiom-server mcp-http` serves the MCP tools over HTTPS. It loads every HTTP setting that applies to verified callers, quotas and reasoning, plus the settings below. [Remote endpoint](mcp.md#remote-endpoint)
+
+- Other commands ignore these settings, even when their values would fail `mcp-http` startup.
+- `mcp-http` validates `HTTP_LISTENER`, `CORS_ALLOWED_ORIGINS`, `METRICS_ENABLED`, `SWAGGER_ENABLED`, `IDEMPOTENCY_TTL`, `IDEMPOTENCY_MAX_ENTRIES` and `SHUTDOWN_DRAIN_DELAY` but does not use them. It serves no metrics endpoint.
+- The command fails before it binds if a setting is missing or invalid. Errors for the MCP settings below omit their values.
 
 Required HTTP settings:
 - `AXIOM_AUTH_MODE=verified` with its issuer, HTTPS key set, algorithms and claim mappings, loaded and validated exactly as for the HTTP API. `AXIOM_AUTH_AUDIENCE` remains the HTTP API's audience and must differ from `MCP_PUBLIC_URL`.
@@ -382,9 +455,16 @@ Required HTTP settings:
 
 | Variable | Default | Description |
 |---|---|---|
-| `MCP_PUBLIC_URL` | none, required | Absolute `https` URL with a lowercase host, optional port, no credentials, query or fragment, and the path `/mcp`. An explicit `:443` is accepted and retained in the exact resource identifier and token audience. |
+| `MCP_ALLOWED_ORIGINS` | origin of `MCP_PUBLIC_URL` | Comma-separated exact HTTPS origins, at most 32. An explicit list replaces the default. See the notes below. |
 | `MCP_BIND_ADDR` | `127.0.0.1:8443` | A concrete IP address and a port from 1 to 65535. Wildcard (`0.0.0.0`, `::`), host name, multicast and port-0 addresses are rejected. |
-| `MCP_TLS_CERT_FILE`, `MCP_TLS_KEY_FILE` | none, required | Readable PEM files of at most 1 MiB that hold a matching, unexpired certificate and key. The listener negotiates TLS 1.2 or newer. Plaintext and proxy-terminated modes are not available. |
-| `MCP_ALLOWED_ORIGINS` | origin of `MCP_PUBLIC_URL` | Comma-separated exact HTTPS origins (`https://app.example`, optional non-default port, lowercase host), at most 32. An explicit list replaces the default. Wildcards, `null`, paths, queries, credentials, duplicates and the default port are rejected. |
+| `MCP_PUBLIC_URL` | none, required | Absolute `https` URL with a lowercase host, optional port, no credentials, query or fragment, and the path `/mcp`. See the notes below. |
+| `MCP_TLS_CERT_FILE`, `MCP_TLS_KEY_FILE` | none, required | Readable PEM files of at most 1 MiB that hold a matching, unexpired certificate and key. See the notes below. |
 
-The listener uses `REQUEST_TIMEOUT`, `SHUTDOWN_TIMEOUT` and the HTTP read, idle and write timeouts. `TRUSTED_PROXIES` applies to IP admission as for the HTTP API; without it the direct peer is the client. The command reads the certificate and key at startup, so restart it to rotate them. Load-balanced replicas serve the same public URL and share Redis.
+- `MCP_ALLOWED_ORIGINS` entries are exact HTTPS origins such as `https://app.example`, with a lowercase host and an optional non-default port. Wildcards, `null`, paths, queries, credentials, duplicates and the default port are rejected.
+- An explicit `:443` in `MCP_PUBLIC_URL` is accepted and retained in the exact resource identifier and token audience.
+- The listener negotiates TLS 1.2 or newer. Plaintext and proxy-terminated modes are not available.
+
+The listener uses `REQUEST_TIMEOUT`, `SHUTDOWN_TIMEOUT` and the HTTP read, idle and write timeouts:
+- `TRUSTED_PROXIES` applies to IP admission as for the HTTP API; without it the direct peer is the client.
+- The command reads the certificate and key at startup, so restart it to rotate them.
+- Load-balanced replicas serve the same public URL and share Redis.
