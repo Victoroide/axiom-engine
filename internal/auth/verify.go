@@ -29,6 +29,22 @@ var (
 	ErrInsufficientScope = errors.New("auth: insufficient scope")
 )
 
+// KeysUnavailableError means that no unexpired key set exists, so the token was
+// not checked.
+type KeysUnavailableError struct {
+	RetryAfter time.Duration // Until the next key refresh may start, at least one second.
+}
+
+func (KeysUnavailableError) Error() string { return "auth: verification keys unavailable" }
+
+// RefreshFailure describes a failed key refresh without the key endpoint, the
+// issuer or any token.
+type RefreshFailure struct {
+	Class     string        // One of timeout, connection, status and key_set.
+	Status    int           // The HTTP status of the key endpoint for the class status, otherwise zero.
+	KeysValid time.Duration // How long the cached keys remain usable, zero without usable keys.
+}
+
 // Principal contains only the identities selected by the issuer mapping.
 // Keep these values within the authorization boundary.
 type Principal struct {
@@ -78,8 +94,18 @@ type Verifier struct {
 	keys             keyCache
 }
 
+// ObserveRefreshFailures sets the function that receives each failed key
+// refresh, in place of any earlier one. It runs after the callers that waited
+// for the refresh are released, so it does not delay them.
+func (v *Verifier) ObserveRefreshFailures(observe func(RefreshFailure)) {
+	v.keys.mu.Lock()
+	defer v.keys.mu.Unlock()
+	v.keys.observe = observe
+}
+
 // Verify checks a compact signed access token and every required scope. Any
-// error returns a zero principal. Verify can be called concurrently.
+// error returns a zero principal. It returns a KeysUnavailableError if it had
+// no keys to check the token with. Verify can be called concurrently.
 func (v *Verifier) Verify(ctx context.Context, compact string, requiredScopes ...string) (Principal, error) {
 	if err := ctx.Err(); err != nil {
 		return Principal{}, err
