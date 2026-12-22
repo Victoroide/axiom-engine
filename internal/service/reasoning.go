@@ -170,6 +170,7 @@ func (p *PreparedPlan) Generate(ctx context.Context, options ...PlanOption) (dom
 	}
 	llmLatency := time.Since(llmStart)
 	_, mergeSpan := telemetry.Start(ctx, "plan.merge")
+	defer mergeSpan.End() // Only a panic leaves the span open until here.
 	merged := mergeAndDeduplicate(plans)
 	mergeSpan.End()
 	_, outputSpan := telemetry.Start(ctx, "plan.validate_output")
@@ -210,6 +211,8 @@ func (p *PreparedPlan) Generate(ctx context.Context, options ...PlanOption) (dom
 // A later topic is one that starts only after others of its plan have finished.
 func (p *PreparedPlan) generateTopic(ctx context.Context, prepared preparedTopic, later bool, opts planOptions) (_ []domain.PlanItem, topicErr error) {
 	s := p.service
+	// The start and the end of the span can panic too.
+	defer s.recoverPanic(ctx, "panic.recovered", &topicErr)
 	topic, requestIndex := prepared.request.Topic, prepared.index
 	topicAttrs := []attribute.KeyValue{attribute.Int("axiom.topic.index", requestIndex)}
 	if telemetry.CaptureContent(ctx) {
@@ -222,6 +225,7 @@ func (p *PreparedPlan) generateTopic(ctx context.Context, prepared preparedTopic
 		}
 		topicSpan.End()
 	}()
+	defer s.recoverPanic(topicCtx, "panic.recovered", &topicErr)
 	queueStart := time.Now()
 	queueCtx, queueCancel := context.WithTimeout(topicCtx, s.queueTimeout)
 	err := s.acquirePlannerPermit(queueCtx)
@@ -246,11 +250,13 @@ func (p *PreparedPlan) generateTopic(ctx context.Context, prepared preparedTopic
 	shortened := later && limited && time.Until(requestEnd) < s.llmTimeout
 	llmCtx, cancel := context.WithTimeout(topicCtx, s.llmTimeout)
 	defer cancel()
-	items, err := s.breaker.Execute(func() (items []domain.PlanItem, callErr error) {
+	items, err := s.breaker.Execute(func() (_ []domain.PlanItem, callErr error) {
 		callStart := time.Now()
 		defer func() { s.metrics.ObserveLLM(LLMOutcome(callErr), time.Since(callStart)) }()
+		// The circuit would count a panic that reaches it as a provider failure.
+		defer s.recoverPanic(llmCtx, "panic.recovered", &callErr)
 		started = true
-		items, callErr = s.generateTopic(llmCtx, prepared.request)
+		items, callErr := s.generateTopic(llmCtx, prepared.request)
 		if callErr != nil {
 			s.logPlannerFailure(llmCtx, topic, callErr, time.Since(callStart))
 			if shortened && ctx.Err() != nil && errors.Is(callErr, context.DeadlineExceeded) {
@@ -317,12 +323,7 @@ func (s *ReasoningService) generateTopic(ctx context.Context, req TopicRequest) 
 			defer call.Finish()
 			// This goroutine is outside the HTTP recover middleware, so an
 			// unrecovered panic would stop the whole process.
-			defer func() {
-				if recover() != nil {
-					telemetry.LogRequestPanic(ctx, s.logger, "planner.panic", requestIDFromContext(ctx))
-					r = result{err: errLoggedPlannerPanic}
-				}
-			}()
+			defer s.recoverPanic(ctx, "planner.panic", &r.err)
 			items, err := s.planner.GenerateTopic(ctx, req)
 			return result{items: items, err: err}
 		}()
@@ -337,6 +338,14 @@ func (s *ReasoningService) generateTopic(ctx context.Context, req TopicRequest) 
 			return nil, ctx.Err()
 		}
 		return got.items, got.err
+	}
+}
+
+// recoverPanic, when deferred, logs a panic as event and fails the plan with it.
+func (s *ReasoningService) recoverPanic(ctx context.Context, event string, err *error) {
+	if recover() != nil {
+		telemetry.LogRequestPanic(ctx, s.logger, event, requestIDFromContext(ctx))
+		*err = errLoggedPlannerPanic
 	}
 }
 

@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - With `HTTP_LISTENER=net-http`, the HTTP API no longer ends with `shutdown: context deadline exceeded` when all requests were answered but a client keeps its HTTP/2 connection open. To leave time to close it, shutdown now cuts off running requests 1.8 seconds before `SHUTDOWN_TIMEOUT` instead of one second. The default listener still does so one second before it. Set `SHUTDOWN_TIMEOUT` to at least `12s` if clients use HTTP/2 (see [configuration](docs/configuration.md)).
+- A panic in a topic of a plan outside the model call, or in a link check, now fails only that plan with `internal_error` and writes one `panic.recovered` record. Before, it ended the process and every request in it.
 
 ## [0.4.0] - 2026-12-22
 
