@@ -42,8 +42,7 @@ type verifiedAccess struct {
 }
 
 func (a *verifiedAccess) authorize(c fiber.Ctx) error {
-	// The parser seeds its error status before replaying Use middleware.
-	parserError := c.Response().StatusCode() >= 400
+	parserError := parserRejected(c)
 	endpoint := c.Endpoint()
 	if parserError {
 		endpoint = a.rejectedOperation(c)
