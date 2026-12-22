@@ -85,11 +85,11 @@ The `Host` header must name the public authority. Forwarded host, scheme, and id
 
 After the scope check, every operation passes the per-IP budget. Each tool invocation also uses one unit of the issuer-and-tenant budget in the same Redis decision, so HTTP API and MCP requests from one tenant draw on one budget across all replicas. Discovery and listing use only the IP budget.
 
-A quota denial returns HTTP 429 with `Retry-After`. Unavailable storage returns HTTP 503 with `Retry-After: 1`. The client IP is the direct peer unless `TRUSTED_PROXIES` lists it. See [Shared tenant quotas](configuration.md#shared-tenant-quotas).
+A denial by either budget returns HTTP 429 with `Retry-After`. Unavailable storage returns HTTP 503 with `Retry-After: 1`. The client IP is the direct peer unless `TRUSTED_PROXIES` lists it. See [Shared tenant quotas](configuration.md#shared-tenant-quotas).
 
 #### Limits
 
-Bodies are read after authentication up to 4 MiB under the 10-second read timeout; a stalled body receives HTTP 408. Each authorized request is bounded by `REQUEST_TIMEOUT`, and response writes by `REQUEST_TIMEOUT + 10s`. A client closing its request cancels only that request's reasoning.
+Bodies are read after authentication up to 4 MiB under the 10-second read timeout; a larger body receives HTTP 413, and a stalled body receives HTTP 408. Each authorized request is bounded by `REQUEST_TIMEOUT`, and response writes by `REQUEST_TIMEOUT + 10s`. A client closing its request cancels only that request's reasoning.
 
 The response is JSON unless `Accept` ranks `text/event-stream` above `application/json`. The default Go client sends both with equal preference and receives JSON. Only protocol revision 2026-07-28 is supported; other versions receive an unsupported-version error listing the supported revision.
 
@@ -134,7 +134,7 @@ MCP uses the same `LLM_PROVIDER`, `LLM_MODEL`, `LLM_BASE_URL`, and provider API 
 
 ## Tool Tracing
 
-`TRACING_ENABLED=true` enables the same OTLP exporter and standard `OTEL_*` settings as HTTP (see [Tracing](configuration.md#tracing)). Each admitted `tools/call` creates a server span named `tools/call <registered tool name>`, or `unmatched` for unknown tool names. Plan calls include validation, graph, topic, model-call, and output spans. Tool logs (`mcp.tool`) carry request, trace, and span IDs. Protocol control messages create no tool spans, and stdout stays dedicated to JSON-RPC.
+`TRACING_ENABLED=true` enables the same OTLP exporter and standard `OTEL_*` settings as HTTP (see [Tracing](configuration.md#tracing)). Each admitted `tools/call` creates a server span named `tools/call <registered tool name>`. For an unknown tool name, the span is named `tools/call unmatched`. Plan calls include validation, graph, topic, model-call, and output spans. Tool logs (`mcp.tool`) carry request, trace, and span IDs. Protocol control messages create no tool spans, and stdout stays dedicated to JSON-RPC.
 
 The tracing provider flushes on stdin EOF and signal shutdown. On a signal, tool draining, transport closure, and trace flushing share the remaining `SHUTDOWN_TIMEOUT`; HTTP-only `SHUTDOWN_DRAIN_DELAY` is ignored.
 
@@ -205,7 +205,7 @@ Tool execution errors return as MCP tool errors (`isError: true` on `CallToolRes
 }
 ```
 
-Error codes and causes match the HTTP API (see [Error codes and HTTP statuses](api.md#error-codes-and-http-statuses)), with these MCP-specific details:
+Tool errors carry no `Retry-After` value. Error codes and causes match the HTTP API (see [Error codes and HTTP statuses](api.md#error-codes-and-http-statuses)), with these MCP-specific details:
 - `validation_error`: Also covers invalid tool arguments, unsupported VARK profiles, unknown curriculum concepts, and exceeded topic limits.
 - `curriculum_context_too_large`: Returns `isError: true` with `{"error":"curriculum_context_too_large","details":"curriculum context exceeds the prompt budget"}` in structured and text content.
 - `service_unavailable`: Also covers new tool calls rejected during shutdown (`"server shutting down"`).
@@ -232,7 +232,7 @@ The container image preconfigures `BAML_LIBRARY_PATH=/app/libbaml_cffi.so`, `BAM
 
 ### Remote endpoint in Docker
 
-The image's default command exposes only the HTTP API port. Run the remote endpoint with `mcp-http`, mount the certificate and key, bind to the container's address, publish its port, and disable the image's HTTP health check:
+The image's default command exposes only the HTTP API port. Run the remote endpoint with `mcp-http`, mount the certificate and key, bind to the container's address, publish its port, and disable the image's health check, because it probes the HTTP API:
 
 ```sh
 docker run --rm --no-healthcheck -p 8443:8443 -v /etc/axiom:/etc/axiom:ro \
