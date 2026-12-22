@@ -28,6 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - An MCP tool error for wrong arguments now names the argument and what is wrong with it, for example `invalid tool arguments: required: missing properties: ["vark_profile"]`. Before, `details` was always `invalid tool arguments`.
 - With `axiom-server mcp-http`, a tool call that reaches `REQUEST_TIMEOUT` now returns `gateway_timeout`, and a call that shutdown cuts off returns `service_unavailable` with `server shutting down`. Before, the client could get an empty HTTP 200 response.
 - Accept about 8 KiB of request headers over HTTP/2 with `HTTP_LISTENER=net-http`. The limit was about 4 KiB, about half of the HTTP/1.1 limit, so a request with a larger valid access token received HTTP 431 or a closed connection. The HTTP/1.1 limit of this listener rises from about 8 to about 12 KiB. The configuration guide now states the limits.
+- With `RESOURCE_LINK_CHECK=true`, a name lookup ends with the `RESOURCE_LINK_TIMEOUT` of its link. Before, lookups that got no answer kept their places in the shared link checks for longer, and good links of other requests were dropped.
 - Correct the security guide: `RESOURCE_LINK_CHECK=true` also makes `axiom-server mcp-http` send requests to resource links.
 - Startup errors name the setting and the cause:
   - In verified mode, a wrong setting is named with its rule, for example `AXIOM_AUTH_ISSUER must be an https URL of at most 1024 visible ASCII characters, without credentials, query or fragment`.

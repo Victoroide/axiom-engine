@@ -8,7 +8,8 @@ import (
 	"time"
 )
 
-// resourceLinkWork holds a permit until resolution, dialing and socket cleanup finish.
+// resourceLinkWork holds a permit until resolution, dialing and socket cleanup
+// finish, but for resolution at most until the deadline of the check.
 type resourceLinkWork struct {
 	mu      sync.Mutex
 	ended   bool
@@ -92,7 +93,15 @@ func dialResourceLink(ctx context.Context, dialer *net.Dialer, network, address 
 	}
 	// The HTTP caller can stop waiting independently. Wait here for the system
 	// resolver to finish so early cancellation cannot free the check's permit.
-	addrs, err := resolver.LookupIPAddr(context.WithoutCancel(ctx), host)
+	// The check deadline still applies: requests share the permits, so a name
+	// server that does not answer must not keep one longer.
+	lookup := context.WithoutCancel(ctx)
+	if deadline, ok := ctx.Deadline(); ok {
+		var cancel context.CancelFunc
+		lookup, cancel = context.WithDeadline(lookup, deadline)
+		defer cancel()
+	}
+	addrs, err := resolver.LookupIPAddr(lookup, host)
 	if err != nil {
 		return nil, err
 	}

@@ -279,6 +279,54 @@ func TestResourceLinkCanceledHostnameRetainsPermitUntilResolutionReturns(t *test
 	})
 }
 
+// Lookups that get no answer must free their permits at the end of their check,
+// so that they cost no link of another request.
+func TestResourceLinkUnansweredLookupsReleasePermitsAtCheckDeadline(t *testing.T) {
+	// Initialize the process-wide DNS configuration outside synthetic time.
+	noReply := errors.New("no DNS fixture reply")
+	warm := &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
+		return nil, noReply
+	}}
+	_, _ = warm.LookupIPAddr(t.Context(), "warmup.example.")
+	synctest.Test(t, func(t *testing.T) {
+		release := make(chan struct{})
+		original := net.DefaultResolver
+		defer func() {
+			close(release)
+			synctest.Wait()
+			net.DefaultResolver = original
+		}()
+		net.DefaultResolver = &net.Resolver{PreferGo: true, Dial: func(context.Context, string, string) (net.Conn, error) {
+			<-release
+			return nil, noReply
+		}}
+		checker := NewResourceLinkChecker(time.Second, nil, nil)
+		transport := checker.client.Transport
+		checker.client.Transport = resourceLinkRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+			if req.URL.Path == "/good" {
+				return linkResponse(req, http.StatusOK), nil
+			}
+			return transport.RoundTrip(req)
+		})
+		slow := make([]domain.PlanItem, resourceLinkConcurrency)
+		for i := range slow {
+			slow[i].Resources = []domain.Resource{{URL: fmt.Sprintf("http://slow-%d.example./guide", i)}}
+		}
+		if _, dropped := checker.filterResources(t.Context(), slow); dropped != len(slow) {
+			t.Errorf("drops for unanswered lookups=%d, want %d", dropped, len(slow))
+		}
+		good := []domain.PlanItem{{Resources: []domain.Resource{{URL: "http://links.example./good"}}}}
+		if got, dropped := checker.filterResources(t.Context(), good); dropped != 0 || len(got[0].Resources) != 1 {
+			t.Errorf("another request kept %v with %d drops, want its good link", got[0].Resources, dropped)
+		}
+		synctest.Wait()
+		if !checker.permits.TryAcquire(resourceLinkConcurrency) {
+			t.Fatal("unanswered lookups kept permits after their check ended")
+		}
+		checker.permits.Release(resourceLinkConcurrency)
+	})
+}
+
 func TestResourceLinkFallbackSuccessAfterDeadlineIsDropped(t *testing.T) {
 	recorder := metrics.New()
 	synctest.Test(t, func(t *testing.T) {
