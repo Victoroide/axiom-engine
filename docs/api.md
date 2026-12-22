@@ -102,7 +102,7 @@ Error responses written by the application use the standard `domain.ErrorRespons
 }
 ```
 
-The `details` field provides context when available and is omitted when empty. Every HTTP 503 `service_unavailable` response includes an integer `Retry-After` header indicating backoff in seconds.
+The `details` field provides context when available. It is omitted when empty. Every HTTP 503 `service_unavailable` response includes an integer `Retry-After` header indicating backoff in seconds.
 
 Unknown topic values echoed in validation error details follow bounded quoting rules:
 - Values are quoted with Go string escaping (`strconv.Quote`), escaping non-printable characters, format characters, and invalid bytes while keeping printable Unicode intact.
@@ -115,7 +115,7 @@ Unknown topic values echoed in validation error details follow bounded quoting r
 | HTTP Status | Error Code (`error`) | Cause |
 |---|---|---|
 | `400 Bad Request` | `bad_request` | Malformed HTTP request, query parameters, path encoding, or disallowed trailers |
-| `400 Bad Request` | `invalid_idempotency_key` | `Idempotency-Key` has non-visible characters, whitespace, or length outside 1–255 |
+| `400 Bad Request` | `invalid_idempotency_key` | `Idempotency-Key` has non-visible characters, whitespace, or length outside 1–255 characters |
 | `400 Bad Request` | `invalid_request_body` | Malformed JSON, non-object body, trailing tokens, schema mismatch, unknown or duplicate fields, case mismatch, or null array elements |
 | `400 Bad Request` | `validation_error` | Missing required fields, invalid VARK profile, invalid identifier, too many topics, repeated or out-of-set `target_topic`, or contradictory topic history |
 | `401 Unauthorized` | `unauthorized` | Missing or invalid credentials for the configured mode; verified mode also rejects duplicate, combined, or conflicting headers or trailers |
@@ -186,7 +186,7 @@ Protected `/api/v1/*` routes also share these responses (probes `/livez`, `/read
 
 ## Endpoints
 
-### Health Probes: GET /livez, GET /readyz, and GET /health
+### Health Probes (`/livez`, `/readyz`, `/health`)
 
 The three health probes verify local process state without authentication, rate limiting, required headers, query parameters, request bodies, or upstream calls:
 - `GET /livez`: Returns process liveness, including during shutdown draining.
@@ -230,67 +230,85 @@ X-Request-ID: wBCIxn6xjS9w_vQuSjlaA0USEVwvW0UpBwrpQiyQh4c
 
 ### POST /api/v1/adaptive-plan
 
-Generates a personalized, prerequisite-ordered study plan for a student based on failed assessment topics and learning modality.
+Generates a prerequisite-ordered study plan for a learner from failed topics and a learning modality.
 
 - **Method**: `POST`
 - **Path**: `/api/v1/adaptive-plan`
-- **Headers**:
-  - `Content-Type: application/json` (optional parameters such as `charset=utf-8` allowed)
-  - [Credential for the configured authentication mode](#authentication)
-  - `Idempotency-Key: <key>` optionally enables replay of successful responses for `IDEMPOTENCY_TTL` (default `24h`). With verified tokens, the server checks `plan:generate` on every request and uses a versioned digest of the issuer, tenant and caller. A replacement token for the same principal can replay an existing response if it has the current scope. Shared mode uses the presented credential digest in either supported header. Disabled authentication uses one anonymous namespace. Each mode uses its own entries in memory or Redis.
-  - Repeat requests in the same namespace with the same key and exact body bytes replay the original status, body and `Content-Type` with `Idempotent-Replayed: true`, fresh `X-Request-ID` and fresh rate-limit headers. A body mismatch returns HTTP 422 `idempotency_key_mismatch`. A matching request in progress returns HTTP 409 `idempotency_key_in_progress` with `Retry-After: 1`. Only HTTP 200 responses are cached. Response TTL starts on completion. CORS allows `Idempotency-Key` and exposes `Idempotent-Replayed`.
-  - New replay records store the plan items and metadata. The server restores `student_id` and `course_id` from the authorized retry after matching its body fingerprint. Earlier Redis records retain their original response fields until their existing TTL expires.
-- **Validation Rules**:
-  - Strict JSON: Request body must be a single JSON object matching the schema. Missing or invalid JSON syntax (`request body must be valid JSON`), non-object bodies (`request body must be a JSON object`), trailing data (`request body must contain exactly one JSON value`), schema type mismatches and out-of-range numbers (`request body must match the JSON schema`), unknown fields (`unknown field "KEY"`), duplicate keys at any depth (`duplicate field "KEY"`), and case mismatches return HTTP 400 `invalid_request_body`. Field names in error details are bounded to 64 runes plus an ellipsis. If a `charset` parameter is present on `Content-Type`, only case-insensitive `utf-8` is accepted; other or empty charsets return HTTP 415.
-  - `Idempotency-Key`: Optional. When provided, must contain between 1 and 255 visible ASCII characters (`0x21`–`0x7E`) without surrounding or embedded whitespace. Invalid keys return HTTP 400 `invalid_idempotency_key` with details `Idempotency-Key must contain 1 to 255 visible ASCII characters`.
-  - `student_id`: Optional. If provided, must match regex `^[A-Za-z0-9._:-]{1,128}$`.
-  - `course_id`: Optional. If provided, must match regex `^[A-Za-z0-9._:-]{1,128}$`.
-  - `failed_topics`: Required. Array of strings. Must contain at least 1 and at most `MAX_FAILED_TOPICS` (default 10) unique items. Elements must not be null (`failed_topics must not contain null elements`). Topics resolve canonically across case, whitespace, and Unicode composition differences (see [Node Naming](knowledge-graph.md#node-naming)). Inbound topics are deduplicated by canonical form while preserving request order before validating the `MAX_FAILED_TOPICS` limit. Responses return authoritative stored node names. Upstream model recommendations are also matched canonically, deduplicated, and mapped to authoritative stored graph node names. Topics that do not resolve to a graph node return HTTP 422 `validation_error`.
-  - `mastered_topics`: Optional. Array of strings. Lists concepts already mastered by the learner. Must contain at most `MAX_MASTERED_TOPICS` (default 100) unique items. Elements must not be null (`mastered_topics must not contain null elements`). Topics resolve canonically across case, whitespace, and Unicode composition differences and are deduplicated by canonical form while preserving request order before validating the `MAX_MASTERED_TOPICS` limit. Topics that do not resolve to a graph node return HTTP 422 `validation_error`. If any topic appears in both `failed_topics` and `mastered_topics`, the request returns HTTP 400 `validation_error` (`a topic must not be both failed and mastered: "TOPIC"`). Exceeding `MAX_MASTERED_TOPICS` returns HTTP 400 `validation_error`. Mastered prerequisites are excluded from the prerequisite order passed upstream to the model and from returned items; requested failed topics always remain. Returned items retain their full graph prerequisite chain (`prerequisite_chain`).
-  - `vark_profile`: Required. String enum. Must be one of `visual`, `auditory`, `read_write`, or `kinesthetic`.
-  - `telemetry`: Optional object (`session_id`, `timestamp_unix`, `duration_ms`, `client_version`), accepted for compatibility and validated (unknown nested fields are rejected). The service does not store, log or export it.
+- **Headers**: `Content-Type: application/json` (optional parameters such as `charset=utf-8` allowed), [credential for the configured authentication mode](#authentication), and optional `Idempotency-Key: <key>`.
+
+#### Idempotency
+
+Supplying `Idempotency-Key` enables replay of successful HTTP 200 responses for `IDEMPOTENCY_TTL` (see [Configuration](configuration.md#environment-variables)).
+
+- **Namespaces**: Verified mode checks `plan:generate` on every request and keys replay by a versioned digest of issuer, tenant, and caller; a replacement token for the same principal can replay an existing response if it retains `plan:generate`. Shared mode uses the presented credential digest in either header. Disabled authentication uses one anonymous namespace. Each mode uses separate entries in memory or Redis.
+- **Replay behaviour**: Repeat requests in the same namespace with the same key and exact body bytes replay the original status, body, and `Content-Type` with `Idempotent-Replayed: true`, a fresh `X-Request-ID`, and fresh rate-limit headers. Only HTTP 200 responses are cached, and TTL starts on completion.
+- **Conflicts and mismatches**: A body mismatch returns HTTP 422 `idempotency_key_mismatch`. A matching request in progress returns HTTP 409 `idempotency_key_in_progress` with `Retry-After: 1`. CORS allows `Idempotency-Key` and exposes `Idempotent-Replayed`.
+- **Stored fields**: New replay records store plan items and metadata; the server restores `student_id` and `course_id` from the authorized retry after matching its body fingerprint. Earlier Redis records keep their original response fields until their existing TTL expires.
+
+#### Validation Rules
+
+- **Strict JSON**: The body must be a single JSON object matching the schema. Invalid JSON (`request body must be valid JSON`), non-object bodies (`request body must be a JSON object`), trailing data (`request body must contain exactly one JSON value`), schema or range errors (`request body must match the JSON schema`), unknown fields (`unknown field "KEY"`), duplicate keys at any depth (`duplicate field "KEY"`), and case mismatches return HTTP 400 `invalid_request_body`.
+  - Field names in error details are capped at 64 runes plus an ellipsis.
+  - When a `charset` parameter is present on `Content-Type`, only case-insensitive `utf-8` is accepted; empty or other charsets return HTTP 415.
+- **`Idempotency-Key`** (optional): Must contain 1 to 255 visible ASCII characters (`0x21`–`0x7E`) without surrounding or embedded whitespace. Invalid values return HTTP 400 `invalid_idempotency_key` with details `Idempotency-Key must contain 1 to 255 visible ASCII characters`.
+- **`student_id` and `course_id`** (optional): When provided, each must match `^[A-Za-z0-9._:-]{1,128}$`.
+- **`failed_topics`** (required): Array of 1 to `MAX_FAILED_TOPICS` unique non-null strings (`failed_topics must not contain null elements`; see [Configuration](configuration.md#environment-variables)).
+  - Topics resolve canonically across case, whitespace, and Unicode composition ([Node Naming](knowledge-graph.md#node-naming)) and are deduplicated in request order before checking `MAX_FAILED_TOPICS`.
+  - Responses and upstream model recommendations resolve canonically, deduplicate, and return authoritative stored graph node names. Unknown topics return HTTP 422 `validation_error`.
+- **`mastered_topics`** (optional): Array of at most `MAX_MASTERED_TOPICS` unique non-null strings listing concepts already mastered by the learner (`mastered_topics must not contain null elements`).
+  - Topics resolve canonically and deduplicate in request order before checking `MAX_MASTERED_TOPICS`. Unknown topics return HTTP 422 `validation_error`, and exceeding `MAX_MASTERED_TOPICS` returns HTTP 400 `validation_error`.
+  - Any topic in both `failed_topics` and `mastered_topics` returns HTTP 400 `validation_error` (`a topic must not be both failed and mastered: "TOPIC"`).
+  - Mastered prerequisites are excluded from the upstream prerequisite order and returned items; requested failed topics always remain, and returned items keep their full graph `prerequisite_chain`.
+- **`vark_profile`** (required): Must be `visual`, `auditory`, `read_write`, or `kinesthetic`.
+- **`telemetry`** (optional): Object (`session_id`, `timestamp_unix`, `duration_ms`, `client_version`), accepted for compatibility and validated (unknown nested fields are rejected). The service does not store, log, or export it.
 
 #### Responses
 
-- **200 OK**: Successfully generated adaptive plan. Every requested canonical topic is guaranteed to retain a study item. Response metadata (`_meta`) reports execution statistics: `items_after_validation` counts study items retained within the requested topics and their prerequisite closure, while `items_dropped` counts distinct items outside this closure, absent from the graph, or matching mastered topics removed during validation (also emitted in `stage.validation` warning logs). `items_skipped_mastered` counts distinct mastered prerequisites across the requested topics' prerequisite closures omitted from study; it is omitted when zero. Duplicate items removed during merging are not counted.
-- **400 Bad Request**: Malformed body, missing required fields, contradictory topic history, identifier syntax error, or invalid `Idempotency-Key` header (`invalid_idempotency_key`).
-- **401 Unauthorized**: Missing or invalid authentication token.
-- **403 Forbidden**. A verified token lacks `plan:generate`.
-- **408 Request Timeout**: Request not read within the 10 s read timeout.
-- **409 Conflict**: A request with this `Idempotency-Key` is currently in progress (`idempotency_key_in_progress`, `Retry-After: 1`).
-- **413 Payload Too Large**: Payload exceeds 64 KiB.
-- **415 Unsupported Media Type**: Request `Content-Type` is missing, malformed, or not `application/json`.
-- **422 Unprocessable Entity**: One or more topics are not found in the knowledge graph (`validation_error`), or `Idempotency-Key` was used with a different request body (`idempotency_key_mismatch`).
-- **422 `curriculum_context_too_large`** returns `{"error":"curriculum_context_too_large","details":"curriculum context exceeds the prompt budget"}` before any topic is dispatched. See [Curriculum prompt budget](configuration.md#curriculum-prompt-budget).
-- **429 Too Many Requests**: Rate limit exceeded.
-- **431 Request Header Fields Too Large**: Inbound request headers exceed the server limit.
-- **500 Internal Server Error**: Unexpected internal failure or recovered panic.
-- **502 Bad Gateway**: details `model returned no usable item` when the model reply cannot be parsed or has no item for a requested topic; `upstream reasoning failed` for other model provider failures.
-- **503 Service Unavailable**: Shared rate limit or idempotency storage unavailable (`service_unavailable`, `Retry-After: 1`), upstream circuit breaker open, concurrency limit reached, upstream throttling, or server shutdown.
-- **504 Gateway Timeout**: Request exceeded pipeline deadline.
+Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-responses) (400 malformed request, 401, 403 for `plan:generate`, 408, 413, 429, 431, 500).
 
-With `HTTP_LISTENER=net-http`, the server cancels reasoning when it observes an HTTP/1 connection close or an HTTP/2 stream reset. On Linux and macOS the server also detects an HTTP/1 close with pipelined requests waiting. A caller that closes only the TCP write side may still read HTTP 408 with `request_timeout` and details `request canceled`. The commit point for an idempotent success is the final cancellation check after a validated HTTP 200 has been prepared. Cancellation observed before that check releases the pending reservation. After the check, the server attempts publication with a one-second storage context, so a successful commit can be replayed even if the original caller disconnected before receiving it. Cleanup can release only the pending reservation owned by that request.
+- **200 OK**: Validated adaptive plan; every requested canonical topic retains a study item, and `_meta` reports execution counts:
+  - `items_after_validation` counts study items kept in the requested topics and their prerequisite closure.
+  - `items_dropped` counts distinct items removed during validation because they were outside that closure, absent from the graph, or mastered (also logged as `stage.validation` warnings). Merge duplicates are not counted.
+  - `items_skipped_mastered` counts distinct mastered prerequisites omitted across the requested topics' prerequisite closures; omitted when zero.
+- **400 Bad Request** (additional causes): Invalid JSON or schema (`invalid_request_body`), invalid `Idempotency-Key` (`invalid_idempotency_key`), missing required fields, invalid identifier, exceeded topic limit, or contradictory topic history (`validation_error`).
+- **409 Conflict**: Matching `Idempotency-Key` request is in progress (`idempotency_key_in_progress`, `Retry-After: 1`).
+- **415 Unsupported Media Type**: Missing, malformed, unsupported charset, or non-JSON `Content-Type`.
+- **422 Unprocessable Entity**:
+  - `validation_error`: Unknown topic in `failed_topics` or `mastered_topics`.
+  - `idempotency_key_mismatch`: `Idempotency-Key` reused with a different request body.
+  - `curriculum_context_too_large`: `{"error":"curriculum_context_too_large","details":"curriculum context exceeds the prompt budget"}` before any topic is dispatched (see [Curriculum prompt budget](configuration.md#curriculum-prompt-budget)).
+- **502 Bad Gateway**: `model returned no usable item` when the reply cannot be parsed or omits a requested topic; `upstream reasoning failed` for other model provider failures.
+- **503 Service Unavailable**: Shared rate-limit or idempotency storage unavailable (`Retry-After: 1`), circuit breaker open (`Retry-After: 15`, or `1` while half-open probes are in flight), concurrency limit reached (`Retry-After: 1`), upstream throttling (`Retry-After: 5`), or server shutdown (`Retry-After: 1`).
+- **504 Gateway Timeout**: Pipeline execution exceeded `REQUEST_TIMEOUT` or `LLM_TIMEOUT`.
+
+#### Cancellation and Idempotency Commit
+
+With `HTTP_LISTENER=net-http`, the server cancels reasoning on an HTTP/1 connection close or an HTTP/2 stream reset. On Linux and macOS it also detects an HTTP/1 close with pipelined requests waiting. A caller closing only the TCP write side can still read HTTP 408 `request_timeout` with details `request canceled`.
+
+The commit point for an idempotent success is the final cancellation check after preparing a validated HTTP 200. Cancellation observed before that check releases the pending reservation. After the check, the server attempts publication with a one-second storage context, so a committed response can replay even if the original caller disconnected. Cleanup releases only the pending reservation owned by that request.
 
 #### Response Contract
 
-Adaptive plan items and recommended learning resources adhere to an output validation and sanitization policy:
+Adaptive plan items and learning resources follow an output validation and sanitization policy:
 
-- **Resource URLs**: Surrounding whitespace is trimmed. A URL must be absolute `http` or `https`, without userinfo or Unicode control or format characters, and its host must be an IP address or an ASCII DNS name (internationalized names must be given as `xn--` A-labels). The service returns the URL re-encoded: characters that are not allowed in a path, query or fragment are percent-encoded (for example `"` becomes `%22`, `<` becomes `%3C` and a space becomes `%20`), and existing `%XX` escapes are kept. The 2048-character limit applies to the re-encoded URL, so a long path with many non-ASCII characters can be dropped. Resources whose URL fails any rule are dropped.
-- **Resource Types**: Normalized to lowercase and restricted to modalities matching the student's `vark_profile`:
-  - `visual`: `video`, `diagram`, `infographic`
-  - `auditory`: `podcast`, `lecture`, `audio-course`
-  - `read_write`: `article`, `textbook`, `documentation`
-  - `kinesthetic`: `exercise`, `lab`, `coding-challenge`
-  Resources with mismatched types or unrecognized values are dropped.
-- **Resource Count**: Each plan item contains between 0 and 3 learning resources (`maxItems: 3`). When more than 3 valid resources are returned for an item, only the first 3 are retained and excess resources are dropped. Discarded resources emit a `stage.output` warning log record with `request_id` and `resources_dropped`.
-- **Resource Link Reachability.** When enabled (`RESOURCE_LINK_CHECK=true`), the service checks each distinct sanitized URL once per plan request before graph validation. It tries `HEAD` first and falls back to `GET` with `Range: bytes=0-0` on HTTP 405 or 501. A final HTTP 2xx response retains every occurrence in its original order. Other statuses, timeouts (including while queued), connection refusals, excess redirects (>3), and invalid or non-public destinations drop every occurrence. Items remain usable with an empty `resources` list. The optional `_meta.resources_unreachable` field counts individual occurrences removed by reachability checks and is omitted when zero. Output-policy removals are counted separately. The default (`RESOURCE_LINK_CHECK=false`) makes no outbound requests and preserves the response bytes.
-- **Titles and explanations.** Whitespace runs become one space and leading and trailing whitespace is removed. Invalid UTF-8 bytes become U+FFFD. Titles are limited to 200 Unicode code points and explanations to 1,000. The default strips other controls and format characters (categories `Cc` and `Cf`) and truncates at code-point boundaries.
-- **Opt-in display joins.** Set `PRESERVE_DISPLAY_JOINS=true` to preserve the contextual joiners below. The service removes other controls and format characters, including bidi controls, and returns the longest prefix of complete extended grapheme clusters within the same code-point limit that ends in neither a space nor a ZWNJ. If no eligible cluster fits, the field is the empty string. A title or explanation that cleans to empty is returned as an empty string, and the item or resource still follows the other validation rules. The implementation uses Unicode 17.0.0 data. [Unicode Text Segmentation](https://www.unicode.org/reports/tr29/tr29-47.html)
-  - U+200C (ZWNJ) is kept between an Arabic-script left- or dual-joining character and an immediately following right- or dual-joining character. Nonspacing or enclosing marks may precede the joiner. This covers words such as `می‌خواهم`.
-  - U+200D (ZWJ) is kept after a virama that follows a same-script letter, with optional marks between the letter and virama. U+200C is also kept after that virama when a letter of the same script immediately follows the joiner. [Unicode Security Mechanisms](https://www.unicode.org/reports/tr39/tr39-32.html#Limited_Contexts_for_Joining_Controls)
+- **Resource URLs**: Surrounding whitespace is trimmed. Each URL must be absolute `http` or `https`, with no userinfo or Unicode control or format characters, and its host must be an IP address or ASCII DNS name (internationalized names must use `xn--` A-labels).
+  - The service returns the URL re-encoded: disallowed path, query, or fragment characters are percent-encoded (for example `"` becomes `%22`, `<` becomes `%3C`, and a space becomes `%20`), while existing `%XX` escapes stay intact.
+  - The 2048-character limit applies to the re-encoded URL, so a long path with many non-ASCII characters can be dropped. Resources failing any URL rule are dropped.
+- **Resource Types**: Normalized to lowercase and restricted to modalities matching `vark_profile`; mismatched or unrecognized types are dropped:
+  - `visual`: `video`, `diagram`, `infographic`; `auditory`: `podcast`, `lecture`, `audio-course`.
+  - `read_write`: `article`, `textbook`, `documentation`; `kinesthetic`: `exercise`, `lab`, `coding-challenge`.
+- **Resource Count**: Each plan item holds 0 to 3 resources (`maxItems: 3`). Excess valid resources beyond the first 3 are dropped, emitting a `stage.output` warning with `request_id` and `resources_dropped`.
+- **Resource Link Reachability**: When `RESOURCE_LINK_CHECK=true`, the service checks each distinct sanitized URL once per plan request before graph validation, trying `HEAD` first and falling back to `GET` with `Range: bytes=0-0` on HTTP 405 or 501.
+  - A final HTTP 2xx keeps every occurrence in original order. Other statuses, timeouts (including while queued), connection refusals, excess redirects (`>3`), and invalid or non-public destinations drop every occurrence; items remain usable with an empty `resources` list.
+  - `_meta.resources_unreachable` counts individual occurrences removed by reachability checks (omitted when zero); output-policy removals are counted separately. When `RESOURCE_LINK_CHECK=false`, no outbound requests run and response bytes are unchanged.
+- **Titles and Explanations**: Whitespace runs collapse to one space, leading and trailing whitespace is removed, and invalid UTF-8 bytes become U+FFFD. Titles are limited to 200 Unicode code points and explanations to 1,000. Without `PRESERVE_DISPLAY_JOINS=true`, the service strips other control and format characters (`Cc`, `Cf`) and truncates at code-point boundaries.
+- **Opt-In Display Joins**: With `PRESERVE_DISPLAY_JOINS=true`, the service removes other `Cc` and `Cf` characters (including bidi controls) and returns the longest prefix of complete extended grapheme clusters within the code-point limit ending in neither a space nor a ZWNJ, using Unicode 17.0.0 data ([Unicode Text Segmentation](https://www.unicode.org/reports/tr29/tr29-47.html)).
+  - If no eligible cluster fits, or a title or explanation cleans to empty, the field is returned as `""` and the item or resource still follows all other validation rules.
+  - U+200C (ZWNJ) is kept between an Arabic-script left- or dual-joining character and an immediately following right- or dual-joining character (nonspacing or enclosing marks can precede the joiner, covering words such as `می‌خواهم`).
+  - U+200D (ZWJ) is kept after a virama following a same-script letter (optional marks between letter and virama); U+200C is also kept after that virama when a same-script letter immediately follows ([Unicode Security Mechanisms](https://www.unicode.org/reports/tr39/tr39-32.html#Limited_Contexts_for_Joining_Controls)).
   - U+200D is kept between extended pictographs, with optional grapheme extenders such as a skin tone modifier or variation selector before the joiner.
   - Intervening whitespace and removed controls break joiner contexts. When a cluster would end the field with a space or with a ZWNJ whose following letter is outside the limit, the service cuts before that cluster.
-- **Client Text-Rendering Duty**: Client applications must render returned text fields (`title`, `explanation`) as plain text rather than raw HTML or unescaped markup to protect against injection and cross-site scripting vulnerabilities. Escape URLs when placing them in HTML attributes; RFC 3986 sub-delimiters such as `'` are returned unencoded.
+- **Client Text-Rendering Duty**: Clients must render `title` and `explanation` as plain text, not raw HTML or unescaped markup, to prevent injection and XSS. Escape URLs inside HTML attributes; RFC 3986 sub-delimiters such as `'` are returned unencoded.
 
 #### Example
 
@@ -374,66 +392,75 @@ X-RateLimit-Reset: 60
 
 ### POST /api/v1/adaptive-plan/stream
 
-Streams real-time adaptive study plan generation progress using Server-Sent Events (SSE). Emits topic completion events as individual concept plans finish, followed by a final validated study plan or error event.
+Streams adaptive study plan progress using Server-Sent Events (SSE), emitting topic events as individual concepts finish followed by a final `plan` or `error` event.
 
 - **Method**: `POST`
 - **Path**: `/api/v1/adaptive-plan/stream`
-- **Headers**:
-  - `Content-Type: application/json` (optional parameters such as `charset=utf-8` allowed)
-  - [Credential for the configured authentication mode](#authentication)
+- **Headers**: `Content-Type: application/json` (optional parameters such as `charset=utf-8` allowed) and [credential for the configured authentication mode](#authentication).
 - **Validation Rules**:
-  - Accepts the identical JSON payload and schema as `POST /api/v1/adaptive-plan`.
-  - Authentication, scope, request body syntax, schema, media type, topic validation and curriculum budget checks run before streaming begins. The route returns a JSON error envelope for these failures, including HTTP 401 for invalid credentials and HTTP 403 for a verified token that lacks `plan:generate`. Oversized curriculum context returns HTTP 422 `curriculum_context_too_large` before any event or keepalive. A deadline during preparation returns HTTP 504 as JSON.
-  - The endpoint operates under the same client IP rate limit budget as other `/api/v1` routes.
-  - This endpoint does not support `Idempotency-Key` response replay.
+  - Accepts the same JSON payload and schema as `POST /api/v1/adaptive-plan`, without `Idempotency-Key` response replay.
+  - Authentication, scope, body syntax, schema, media type, topic validation, and curriculum budget checks run before streaming starts and return JSON error envelopes.
+  - Operates under the same client IP and enabled tenant rate-limit budgets as other `/api/v1` routes.
+
+#### Responses
+
+Before streaming starts, inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-responses) (400 malformed request, 401, 403 for `plan:generate`, 408, 413, 429, 431, 500).
+
+- **200 OK**: SSE stream (`text/event-stream`). Once streaming starts, the HTTP status stays 200 and terminal outcomes arrive via `event: plan` or `event: error`.
+- **400 Bad Request** (additional causes): Same JSON body and schema validation errors as `POST /api/v1/adaptive-plan` (no `Idempotency-Key` validation).
+- **415 Unsupported Media Type**: Missing, malformed, unsupported charset, or non-JSON `Content-Type`.
+- **422 Unprocessable Entity**: Unknown topic (`validation_error`) or `curriculum_context_too_large` before any event or keepalive.
+- **503 Service Unavailable**: Shared rate-limit storage unavailable or server shutdown during verified token verification or preparation (`service_unavailable`, `Retry-After: 1`).
+- **504 Gateway Timeout**: Deadline exceeded during preparation before streaming starts (returned as JSON).
 
 #### Connection Lifetime and Keepalive
 
-- **Headers**: Accepted requests return HTTP 200 with:
-  - `Content-Type: text/event-stream`
-  - `Cache-Control: no-cache`
-  - `X-Accel-Buffering: no`
-  - `X-Request-ID` and rate-limit headers (`X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`)
-- **Keepalive Comments**: An initial `: keepalive` SSE comment is sent immediately upon connection open, and periodic keepalive comments are sent every 2 seconds thereafter while awaiting reasoning events. Each comment and event frame is flushed immediately.
-- The opt-in listener cancels the pipeline on an HTTP/1 close or HTTP/2 reset. Either listener cancels on a failed stream write or flush. With Fiber, the two-second keepalive helps surface failed writes. An in-flight call releases its concurrency permit when the planner returns. The access log records `client_disconnected: true`.
-- **Timeout**: The pipeline execution is bounded by `REQUEST_TIMEOUT` (default `20s`), matching the JSON route.
+- **Response headers**: Accepted requests return HTTP 200 with `Content-Type: text/event-stream`, `Cache-Control: no-cache`, `X-Accel-Buffering: no`, `X-Request-ID`, and rate-limit headers (`X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset`).
+- **Keepalive comments**: An initial `: keepalive` SSE comment is sent immediately on connection open, then every 2 seconds while awaiting reasoning events. Every comment and event frame flushes immediately.
+- **Disconnect cancellation**: The opt-in listener cancels the pipeline on an HTTP/1 close or HTTP/2 reset; either listener cancels on a failed write or flush (with Fiber, the 2-second keepalive helps surface failed writes). An in-flight call releases its concurrency permit when the planner returns, and the access log records `client_disconnected: true`.
+- **Timeout**: Pipeline execution is bounded by `REQUEST_TIMEOUT`, matching the JSON route (see [Configuration](configuration.md#environment-variables)).
 
 #### Event Format
 
-Every event frame terminates with an empty line (`\n\n`) and flushes immediately. Once streaming starts, the HTTP status code remains 200; terminal outcomes are communicated via SSE event types:
+Every event frame terminates with an empty line (`\n\n`) and flushes immediately.
 
-1. `event: topic`: Emitted as each topic completes downstream generation. Completion order reflects asynchronous execution and may differ from request order.
-   - Payload (`data`): JSON object containing:
-     - `topic`: Canonical topic name string.
-     - `index`: Zero-based index of the topic's first occurrence in the original request `failed_topics` array after canonical comparison. Duplicate topics in the request produce a single topic call and event.
-     - `items_generated`: Integer count of study items generated for this topic (0 if topic generation failed).
-   - Example frame:
-     ```text
-     event: topic
-     data: {"topic":"Recursion","index":0,"items_generated":1}
+##### `event: topic`
 
-     ```
+Emitted as each topic completes downstream generation. Completion order reflects asynchronous execution and can differ from request order. Duplicate topics produce one call and one event.
 
-2. `event: plan`: Emitted on successful pipeline completion after all topics are processed, merged, sanitized, and validated against the knowledge graph.
-   - Payload (`data`): Full validated `PlanResponse` JSON object, identical to the payload returned by `POST /api/v1/adaptive-plan` (including `student_id`, `course_id`, `items`, and `_meta`).
-   - Example frame:
-     ```text
-     event: plan
-     data: {"student_id":"student-42","course_id":"cs101","items":[{"topic":"Functions","priority":1,"prerequisite_chain":[],"explanation":"Understanding functions is fundamental.","resources":[]}],"_meta":{"subgraph_tuples":8,"topics_processed":1,"items_generated":1,"items_after_validation":1,"items_dropped":0,"llm_latency_ms":900,"total_latency_ms":920}}
+- `topic`: Canonical topic name string.
+- `index`: Zero-based index of the topic's first occurrence in `failed_topics` after canonical comparison.
+- `items_generated`: Count of study items generated for this topic (`0` if topic generation failed).
 
-     ```
+```text
+event: topic
+data: {"topic":"Recursion","index":0,"items_generated":1}
 
-3. `event: error`: Emitted if the reasoning pipeline fails after streaming has begun (e.g. upstream failure, invalid model output, throttling, circuit breaker trip, or deadline expiration).
-   - Payload (`data`): JSON object containing the standard error envelope plus the equivalent numeric HTTP status:
-     - `error`: Error code string (such as `bad_gateway`, `service_unavailable`, or `gateway_timeout`).
-     - `details`: Human-readable error description string.
-     - `status`: Integer status code equivalent to the non-streaming HTTP status (such as `502`, `503`, or `504`).
-   - Example frame:
-     ```text
-     event: error
-     data: {"error":"bad_gateway","details":"upstream reasoning failed","status":502}
+```
 
-     ```
+##### `event: plan`
+
+Emitted on successful completion after all topics are processed, merged, sanitized, and validated against the knowledge graph. `data` is the full validated `PlanResponse` JSON object (`student_id`, `course_id`, `items`, `_meta`), identical to `POST /api/v1/adaptive-plan`.
+
+```text
+event: plan
+data: {"student_id":"student-42","course_id":"cs101","items":[{"topic":"Functions","priority":1,"prerequisite_chain":[],"explanation":"Understanding functions is fundamental.","resources":[]}],"_meta":{"subgraph_tuples":8,"topics_processed":1,"items_generated":1,"items_after_validation":1,"items_dropped":0,"llm_latency_ms":900,"total_latency_ms":920}}
+
+```
+
+##### `event: error`
+
+Emitted when the reasoning pipeline fails after streaming begins (for example upstream failure, invalid model output, throttling, circuit breaker trip, or deadline expiration).
+
+- `error`: Error code string (such as `bad_gateway`, `service_unavailable`, or `gateway_timeout`).
+- `details`: Human-readable error description.
+- `status`: Integer HTTP status equivalent to the non-streaming route (such as `502`, `503`, or `504`).
+
+```text
+event: error
+data: {"error":"bad_gateway","details":"upstream reasoning failed","status":502}
+
+```
 
 #### Example
 
@@ -477,32 +504,31 @@ data: {"student_id":"student-42","course_id":"cs101","items":[{"topic":"Function
 
 ### GET /api/v1/tutor/student/:student_id/cognitive-graph
 
-Computes a depth-1 concept neighborhood around failed topics for a learner, classifying each concept into `failed`, `learning`, or `mastered` states (or `unassessed` when learner history is supplied).
+Computes a depth-1 concept neighborhood around failed topics for a learner, classifying concepts into `failed`, `learning`, `mastered`, or `unassessed` (when learner history is supplied).
 
 - **Method**: `GET`
 - **Path**: `/api/v1/tutor/student/:student_id/cognitive-graph`
-- **Headers**:
-  - [Credential for the configured authentication mode](#authentication)
-- **Path Parameters**:
-  - `student_id`: Required string. Must match regex `^[A-Za-z0-9._:-]{1,128}$`. This operation validates the path parameter and computes the graph from the supplied topics and curriculum alone.
-- **Query Parameters**:
-  - `topics`: Required string. Comma-separated list of failed topic names; may also be supplied across repeated query parameters (for example, `topics=Recursion&topics=Polymorphism`), and comma-separated lists and repeated parameters may be mixed. All supplied values form a unified topic collection. Canonical resolution and deduplication occur before validating that the union contains between 1 and `MAX_FAILED_TOPICS` unique topics; every topic in the union must exist in the knowledge graph.
-  - `mastered`: Optional string. Comma-separated list of mastered topic names; may also be supplied across repeated query parameters (for example, `mastered=Functions&mastered=Variables`), and comma-separated lists and repeated parameters may be mixed. Canonical resolution and deduplication occur before validating that the union contains at most `MAX_MASTERED_TOPICS` unique topics. Every topic in the union must exist in the knowledge graph; unknown topics return HTTP 422 `validation_error` naming `mastered`. A topic present in both `topics` and `mastered` returns HTTP 400 `validation_error` (`a topic must not be both failed and mastered: "TOPIC"`). Exceeding `MAX_MASTERED_TOPICS` returns HTTP 400 `validation_error` naming `mastered`. An explicit empty `mastered=` or `mastered=,` parameter supplies empty history. When `mastered` is supplied, concept states follow precedence `failed` > `mastered` > `learning` > `unassessed`; without `mastered`, legacy states (`failed`, `learning`, `mastered`) are returned unchanged.
-  - `target_topic`: Optional string. At most one occurrence is allowed, including empty occurrences; repeated `target_topic` parameters return HTTP 400 `validation_error` (`target_topic must not be repeated`). When a single non-empty value is provided, it centers the depth-1 subgraph around this specific topic instead of all failed topics. It resolves canonically across case, whitespace, and Unicode composition variants (see [Node Naming](knowledge-graph.md#node-naming)) and must be a member of the resolved `topics` union. A missing or single empty value leaves the graph centered on all requested topics. If non-empty and not present in the knowledge graph, returns HTTP 422 with a bounded quoted echo; if present in the knowledge graph but outside the resolved `topics` union, returns HTTP 400 `validation_error` with `target_topic must be one of topics`.
+- **Headers**: [Credential for the configured authentication mode](#authentication).
+
+#### Path and Query Parameters
+
+- **`student_id`** (path, required): Must match `^[A-Za-z0-9._:-]{1,128}$`. The route validates `student_id` and computes the graph from the supplied topics and curriculum alone.
+- **`topics`** (query, required): Comma-separated list and/or repeated query parameters of failed topic names (for example `topics=Recursion&topics=Polymorphism`); both forms can be mixed into one collection. Canonical resolution and deduplication run before validating that the union has 1 to `MAX_FAILED_TOPICS` unique topics, and every topic must exist in the graph.
+- **`mastered`** (query, optional): Comma-separated list and/or repeated query parameters of mastered topic names (for example `mastered=Functions&mastered=Variables`), canonically resolved and deduplicated before validating at most `MAX_MASTERED_TOPICS` unique topics.
+  - Unknown topics return HTTP 422 `validation_error` naming `mastered`; exceeding `MAX_MASTERED_TOPICS` returns HTTP 400 `validation_error` naming `mastered`; overlap with `topics` returns HTTP 400 `validation_error` (`a topic must not be both failed and mastered: "TOPIC"`).
+  - An explicit empty `mastered=` or `mastered=,` supplies empty history. With `mastered` supplied, precedence is `failed` > `mastered` > `learning` > `unassessed`; without `mastered`, legacy states (`failed`, `learning`, `mastered`) are returned unchanged.
+- **`target_topic`** (query, optional): At most one occurrence is allowed, including empty occurrences; repeated parameters return HTTP 400 `validation_error` (`target_topic must not be repeated`).
+  - A single non-empty value centers the depth-1 subgraph on that topic instead of all failed topics; a missing or single empty value centers on all requested topics.
+  - Resolves canonically ([Node Naming](knowledge-graph.md#node-naming)) and must belong to the resolved `topics` union. Unknown non-empty values return HTTP 422 with a bounded quoted echo; known values outside `topics` return HTTP 400 `validation_error` (`target_topic must be one of topics`).
 
 #### Responses
 
+Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-responses) (400 malformed request, 401, 403 for `graph:read`, 408, 413, 429, 431, 500).
+
 - **200 OK**: Cognitive shadow graph calculated and pruned of orphan nodes.
-- **400 Bad Request**: Invalid `student_id` (does not match identifier format); no non-empty topics supplied; more than `MAX_FAILED_TOPICS` unique topics across all `topics` values; more than `MAX_MASTERED_TOPICS` unique topics across `mastered` values; topic present in both `topics` and `mastered`; repeated `target_topic` query parameter; or known `target_topic` outside the resolved `topics` union (`target_topic must be one of topics`).
-- **401 Unauthorized**: Missing or invalid authentication token.
-- **403 Forbidden**. A verified token lacks `graph:read`.
-- **408 Request Timeout**: Request not read within the 10 s read timeout.
-- **413 Payload Too Large**: Request body exceeds 64 KiB.
+- **400 Bad Request** (additional causes): Invalid `student_id`, no non-empty topics supplied, more than `MAX_FAILED_TOPICS` unique `topics`, more than `MAX_MASTERED_TOPICS` unique `mastered` topics, topic in both `topics` and `mastered`, repeated `target_topic`, or known `target_topic` outside the resolved `topics` union (`target_topic must be one of topics`).
 - **422 Unprocessable Entity**: Unrecognized topic in `topics`, `mastered`, or `target_topic`.
-- **429 Too Many Requests**: Rate limit exceeded.
-- **431 Request Header Fields Too Large**: Inbound request headers exceed the server limit.
-- **500 Internal Server Error**: Unexpected internal failure or recovered panic.
-- **503 Service Unavailable**: Shared rate limit storage unavailable or the server is shutting down during verified token verification (`service_unavailable`, `Retry-After: 1`).
+- **503 Service Unavailable**: Shared rate-limit storage unavailable or server shutting down during verified token verification (`service_unavailable`, `Retry-After: 1`).
 
 #### Example
 
@@ -568,27 +594,21 @@ X-RateLimit-Reset: 60
 
 ### GET /api/v1/topics
 
-Lists curriculum topics sorted by concept name, with direct prerequisites and direct dependents. Does not perform model provider calls.
+Lists curriculum topics sorted by concept name with direct prerequisites and direct dependents. Makes no model provider calls.
 
 - **Method**: `GET`
 - **Path**: `/api/v1/topics`
-- **Headers**:
-  - [Credential for the configured authentication mode](#authentication)
+- **Headers**: [Credential for the configured authentication mode](#authentication).
 - **Query Parameters**:
-  - `q`: Optional string. Canonical substring filter. When provided, filters topics whose canonical concept name contains the canonical filter string. When omitted or empty, all curriculum topics are returned. If no topics match the filter, an empty array is returned.
+  - `q` (optional): Canonical substring filter matching concept names whose canonical form contains the canonical filter. Omitting or leaving `q` empty returns all topics; no matches returns an empty array.
 - **Request Body**: None
 
 #### Responses
 
-- **200 OK**: Topics retrieved successfully. Direct prerequisites and dependents are distinct and sorted, including both `depends_on` and `is_a` relations.
-- **401 Unauthorized**: Missing or invalid authentication token.
-- **403 Forbidden**. A verified token lacks `graph:read`.
-- **408 Request Timeout**: Request not read within the 10 s read timeout.
-- **413 Payload Too Large**: Request body exceeds 64 KiB.
-- **429 Too Many Requests**: Rate limit exceeded.
-- **431 Request Header Fields Too Large**: Inbound request headers exceed the server limit.
-- **500 Internal Server Error**: Unexpected internal failure or recovered panic.
-- **503 Service Unavailable**: Shared rate limit storage unavailable or the server is shutting down during verified token verification (`service_unavailable`, `Retry-After: 1`).
+Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-responses) (400 malformed request, 401, 403 for `graph:read`, 408, 413, 429, 431, 500; no route-specific 400 errors).
+
+- **200 OK**: Topics retrieved; direct prerequisites and dependents are distinct and sorted, including both `depends_on` and `is_a` relations.
+- **503 Service Unavailable**: Shared rate-limit storage unavailable or server shutting down during verified token verification (`service_unavailable`, `Retry-After: 1`).
 
 #### Example
 
@@ -624,29 +644,23 @@ X-RateLimit-Reset: 60
 
 ### GET /api/v1/topics/{topic}/path
 
-Returns the full prerequisite chain in topological study order and direct dependents for a single topic. Does not perform model provider calls.
+Returns the full prerequisite chain in topological study order and direct dependents for a single topic. Makes no model provider calls.
 
 - **Method**: `GET`
 - **Path**: `/api/v1/topics/{topic}/path`
-- **Headers**:
-  - [Credential for the configured authentication mode](#authentication)
+- **Headers**: [Credential for the configured authentication mode](#authentication).
 - **Path Parameters**:
-  - `topic`: Required string. Topic name to inspect. Resolves canonically across case, whitespace, and Unicode composition differences (see [Node Naming](knowledge-graph.md#node-naming)). Path-escaped characters are unescaped before canonical resolution.
+  - `topic` (required): Topic name to inspect, path-unescaped before canonical resolution across case, whitespace, and Unicode composition ([Node Naming](knowledge-graph.md#node-naming)).
 - **Query Parameters**: None
 - **Request Body**: None
 
 #### Responses
 
-- **200 OK**: Prerequisite path and dependents retrieved successfully. `prerequisite_chain` contains all transitive prerequisites in topological study order, excluding the target topic itself. `dependents` lists direct dependents in alphabetical order.
-- **401 Unauthorized**: Missing or invalid authentication token.
-- **403 Forbidden**. A verified token lacks `graph:read`.
-- **408 Request Timeout**: Request not read within the 10 s read timeout.
-- **413 Payload Too Large**: Request body exceeds 64 KiB.
-- **422 Unprocessable Entity**: Topic is not found in the knowledge graph. Returns error code `validation_error` with quoted topic name details.
-- **429 Too Many Requests**: Rate limit exceeded.
-- **431 Request Header Fields Too Large**: Inbound request headers exceed the server limit.
-- **500 Internal Server Error**: Unexpected internal failure or recovered panic.
-- **503 Service Unavailable**: Shared rate limit storage unavailable or the server is shutting down during verified token verification (`service_unavailable`, `Retry-After: 1`).
+Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-responses) (400 malformed request, 401, 403 for `graph:read`, 408, 413, 429, 431, 500; no route-specific 400 errors).
+
+- **200 OK**: `prerequisite_chain` contains all transitive prerequisites in topological study order excluding the target topic; `dependents` lists direct dependents in alphabetical order.
+- **422 Unprocessable Entity**: Topic not found in the knowledge graph (`validation_error` with quoted topic name details).
+- **503 Service Unavailable**: Shared rate-limit storage unavailable or server shutting down during verified token verification (`service_unavailable`, `Retry-After: 1`).
 
 #### Example
 
@@ -681,10 +695,8 @@ X-RateLimit-Reset: 60
 
 ### GET /swagger/*
 
-Serves the Swagger 2.0 interactive user interface and asset files.
+Serves the Swagger 2.0 interactive UI at `/swagger/index.html`, asset files, and the startup-rendered OpenAPI specification at `/swagger/doc.json` when `SWAGGER_ENABLED=true`.
 
 - **Method**: `GET`
-- **Path**: `/swagger/index.html`
-- **Auth**: None (public)
-
-The raw OpenAPI specification rendered at startup is available at `/swagger/doc.json`.
+- **Path**: `/swagger/index.html`, `/swagger/doc.json`, and assets
+- **Auth**: None (public; bypasses authentication and rate limiting; inherits all-endpoint [Common Responses](#common-responses) 400, 408, 413, 431)
