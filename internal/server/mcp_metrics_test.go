@@ -406,7 +406,7 @@ func TestMCPHTTPMetricsCountAnsweredTimeoutsAndCutOffs(t *testing.T) {
 		want     domain.ErrorResponse
 	}{
 		{"request timeout", false, func(c *config.Config) { c.RequestTimeout = 100 * time.Millisecond }, domain.ErrorResponse{Error: "gateway_timeout", Details: "reasoning exceeded deadline"}},
-		{"shutdown", true, func(c *config.Config) { c.ShutdownTimeout = 1500 * time.Millisecond }, domain.ErrorResponse{Error: "service_unavailable", Details: "server shutting down"}},
+		{"shutdown", true, func(c *config.Config) { c.ShutdownTimeout = 3 * time.Second }, domain.ErrorResponse{Error: "service_unavailable", Details: "server shutting down"}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			started := make(chan struct{}, 1)

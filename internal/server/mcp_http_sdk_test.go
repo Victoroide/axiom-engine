@@ -501,7 +501,7 @@ func TestMCPHTTPShutdownDrainsAdmittedCalls(t *testing.T) {
 }
 
 func TestMCPHTTPShutdownCancelsCallsAtTheDeadline(t *testing.T) {
-	const budget = 2 * time.Second
+	const budget = 3 * time.Second
 	fx := newMCPFixture(t)
 	token := fx.issuer.token(t, mcpPublicURL, privateID, callerID, allScopes)
 	for _, accept := range []string{"application/json, text/event-stream", "application/json;q=0.5, text/event-stream"} {
@@ -568,6 +568,139 @@ func TestMCPHTTPShutdownEndsWaitingRequestsInTime(t *testing.T) {
 		})
 	}
 	wg.Wait()
+}
+
+// keptConn stays open when the client closes it, as with a client that ignores GOAWAY.
+type keptConn struct{ *tls.Conn }
+
+func (keptConn) Close() error { return nil }
+
+func dialMCP(t *testing.T, i *mcpInstance) net.Conn {
+	t.Helper()
+	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", i.addr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = conn.Close() })
+	return conn
+}
+
+// keptHTTP2Client sends every request on conn over HTTP/2 and never closes it.
+func keptHTTP2Client(t *testing.T, i *mcpInstance, conn net.Conn) *http.Client {
+	t.Helper()
+	transport := &http.Transport{ForceAttemptHTTP2: true, DialTLSContext: func(context.Context, string, string) (net.Conn, error) {
+		return keptConn{tls.Client(conn, &tls.Config{RootCAs: i.fx.roots, ServerName: "mcp.example.test", NextProtos: []string{"h2"}, MinVersion: tls.VersionTLS12})}, nil
+	}}
+	client, err := transport.NewClientConn(t.Context(), "https", "mcp.example.test:443")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return &http.Client{Transport: client}
+}
+
+// During shutdown, Go closes an HTTP/2 connection one second after its last call. Shutdown must
+// leave time for that when the client keeps the connection open.
+func TestMCPHTTPShutdownClosesKeptHTTP2Connections(t *testing.T) {
+	const budget = 3 * time.Second
+	fx := newMCPFixture(t)
+	token := fx.issuer.token(t, mcpPublicURL, privateID, callerID, allScopes)
+	for _, tc := range []struct {
+		name    string
+		calls   int
+		ignores bool
+	}{{"one call", 1, false}, {"50 calls", 50, false}, {"tool ignores its context", 1, true}} {
+		t.Run(tc.name, func(t *testing.T) {
+			started, release := make(chan struct{}, tc.calls), make(chan struct{})
+			t.Cleanup(func() { close(release) })
+			planner := blockingPlanner(started, release)
+			if tc.ignores {
+				planner.next = func(context.Context, service.TopicRequest) ([]domain.PlanItem, error) {
+					started <- struct{}{}
+					<-release
+					return nil, context.Canceled
+				}
+			}
+			i := fx.start(t, mcpOptions{planner: planner, settings: map[string]string{"LLM_MAX_CONCURRENCY": strconv.Itoa(tc.calls)}, cfg: func(c *config.Config) { c.ShutdownTimeout = budget }})
+			client := keptHTTP2Client(t, i, dialMCP(t, i))
+			replies := make(chan mcpReply, tc.calls)
+			for range tc.calls {
+				req := mcpRequestFor(t, "tools/call", "generate_study_plan", `{"name":"generate_study_plan","arguments":`+planArgs+`}`, token)
+				go func() { replies <- i.send(t, client, req) }()
+			}
+			for range tc.calls {
+				receive(t, started, "the calls to start")
+			}
+			i.cancel()
+			for range tc.calls {
+				reply := receive(t, replies, "the replies")
+				if reply.Proto != 2 {
+					t.Fatalf("the call used HTTP/%d", reply.Proto)
+				}
+				wantToolFailure(t, reply, domain.ErrorResponse{Error: "service_unavailable", Details: "server shutting down"})
+			}
+			if err := receive(t, i.served, "the listener to stop"); err != nil {
+				t.Errorf("shutdown = %v", err)
+			}
+			i.served <- nil
+		})
+	}
+}
+
+// The same holds for a request that is not a tool call. The shutdown times cover
+// one interval between two checks of http.Server.Shutdown.
+func TestMCPHTTPShutdownClosesKeptHTTP2ConnectionsOfOtherRequests(t *testing.T) {
+	const instances = 60
+	fx := newMCPFixture(t)
+	token := fx.issuer.token(t, mcpPublicURL, privateID, callerID, allScopes)
+	var wg sync.WaitGroup
+	for n := range instances {
+		started := make(chan struct{}, 1)
+		endpoint := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			started <- struct{}{}
+			<-r.Context().Done()
+		})
+		budget := 3*time.Second + time.Duration(n)*10*time.Millisecond
+		i := fx.start(t, mcpOptions{endpoint: endpoint, cfg: func(c *config.Config) { c.ShutdownTimeout = budget }})
+		client := keptHTTP2Client(t, i, dialMCP(t, i))
+		req := mcpRequestFor(t, "tools/list", "", `{}`, token)
+		replies := make(chan mcpReply, 1)
+		go func() {
+			defer close(replies) // send ends this goroutine when the connection breaks.
+			replies <- i.send(t, client, req)
+		}()
+		receive(t, started, "the request to start")
+		wg.Go(func() {
+			i.cancel()
+			if err := <-i.served; err != nil {
+				t.Errorf("shutdown within %s = %v", budget, err)
+			}
+			i.served <- nil
+			<-replies
+		})
+	}
+	wg.Wait()
+}
+
+// A connection whose handshake ends after the shutdown began must not hold it up.
+func TestMCPHTTPShutdownClosesLateHTTP2Connections(t *testing.T) {
+	i := newMCPFixture(t).start(t, mcpOptions{cfg: func(c *config.Config) { c.ShutdownTimeout = 3 * time.Second }})
+	late := dialMCP(t, i)
+	// The listener accepts in order, so it has accepted the first connection too.
+	keptHTTP2Client(t, i, dialMCP(t, i))
+	i.cancel()
+	for {
+		conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", i.addr)
+		if err != nil {
+			break
+		}
+		_ = conn.Close()
+	}
+	time.Sleep(100 * time.Millisecond) // Shutdown has no signal for having asked every connection.
+	keptHTTP2Client(t, i, late)
+	if err := receive(t, i.served, "the listener to stop"); err != nil {
+		t.Errorf("shutdown = %v", err)
+	}
+	i.served <- nil
 }
 
 // wantToolFailure requires an HTTP 200 reply, as JSON or as one server-sent

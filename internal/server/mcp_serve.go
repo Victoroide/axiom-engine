@@ -14,15 +14,15 @@ import (
 )
 
 // Shutdown ends the calls that are still running in two steps before
-// SHUTDOWN_TIMEOUT is over. Tools stop first, while their requests are still
-// open, so that each call is answered. Then every other request ends. That step
-// needs more than 550 ms, the longest time that http.Server.Shutdown waits
-// before it checks again whether all requests have finished. An HTTP/2
-// connection that the client keeps open after its last call needs one second
-// more, and then Serve returns a deadline error.
+// SHUTDOWN_TIMEOUT is over. Tools stop first and have 300 ms to answer while
+// their requests are still open. Then every other request ends. That step needs
+// more than 1.55 s: Go closes an HTTP/2 connection that the client keeps open
+// one second after its last call, and http.Server.Shutdown waits up to 550 ms
+// before it checks again whether all connections are closed. The rest is for a
+// busy host.
 const (
-	mcpToolMargin    = time.Second
-	mcpRequestMargin = 700 * time.Millisecond
+	mcpToolMargin    = 2100 * time.Millisecond
+	mcpRequestMargin = 1800 * time.Millisecond
 )
 
 // Run listens on the configured addresses and serves until ctx is canceled.
@@ -100,10 +100,15 @@ func (m *MCPHTTP) serve(ctx context.Context, ln, metricsLn net.Listener) error {
 	m.lifecycle.StopAccepting()
 	toolTimer := time.AfterFunc(m.cfg.ShutdownTimeout-mcpToolMargin, m.lifecycle.Cancel)
 	defer toolTimer.Stop()
-	cancelTimer := time.AfterFunc(m.cfg.ShutdownTimeout-mcpRequestMargin, cancel)
-	defer cancelTimer.Stop()
 	shutdownCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), m.cfg.ShutdownTimeout)
 	defer stop()
+	cancelTimer := time.AfterFunc(m.cfg.ShutdownTimeout-mcpRequestMargin, func() {
+		cancel()
+		// Shutdown asks only the HTTP/2 connections to close that exist when it is
+		// called. Ask again for those whose handshake ended later.
+		_ = srv.Shutdown(shutdownCtx)
+	})
+	defer cancelTimer.Stop()
 	shutdownErr := srv.Shutdown(shutdownCtx)
 	if shutdownErr != nil {
 		_ = srv.Close()

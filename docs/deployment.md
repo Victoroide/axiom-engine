@@ -595,7 +595,7 @@ Run `axiom-server mcp-http` as its own process or container to serve the MCP too
 
 Replicas serve the same public URL and share quota through Redis. The key set rotation steps for verified access tokens apply unchanged. Restart the command to rotate the certificate.
 
-On `SIGTERM` the listener closes and admitted tool calls drain. The server cancels the calls still running one second before `SHUTDOWN_TIMEOUT` ends. `mcp-http` does not use `SHUTDOWN_DRAIN_DELAY`. For metrics, see [Remote MCP metrics](#remote-mcp-metrics). [Remote endpoint](mcp.md#remote-endpoint) · [Configuration](configuration.md#remote-mcp-endpoint)
+On `SIGTERM` the listener closes and admitted tool calls drain. The server cancels the calls still running 2.1 seconds before `SHUTDOWN_TIMEOUT` ends. `mcp-http` does not use `SHUTDOWN_DRAIN_DELAY`. For metrics, see [Remote MCP metrics](#remote-mcp-metrics). [Remote endpoint](mcp.md#remote-endpoint) · [Configuration](configuration.md#remote-mcp-endpoint)
 
 ### Metrics
 
