@@ -124,19 +124,19 @@ For an extracted release archive, configure the client to run `axiom-server-laun
 
 Use the launcher as the client command so both native loggers and the native trace file and upload settings are disabled before startup. Native diagnostics can appear on stdout and disrupt JSON-RPC framing. [Release archive library filenames](deployment.md#run-an-archive).
 
-For the default `aws-bedrock` provider, credentials resolve through the standard AWS credential chain (environment variables, profile configuration, or IAM roles). Other providers use their configured API keys and endpoints.
+For the `aws-bedrock` provider, credentials resolve through the standard AWS credential chain (environment variables, profile configuration, or IAM roles; see [AWS credential resolution](configuration.md#aws-credential-resolution)). Other providers use their configured API keys and endpoints.
 
 ---
 
 ## Planner Provider
 
-MCP uses the same startup `LLM_PROVIDER`, `LLM_MODEL`, `LLM_BASE_URL` and provider API key settings as HTTP. A single configured client registry serves all plan tool calls. For Bedrock, set `BEDROCK_REQUIRE_EXPLICIT_REGION=true` to require a valid `AWS_REGION` before the stdio transport starts. Startup logs on stderr include `llm_provider`, `llm_model` and `aws_region_source`. See [Region Resolution](configuration.md#region-resolution).
+MCP uses the same `LLM_PROVIDER`, `LLM_MODEL`, `LLM_BASE_URL`, and provider API key settings as HTTP, with one shared client registry serving all plan tool calls (see [MCP mode configuration](configuration.md#mcp-mode-configuration)). For Bedrock, set `BEDROCK_REQUIRE_EXPLICIT_REGION=true` to require a valid `AWS_REGION` before the stdio transport starts. Startup logs on stderr include `llm_provider`, `llm_model`, and `aws_region_source`. See [Region resolution](configuration.md#region-resolution).
 
 ## Tool Tracing
 
-`TRACING_ENABLED=true` enables the same OTLP exporter and standard `OTEL_*` settings as HTTP. Each admitted `tools/call` has a server span named `tools/call <registered tool name>`; unknown tool names use `unmatched`. Plan calls contain validation, graph, topic, model-call and output spans. Tool logs (`mcp.tool`) include request, trace and span IDs. Protocol control messages do not create tool spans. Stdout remains dedicated to JSON-RPC.
+`TRACING_ENABLED=true` enables the same OTLP exporter and standard `OTEL_*` settings as HTTP (see [Tracing](configuration.md#tracing)). Each admitted `tools/call` creates a server span named `tools/call <registered tool name>`, or `unmatched` for unknown tool names. Plan calls include validation, graph, topic, model-call, and output spans. Tool logs (`mcp.tool`) carry request, trace, and span IDs. Protocol control messages create no tool spans, and stdout stays dedicated to JSON-RPC.
 
-The tracing provider is flushed on stdin EOF and signal shutdown. On a signal, tool draining, transport closure and trace flushing share the remaining `SHUTDOWN_TIMEOUT`; HTTP-only `SHUTDOWN_DRAIN_DELAY` is ignored.
+The tracing provider flushes on stdin EOF and signal shutdown. On a signal, tool draining, transport closure, and trace flushing share the remaining `SHUTDOWN_TIMEOUT`; HTTP-only `SHUTDOWN_DRAIN_DELAY` is ignored.
 
 ### LangSmith
 
@@ -144,7 +144,7 @@ The tracing provider is flushed on stdin EOF and signal shutdown. On a signal, t
 
 ### Captured Content
 
-`TRACING_CONTENT_DESTINATIONS` and `TRACING_CAPTURE_CONTENT` work as they do for HTTP: no receiver gets content unless it is listed, and `TRACING_CAPTURE_CONTENT=false` removes content from every receiver. When a receiver is listed, plan tool input captures only `failed_topics` and `vark_profile`, and output captures only validated items. Rendered prompts and raw completions come from the per-call collector, and the topic name is attached to the per-topic span. Learner identifiers are excluded, and every captured value is limited to 32 KiB on a UTF-8 boundary. Without a listed receiver the traces keep structure, latency, usage and error classes. Trace export never writes to stdout, which carries only protocol frames.
+`TRACING_CONTENT_DESTINATIONS` and `TRACING_CAPTURE_CONTENT` follow the same consent rules, 32 KiB UTF-8 cap, and learner-identifier exclusions as HTTP (see [Content capture](configuration.md#content-capture)). When a receiver is listed, plan tool input captures only `failed_topics` and `vark_profile`, output captures only validated items, rendered prompts and raw completions come from the per-call collector, and the topic name attaches to the per-topic span. Without a listed receiver, traces keep structure, latency, usage, and error classes. Trace export never writes to stdout, which carries only protocol frames.
 
 ---
 
@@ -154,37 +154,35 @@ The MCP server exposes four tools:
 
 ### `generate_study_plan`
 
-Generates a personalized, prerequisite-ordered study plan for a student based on failed assessment topics and learning modality.
+Generates a prerequisite-ordered study plan for a learner from failed topics and a learning modality.
 
 - **Parameters**:
+  - `failed_topics` (array of strings, required): Concepts requiring remediation, matched canonically against the knowledge graph and bounded by `MAX_FAILED_TOPICS`.
   - `mastered_topics` (array of strings, optional): Known concepts, canonically resolved and deduplicated within `MAX_MASTERED_TOPICS`; must not overlap failed topics. Known prerequisites are excluded from generated study items while prerequisite chains remain complete.
-  - `failed_topics` (array of strings, required): Concepts requiring remediation. Matched canonically against the knowledge graph and bounded by `MAX_FAILED_TOPICS`.
   - `vark_profile` (string, required): Learning modality (`visual`, `auditory`, `read_write`, or `kinesthetic`).
   - `student_id` (string, optional): Learner identifier.
   - `course_id` (string, optional): Course identifier.
 - **Output**: Structured JSON object containing `student_id`, `course_id`, `items` (ordered study items with explanation and learning resources), and `_meta` execution metadata.
 
-The tool checks the [curriculum prompt budget](configuration.md#curriculum-prompt-budget) for all topics before dispatch.
-
-Set `PRESERVE_DISPLAY_JOINS=true` in the server environment to preserve contextual joiners and apply grapheme-safe truncation to resource titles and explanations in the tool result. See the [HTTP response contract](api.md#response-contract) for the shared rules.
+The tool checks the [curriculum prompt budget](configuration.md#curriculum-prompt-budget) for all topics before dispatch. Set `PRESERVE_DISPLAY_JOINS=true` in the server environment to preserve contextual joiners and apply grapheme-safe truncation to resource titles and explanations (see [Response contract](api.md#response-contract)).
 
 ### `get_cognitive_graph`
 
-Computes a depth-1 concept neighborhood around failed topics, classifying concepts into `failed`, `learning`, `mastered`, or `unassessed` states.
+Computes a depth-1 concept neighborhood around failed topics, classifying concepts into `failed`, `learning`, `mastered`, or `unassessed`.
 
 - **Parameters**:
-  - `mastered` (array of strings, optional): Known concepts, with the same canonical matching, limit and overlap validation as the HTTP route. Omit it for legacy graph states; an explicit empty list marks unevidenced nodes as `unassessed`.
-  - `topics` (array of strings, required): List of concept names to assess.
+  - `topics` (array of strings, required): Concept names to assess.
+  - `mastered` (array of strings, optional): Known concepts with the same canonical matching, limit, and overlap validation as the HTTP route. Omit it for legacy graph states; an explicit empty list marks unevidenced nodes as `unassessed`.
   - `target_topic` (string, optional): Focus concept within `topics` to center the depth-1 subgraph around.
-- **Output**: Structured JSON object containing `nodes` (each with `id`, `label`, and `cognitive_state`) and `edges` (`source`, `target`, and `relation`).
+- **Output**: Structured JSON object containing `nodes` (`id`, `label`, `cognitive_state`) and `edges` (`source`, `target`, `relation`).
 
 ### `list_topics`
 
-Lists curriculum concepts sorted by stored name, along with direct prerequisites and direct dependents.
+Lists curriculum concepts sorted by stored name with direct prerequisites and direct dependents.
 
 - **Parameters**:
-  - `q` (string, optional): Substring to filter concept names using canonical matching.
-- **Output**: Structured JSON object containing `topics` array of objects with `name`, `prerequisites`, and `dependents`.
+  - `q` (string, optional): Substring filter using canonical matching.
+- **Output**: Structured JSON object containing a `topics` array of objects with `name`, `prerequisites`, and `dependents`.
 
 ### `get_topic_path`
 
@@ -198,7 +196,7 @@ Resolves a concept canonically and returns its full prerequisite chain in study 
 
 ## Tool Error Handling
 
-Tool execution errors are returned as MCP tool errors (`isError: true` on `CallToolResult`) with structured JSON content and text representations matching the standard `domain.ErrorResponse` schema:
+Tool execution errors return as MCP tool errors (`isError: true` on `CallToolResult`) with structured JSON content and text matching `domain.ErrorResponse`:
 
 ```json
 {
@@ -207,22 +205,20 @@ Tool execution errors are returned as MCP tool errors (`isError: true` on `CallT
 }
 ```
 
-Error classifications mirror the HTTP API status codes:
-- `validation_error`: Invalid input arguments, unsupported VARK profiles, unknown curriculum concepts, or topic limits exceeded.
-- `curriculum_context_too_large` indicates the full curriculum input exceeds the prompt budget. The tool returns `isError: true` with `{"error":"curriculum_context_too_large","details":"curriculum context exceeds the prompt budget"}` in structured and text content.
-- `service_unavailable`: Concurrency limit reached, circuit breaker open, upstream throttling, or new tool calls rejected during shutdown.
-- `gateway_timeout`: Model reasoning exceeded deadline (`REQUEST_TIMEOUT` or `LLM_TIMEOUT`).
-- `bad_gateway`: The model provider failed, its reply could not be parsed, or no usable item was returned for a requested topic.
-- `request_timeout`: Request was canceled.
-- `internal_error`: Unexpected server error or a recovered planner panic that determines the plan failure.
+Error codes and causes match the HTTP API (see [Error codes and HTTP statuses](api.md#error-codes-and-http-statuses)), with these MCP-specific details:
+- `validation_error`: Also covers invalid tool arguments, unsupported VARK profiles, unknown curriculum concepts, and exceeded topic limits.
+- `curriculum_context_too_large`: Returns `isError: true` with `{"error":"curriculum_context_too_large","details":"curriculum context exceeds the prompt budget"}` in structured and text content.
+- `service_unavailable`: Also covers new tool calls rejected during shutdown (`"server shutting down"`).
+- `request_timeout`: Indicates the request was canceled.
+- `bad_gateway`, `gateway_timeout`, `internal_error`: Mirror the HTTP API (`internal_error` covers unexpected server errors or a recovered planner panic determining the plan failure).
 
-A recovered planner panic emits a `planner.panic` record on stderr with `error_class="internal_error"` and the tool call's request ID, including when tracing is disabled. The record omits the recovered value. If cancellation, a deadline, or an earlier error from another topic determines the plan failure, the tool error carries that outcome and a late panic still produces its recovery record.
+A recovered planner panic emits a `planner.panic` record on stderr with `error_class="internal_error"` and the tool call's request ID, including when tracing is disabled, and omits the recovered value (see [Planner panics](operations.md#planner-panics)). If cancellation, a deadline, or an earlier error from another topic determines the plan failure, the tool error carries that outcome and a late panic still logs its recovery record.
 
 ---
 
 ## Running in Docker
 
-The MCP server can be run inside the container image using standard input/output redirection without allocating a pseudoterminal:
+Run the MCP server in the container image using standard I/O redirection without allocating a pseudoterminal:
 
 ```sh
 docker run --rm -i \
@@ -232,11 +228,11 @@ docker run --rm -i \
   axiom-engine:local mcp
 ```
 
-The container image preconfigures `BAML_LIBRARY_PATH=/app/libbaml_cffi.so`, `BAML_LIBRARY_DISABLE_DOWNLOAD=true`, and `BAML_LOG=off`. Do not pass `-t` (`--tty`), as allocating a TTY corrupts JSON-RPC stream framing.
+The container image preconfigures `BAML_LIBRARY_PATH=/app/libbaml_cffi.so`, `BAML_LIBRARY_DISABLE_DOWNLOAD=true`, and `BAML_LOG=off`. Do not pass `-t` (`--tty`), because allocating a TTY corrupts JSON-RPC framing.
 
 ### Remote endpoint in Docker
 
-The image's default invocation exposes only the HTTP API port. Run the remote endpoint with the `mcp-http` command, mount the certificate and key, bind to the container's address and publish its port. The image's health check probes the HTTP API, so disable it for this command.
+The image's default command exposes only the HTTP API port. Run the remote endpoint with `mcp-http`, mount the certificate and key, bind to the container's address, publish its port, and disable the image's HTTP health check:
 
 ```sh
 docker run --rm --no-healthcheck -p 8443:8443 -v /etc/axiom:/etc/axiom:ro \
@@ -249,7 +245,7 @@ docker run --rm --no-healthcheck -p 8443:8443 -v /etc/axiom:/etc/axiom:ro \
 
 ## Testing with MCP Inspector
 
-Interactive inspection and manual tool execution can be performed using the official MCP Inspector:
+Inspect and run tools interactively with the official MCP Inspector:
 
 ```sh
 npx @modelcontextprotocol/inspector /absolute/path/axiom-server-launch mcp
