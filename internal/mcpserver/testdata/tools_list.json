@@ -10,7 +10,7 @@
     "description": "Generate a prerequisite-ordered study plan for curriculum topics a learner failed. Calls a language model and can take many seconds.",
     "inputSchema": "sha256:34079e010e2f258c0aee8cfa041c5a730d3b640dae8a9cf258dce984e26cc647",
     "name": "generate_study_plan",
-    "outputSchema": "sha256:1b14925395363e5a424bf652a1b5610d1691601ff89ddff85161b66d60d9cdb2",
+    "outputSchema": "sha256:394647de19175e5d6575f6ee228d65f86b6bcebecc6bc3dd1adff34809333c2e",
     "title": "Generate study plan"
   },
   "get_cognitive_graph": {
@@ -23,7 +23,7 @@
     "description": "Show failed topics with their neighbors in the curriculum and a state for each: failed, learning, mastered or unassessed",
     "inputSchema": "sha256:891609f6793ab8c622fe97207b8fb3169877b8e3ae526d8584f483ce11329c27",
     "name": "get_cognitive_graph",
-    "outputSchema": "sha256:d316cfbaab94e54f52ac8c1a862abf9297e8f6b02b04327086dead7cf71d6e08",
+    "outputSchema": "sha256:303fcf58341f8c12a1facae3d1d1cbb431d5d318eddd75204c481590d3dbfb9b",
     "title": "Get cognitive graph"
   },
   "get_next_topics": {
@@ -36,7 +36,7 @@
     "description": "List topics that are not mastered and whose direct prerequisites are all mastered",
     "inputSchema": "sha256:dde39db6647aab2dd321d54da8161dfbdfe4f8de5909144bc0cf36662e75840b",
     "name": "get_next_topics",
-    "outputSchema": "sha256:315482996dca880fc4d43dc1bd798b50c3bec45bc03f2b123122b21ad3ff7633",
+    "outputSchema": "sha256:6dfe39505dcd86c8425d1480f92d92a6230e54313116800a7dd2a907a9a2a5e9",
     "title": "Get next topics"
   },
   "get_topic_path": {
@@ -49,7 +49,7 @@
     "description": "Get a topic's prerequisite chain in study order",
     "inputSchema": "sha256:fba9dba463c0b4da7e923b63ab4039df64f35893631324850c0c1c880efa3206",
     "name": "get_topic_path",
-    "outputSchema": "sha256:53f3f4eae11a8aa39d9cbbab71091ba6b086f17c388883b86b108686a16c4528",
+    "outputSchema": "sha256:fb8b1d7492395e742654a12d30bd0171dcc9ed3203b2da217180344b9a7b538e",
     "title": "Get topic path"
   },
   "list_topics": {
@@ -62,7 +62,7 @@
     "description": "List curriculum topics with their direct prerequisites and dependents. The other tools accept these names.",
     "inputSchema": "sha256:4896f1db176366ebeab9da2cc929a5a9c551df216f4a33b51c6898245e2dbb20",
     "name": "list_topics",
-    "outputSchema": "sha256:4e3e0ccac6ba0ee465982d03abd84abdb323ba9c5ff4c8999768f6e90f0e599f",
+    "outputSchema": "sha256:8480da96526696c0028f9e9d41db5598323fc2151f4cd7d1d150d04811c28aca",
     "title": "List topics"
   }
 }

@@ -169,6 +169,10 @@ The four graph tools only read the loaded curriculum. `generate_study_plan` call
 
 A hint is information, not a permission. Each client decides how to use it. The hints do not change the [scopes](#scopes-and-methods), the quota, the inputs or the outputs of a tool.
 
+### New fields after an upgrade
+
+A later version can add fields to a result. The output schemas accept fields they do not describe, in every object, so a client that has the tool list of an older version keeps working after an upgrade. While replicas of two versions run, this also holds for a client with the newer list, if the new fields are optional. Ignore fields you do not know. Required fields must still be present, and described fields must have the described type. A client that has the tool list of version 0.4.0 or earlier must call `tools/list` again once, because those schemas refuse new fields. The input schemas still refuse unknown arguments.
+
 ### `generate_study_plan`
 
 Generates a prerequisite-ordered study plan for a learner from failed topics and a learning modality.
