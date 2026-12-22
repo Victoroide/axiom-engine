@@ -6,12 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-22
+
+**Upgrade considerations:**
+
+- **Tool list changes:** `tools/list` over stdio and `mcp-http` now returns five tools, with `get_next_topics` new, and a `title` and `annotations` on every tool. A client or contract test that counts the tools or compares the whole result needs the new list. No existing tool name, input or output changes. A token with `graph:read` can also call `get_next_topics` and `POST /api/v1/topics/next`.
+- **New metric series:** With `METRICS_ENABLED=true`, `/metrics` shows two series of `axiom_llm_tokens_total`, both from 0 at startup. No existing series changes.
+
 ### Added
 
-- Send a title and hints for each MCP tool in `tools/list`, over stdio and the remote endpoint: `list_topics`, `get_topic_path`, `get_cognitive_graph`, and `get_next_topics` are marked read-only and closed-world, and `generate_study_plan` is marked not read-only, not destructive, and open-world because it calls a model. Hints are information, not permissions. The hints change no existing tool name, input, output, scope, or quota.
-- Add the Prometheus counter `axiom_llm_tokens_total{direction="input"|"output"}`, which shows the tokens that model providers report, with `METRICS_ENABLED=true` and without tracing. It is not a bill: calls without reported usage add nothing. See [Cost Controls](docs/operations.md#cost-controls).
-- Reach Ollama or another model server on the Docker host from Docker Compose: `docker-compose.yml` maps `host.docker.internal` to the host, and `.env.example` and the deployment guide show `LLM_PROVIDER=ollama`, `LLM_MODEL` and `LLM_BASE_URL`. The guide covers the listen address that Ollama needs with Docker Engine on Linux, the exposure of a model server without authentication, and the timeout settings to review for a local model. No default changes, and the service port stays on loopback.
-- Add `POST /api/v1/topics/next` and the MCP tool `get_next_topics`, which list the topics a learner can study now: topics that are not mastered and whose direct prerequisites are all mastered. A request names the mastered topics, optional target topics and a `limit` from 1 to 100. Neither calls a model or stores learner data. Verified mode requires `graph:read` for both.
+- Add `POST /api/v1/topics/next`, which lists the topics a learner can study now: topics that are not mastered and whose direct prerequisites are all mastered. It calls no model and stores no learner data.
+  - The body takes optional `mastered_topics` (at most `MAX_MASTERED_TOPICS`), `target_topics` (at most `MAX_FAILED_TOPICS`) and `limit` (1 to 100, default 20). The response has `topics` and `total`, the number of matches before `limit`.
+  - An unknown topic returns HTTP 422 `validation_error`. A longer list or an invalid `limit` returns HTTP 400 `validation_error`.
+  - Verified mode requires `graph:read`, and each request uses one tenant quota unit. See the [API reference](docs/api.md#post-apiv1topicsnext).
+- Add the MCP tool `get_next_topics` over stdio and `mcp-http`, with the input and output of `POST /api/v1/topics/next`. On `mcp-http` it requires `graph:read`.
+- Send a `title` and `annotations` for every MCP tool in `tools/list`. `list_topics`, `get_topic_path`, `get_cognitive_graph` and `get_next_topics` send `readOnlyHint` true and `openWorldHint` false. `generate_study_plan` sends `readOnlyHint` false, `destructiveHint` false and `openWorldHint` true, because it calls a model. Hints are information, not permissions.
+- Add the Prometheus counter `axiom_llm_tokens_total{direction="input"|"output"}`, which counts the tokens that model providers report. It needs `METRICS_ENABLED=true`, not tracing. A call that times out, is canceled, fails or reports no usage adds nothing, so it is not a bill. See [Reported Token Use](docs/operations.md#reported-token-use).
+- Reach Ollama or another model server on the Docker host from Docker Compose: `docker-compose.yml` now maps `host.docker.internal` to the host. The [deployment guide](docs/deployment.md#ollama-with-docker-compose) shows the settings, the listen address that Ollama needs with Docker Engine on Linux, the risk of a model server without authentication, and the timeouts to review. No default changes, and the service port stays on `127.0.0.1`.
 
 ## [0.2.1] - 2026-12-22
 
@@ -218,7 +229,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Require `golang.org/x/crypto v0.58.1-0.20261009181718-2f1f834330b2`, removing the module-version finding for GO-2026-5932; the affected OpenPGP package is not imported by the service.
 - Pin the distroless runtime base to a digest that ships zlib1g 1:1.3.dfsg+really1.3.1-1+deb13u1, fixing CVE-2026-76844, CVE-2026-85091 and CVE-2026-27171.
 
-[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.2.1...HEAD
+[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/Victoroide/axiom-engine/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/Victoroide/axiom-engine/compare/v0.2.0...v0.2.1
 [0.2.0]: https://github.com/Victoroide/axiom-engine/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/Victoroide/axiom-engine/compare/v0.1.0...v0.1.1
