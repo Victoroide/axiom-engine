@@ -40,6 +40,8 @@ Send exactly one `Authorization: Bearer <access-token>` header. Missing, invalid
 
 Scope matching is exact and case-sensitive. A valid token lacking the required scope receives HTTP 403 `insufficient_scope`, details `access token lacks the required scope`, and a Bearer challenge naming that scope. The server rejects credentials or scopes before charging the IP budget, checking replay, or opening an event stream. The calling platform authorizes access to each learner.
 
+If the server has no unexpired key set and cannot load one, it cannot check any token. It then returns HTTP 503 `service_unavailable` with details `access token keys temporarily unavailable`, `Retry-After` from 1 to 30 seconds and no `WWW-Authenticate` header. The token can still be valid, so retry with the same one. [Key set handling](deployment.md#verified-access-tokens)
+
 If verification ends because the client disconnects, the server returns HTTP 408 `request_timeout` with details `request canceled`. If shutdown cancels verification, the server returns HTTP 503 `service_unavailable` with details `server shutting down` and `Retry-After: 1`.
 
 In Swagger UI, use `InternalToken` with the shared-token header or enter the full `Bearer <token>` value under `BearerAuth`. Verified mode uses `BearerAuth` alone.
@@ -48,7 +50,7 @@ In Swagger UI, use `InternalToken` with the shared-token header or enter the ful
 
 ## Rate Limiting
 
-API routes enforce a sliding-window budget per client IP configured by `RATE_LIMIT_MAX` and `RATE_LIMIT_WINDOW` (see [Configuration](configuration.md#environment-variables)). The server checks credentials and required scopes before the limiter, so HTTP 401 and 403 return before admission. Limit unauthenticated traffic at a reverse proxy or WAF if needed.
+API routes enforce a sliding-window budget per client IP configured by `RATE_LIMIT_MAX` and `RATE_LIMIT_WINDOW` (see [Configuration](configuration.md#environment-variables)). The server checks credentials and required scopes before the limiter, so HTTP 401, HTTP 403 and the HTTP 503 for unavailable access token keys return before admission. Limit unauthenticated traffic at a reverse proxy or WAF if needed.
 
 When `REDIS_URL` is configured, Redis tracks whole-second windows atomically using server time under key prefix `axiom:rate:` and shares buckets across all replicas (see [Replicas and shared storage](deployment.md#replicas-and-shared-storage)). When `REDIS_URL` is unset, each process replica tracks its own in-memory window and budgets are never shared across instances. If Redis becomes unavailable at runtime, the limiter fails closed with HTTP 503 `service_unavailable`, details `rate limit storage temporarily unavailable`, and `Retry-After: 1`.
 
@@ -135,7 +137,7 @@ Unknown topic values echoed in validation error details follow bounded quoting r
 | `500 Internal Server Error` | `internal_error` | Unexpected internal failure, recovered route panic, or recovered planner panic |
 | `501 Not Implemented` | `not_implemented` | Method outside the router's configured method set, such as `PROPFIND` |
 | `502 Bad Gateway` | `bad_gateway` | Model provider failed, reply could not be parsed, or no usable item was returned for a requested topic |
-| `503 Service Unavailable` | `service_unavailable` | Shared storage unavailable, open or saturated half-open circuit breaker, concurrency queue timeout, upstream throttling, or server shutdown |
+| `503 Service Unavailable` | `service_unavailable` | Shared storage or access token keys unavailable, open or saturated half-open circuit breaker, concurrency queue timeout, upstream throttling, or server shutdown |
 | `504 Gateway Timeout` | `gateway_timeout` | Pipeline execution exceeded `REQUEST_TIMEOUT` or `LLM_TIMEOUT` |
 
 #### Details and Retry-After by status
@@ -155,6 +157,7 @@ Unknown topic values echoed in validation error details follow bounded quoting r
 - **502 `bad_gateway`**: details `model returned no usable item` (unparseable reply or no item for a requested topic) or `upstream reasoning failed` (other model provider failures); no `Retry-After`.
 - **503 `service_unavailable`**:
   - Shared storage unavailable: `Retry-After: 1`; details `rate limit storage temporarily unavailable` (Redis rate-limit or tenant quota storage) or `request storage temporarily unavailable` (Redis idempotency storage).
+  - Access token keys unavailable (verified mode): `Retry-After` from 1 to 30, the seconds until the next key refresh may start; details `access token keys temporarily unavailable`; no `WWW-Authenticate`.
   - Circuit breaker open after consecutive upstream failures: `Retry-After: 15`, details `reasoning temporarily unavailable` (`Retry-After: 1` while half-open and probe requests are in flight).
   - Concurrency limit reached (`LLM_QUEUE_TIMEOUT` exceeded): `Retry-After: 1`, details `reasoning temporarily unavailable`.
   - Upstream capacity limit or rate throttling: `Retry-After: 5`, details `upstream throttled`.
@@ -280,7 +283,7 @@ Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-respo
   - `idempotency_key_mismatch`: `Idempotency-Key` reused with a different request body.
   - `curriculum_context_too_large`: `{"error":"curriculum_context_too_large","details":"curriculum context exceeds the prompt budget"}` before any topic is dispatched (see [Curriculum prompt budget](configuration.md#curriculum-prompt-budget)).
 - **502 Bad Gateway**: `model returned no usable item` when the reply cannot be parsed or omits a requested topic; `upstream reasoning failed` for other model provider failures.
-- **503 Service Unavailable**: Shared rate-limit or idempotency storage unavailable (`Retry-After: 1`), circuit breaker open (`Retry-After: 15`, or `1` while half-open probes are in flight), concurrency limit reached (`Retry-After: 1`), upstream throttling (`Retry-After: 5`), or server shutdown (`Retry-After: 1`).
+- **503 Service Unavailable**: Shared rate-limit or idempotency storage unavailable (`Retry-After: 1`), access token keys unavailable (`Retry-After` from 1 to 30), circuit breaker open (`Retry-After: 15`, or `1` while half-open probes are in flight), concurrency limit reached (`Retry-After: 1`), upstream throttling (`Retry-After: 5`), or server shutdown (`Retry-After: 1`).
 - **504 Gateway Timeout**: Pipeline execution exceeded `REQUEST_TIMEOUT` or `LLM_TIMEOUT`.
 
 #### Cancellation and Idempotency Commit
@@ -415,7 +418,7 @@ Before streaming starts, inherits all-endpoint and protected `/api/v1/*` [Common
 - **400 Bad Request** (additional causes): Same JSON body and schema validation errors as `POST /api/v1/adaptive-plan` (no `Idempotency-Key` validation).
 - **415 Unsupported Media Type**: Missing, malformed, unsupported charset, or non-JSON `Content-Type`.
 - **422 Unprocessable Entity**: Unknown topic (`validation_error`) or `curriculum_context_too_large` before any event or keepalive.
-- **503 Service Unavailable**: Shared rate-limit storage unavailable or server shutdown during verified token verification or preparation (`service_unavailable`, `Retry-After: 1`).
+- **503 Service Unavailable**: Shared rate-limit storage unavailable or server shutdown during verified token verification or preparation (`service_unavailable`, `Retry-After: 1`), or access token keys unavailable (`service_unavailable`, `Retry-After` from 1 to 30).
 - **504 Gateway Timeout**: Deadline exceeded during preparation before streaming starts (returned as JSON).
 
 #### Connection Lifetime and Keepalive
@@ -537,7 +540,7 @@ Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-respo
 - **200 OK**: Cognitive shadow graph calculated and pruned of orphan nodes.
 - **400 Bad Request** (additional causes): Invalid `student_id`, no non-empty topics supplied, more than `MAX_FAILED_TOPICS` unique `topics`, more than `MAX_MASTERED_TOPICS` unique `mastered` topics, topic in both `topics` and `mastered`, repeated `target_topic`, or known `target_topic` outside the resolved `topics` union (`target_topic must be one of topics`).
 - **422 Unprocessable Entity**: Unrecognized topic in `topics`, `mastered`, or `target_topic`.
-- **503 Service Unavailable**: Shared rate-limit storage unavailable, or request canceled during graceful shutdown (`service_unavailable`, `Retry-After: 1`).
+- **503 Service Unavailable**: Shared rate-limit storage unavailable or request canceled during graceful shutdown (`service_unavailable`, `Retry-After: 1`), or access token keys unavailable (`service_unavailable`, `Retry-After` from 1 to 30).
 
 #### Example
 
@@ -617,7 +620,7 @@ Lists curriculum topics sorted by concept name with direct prerequisites and dir
 Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-responses) (400 malformed request, 401, 403 for `graph:read`, 408, 413, 429, 431, 500; no route-specific 400 errors).
 
 - **200 OK**: Topics retrieved; direct prerequisites and dependents are distinct and sorted, including both `depends_on` and `is_a` relations.
-- **503 Service Unavailable**: Shared rate-limit storage unavailable, or request canceled during graceful shutdown (`service_unavailable`, `Retry-After: 1`).
+- **503 Service Unavailable**: Shared rate-limit storage unavailable or request canceled during graceful shutdown (`service_unavailable`, `Retry-After: 1`), or access token keys unavailable (`service_unavailable`, `Retry-After` from 1 to 30).
 
 #### Example
 
@@ -669,7 +672,7 @@ Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-respo
 
 - **200 OK**: `prerequisite_chain` contains all transitive prerequisites in topological study order excluding the target topic; `dependents` lists direct dependents in alphabetical order.
 - **422 Unprocessable Entity**: Topic not found in the knowledge graph (`validation_error` with quoted topic name details).
-- **503 Service Unavailable**: Shared rate-limit storage unavailable, or request canceled during graceful shutdown (`service_unavailable`, `Retry-After: 1`).
+- **503 Service Unavailable**: Shared rate-limit storage unavailable or request canceled during graceful shutdown (`service_unavailable`, `Retry-After: 1`), or access token keys unavailable (`service_unavailable`, `Retry-After` from 1 to 30).
 
 #### Example
 
@@ -737,7 +740,7 @@ Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-respo
 - **400 Bad Request**: `invalid_request_body` for malformed JSON, a non-object body, unknown or duplicate fields, a wrong type, or a null element. `validation_error` for an invalid `limit`, too many topics, or a list of only blank entries.
 - **415 Unsupported Media Type**: `Content-Type` is missing or is not `application/json`.
 - **422 Unprocessable Entity**: Unknown topic in `mastered_topics` or `target_topics` (`validation_error` with quoted topic names).
-- **503 Service Unavailable**: Shared rate-limit storage unavailable, or request canceled during graceful shutdown (`service_unavailable`, `Retry-After: 1`).
+- **503 Service Unavailable**: Shared rate-limit storage unavailable or request canceled during graceful shutdown (`service_unavailable`, `Retry-After: 1`), or access token keys unavailable (`service_unavailable`, `Retry-After` from 1 to 30).
 
 A canceled request returns its cancellation response even when the request also has a validation error.
 

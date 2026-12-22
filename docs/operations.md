@@ -191,13 +191,21 @@ Use `axiom-server-launch` for extracted archives. It disables the public and int
 
 Use the startup record's `auth` field to confirm the HTTP mode. Shared mode reports `token` or `token+previous`. Verified mode reports `verified`. [Shared-token rotation](deployment.md#token-rotation) · [Verified access tokens](deployment.md#verified-access-tokens)
 
-For a verified HTTP 401, check that the client sends one Bearer header, that the issuer and audience match the configured values, and that the key ID, signing algorithm and expiration are valid. Confirm the service can reach the configured key set over HTTPS. A 403 indicates a verified access token that lacks the operation's required scope. [Route scopes](api.md#verified-mode)
+For a verified HTTP 401, check that the client sends one Bearer header, that the issuer and audience match the configured values, and that the key ID, signing algorithm and expiration are valid. If the issuer published the signing key recently, look for `auth.key_refresh_failed` too, because a failed refresh can leave the cached set without that key. A 403 indicates a verified access token that lacks the operation's required scope. [Route scopes](api.md#verified-mode)
+
+An HTTP 503 with details `access token keys temporarily unavailable` means that the service has no unexpired key set, so it checked no token. Look for `auth.key_refresh_failed` and use its `error_class`:
+- `timeout` or `connection`: confirm the service can reach the host in `AXIOM_AUTH_JWKS_URL` over HTTPS and trusts its certificate.
+- `status`: the URL answered with the HTTP code in `status` instead of 200. Check the URL. Redirects are not followed.
+- `key_set`: the answer is not a valid key set, or it exceeds 64 KiB or 64 keys.
+
+At `WARN`, requests still succeed with the cached keys for `keys_valid_seconds`. At `ERROR`, no usable keys are left. Service resumes with the first successful refresh, without a restart. [Record fields](deployment.md#log-format)
 
 ## Remote MCP endpoint
 
 `axiom-server mcp-http` writes JSON records to standard output:
 - `mcp.listening` confirms the bound address.
 - `mcp.access` records each request.
+- `auth.key_refresh_failed` reports a failed key refresh. [HTTP authentication](#http-authentication)
 - `server.failed` names a setting that stopped startup.
 
 An access record holds the request ID, HTTP method, route (`/mcp`, `metadata` or `unmatched`), status, duration and client IP. Once the token is verified and the operation is recognized, it also holds `rpc_method` and, for a tool call, `tool`. Requests then denied for scope or quota hold these fields too, so read `status` to see the outcome. It never holds tokens, issuer, tenant or caller values.
@@ -212,7 +220,7 @@ An access record holds the request ID, HTTP method, route (`/mcp`, `metadata` or
 | 403 `insufficient_scope` | The token lacks the scope named in the challenge. A discovery or listing request needs `graph:read` or `plan:generate`. |
 | 408, 413 | The body did not arrive within the read timeout or the client canceled the request (408), or the body exceeds 4 MiB (413). |
 | 429 | The client IP budget or the issuer and tenant budget is spent. See the notes below. |
-| 503 | Redis could not decide (`storage.failed`), or the process is draining. Retry after `Retry-After`. |
+| 503 | Redis could not decide (`storage.failed`), the token could not be checked (`auth.key_refresh_failed`), or the process is draining. Retry after `Retry-After`. |
 
 - For `invalid_token`, check that the audience is exactly `MCP_PUBLIC_URL` and not the API audience. Then check the issuer, key ID, algorithm and expiry. [HTTP authentication](#http-authentication)
 - A tenant denial (429) carries `X-RateLimit-*` headers for the IP budget. See [HTTP Rate-Limit Storage](#http-rate-limit-storage).

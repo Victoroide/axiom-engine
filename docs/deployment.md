@@ -486,6 +486,15 @@ A recovered HTTP handler panic emits `panic.recovered` and returns HTTP 500 `int
 
 The `request.failed` record for pipeline and upstream failures includes `request_id`, `error_class`, and, when known, `topic` capped at 128 characters. This record omits upstream prompt content and error dumps. When hallucinated topics returned by the planner are dropped, a `stage.validation` warning record is emitted with `request_id` and `items_dropped`. When a requested topic has no usable item, a separate `stage.validation` warning carries `request_id` and `topic`. When the output policy drops resources, a `stage.output` warning carries `request_id` and `resources_dropped`.
 
+In verified mode and in `axiom-server mcp-http`, each failed key refresh emits an `auth.key_refresh_failed` record, at most one every 30 seconds per process. Its level is `WARN` while cached keys are usable and `ERROR` when none are. It omits the key set URL, the issuer, key IDs and tokens, and contains:
+- `error_class`: `timeout`, `connection`, `status` (an HTTP status other than 200) or `key_set` (not a valid key set).
+- `keys_valid_seconds`: how long the cached keys remain usable, `0` without usable keys.
+- `status`: the HTTP status of the key set URL, only for the class `status`.
+
+```json
+{"level":"WARN","msg":"auth.key_refresh_failed","error_class":"status","keys_valid_seconds":300,"status":502}
+```
+
 When a termination signal initiates graceful shutdown, the server emits an `INFO` record `server.shutdown_started` containing:
 - `signal`: signal name string (`terminated` or `interrupt`).
 - `timeout`: configured shutdown budget as a Go duration string (for example, `"25s"`).
@@ -559,10 +568,12 @@ Configure the issuer to issue signed access tokens for the API audience, with st
 
 The server handles the key set as follows:
 - It loads keys on demand.
+- When a request uses a key from a cached set that is at least five minutes old, it renews the set in the background. The request does not wait.
 - It starts refresh attempts at least 30 seconds apart and waits at most two seconds per refresh.
-- It expires a cached set after ten minutes.
+- It expires a cached set after ten minutes. Without an unexpired set it returns HTTP 503 until a refresh succeeds.
+- It logs each failed refresh as `auth.key_refresh_failed`. [HTTP authentication](operations.md#http-authentication)
 
-To rotate a signing key, publish the new key with a distinct key ID at least 30 seconds before you issue tokens with it. Keep the existing public key available while clients still use tokens signed with that key.
+To rotate a signing key, publish the new key with a distinct key ID at least 30 seconds before you issue tokens with it. Six minutes also covers one failed refresh while requests arrive. Keep the existing public key available while clients still use tokens signed with that key.
 
 Replay survives token rotation for the same issuer, tenant and caller when the new token retains `plan:generate`. The server checks the scopes in the token presented with each request. Previously issued tokens remain usable until expiration while their signing keys are accepted. Each authentication mode uses a separate replay namespace, including on deployments with shared Redis. [Configuration](configuration.md#verified-http-authentication) · [Route scopes](api.md#verified-mode)
 
