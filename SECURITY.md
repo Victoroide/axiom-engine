@@ -34,7 +34,7 @@ Remediation timing depends on severity and operational considerations. Critical 
 
 - Every `/api/v1` route requires authentication by default. These routes bypass token authentication: `/livez`, `/readyz`, `/health`, `/swagger/*` (when `SWAGGER_ENABLED=true`, the default) and `/metrics` (when `METRICS_ENABLED=true`).
 - In shared mode, callers use `X-Internal-Token` or `Authorization: Bearer <token>`. The server compares the credential's SHA-256 digest against every configured shared token in constant time, including the optional previous token.
-- In verified mode, the server accepts a single Bearer credential. It checks the signature, access-token type, issuer, resource audience, time claims and configured identity claims against operator configuration. It checks the required route scope before IP limiting or replay. [Verified mode](docs/api.md#verified-mode)
+- In verified mode, the server accepts a single Bearer credential. It checks the signature, access-token type, issuer, resource audience, time claims and configured identity claims against operator configuration. It checks the required route scope before IP limiting or replay. Without an unexpired key set it accepts no token and returns HTTP 503. [Verified mode](docs/api.md#verified-mode)
 - The HTTP server validates its mode and credentials before binding:
   - Shared mode requires a current token.
   - Verified mode requires valid issuer settings and empty shared-token settings.
