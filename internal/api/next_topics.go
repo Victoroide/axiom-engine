@@ -31,7 +31,7 @@ import (
 // @Failure 429 {object} domain.ErrorResponse "IP or tenant rate limit exceeded"
 // @Failure 431 {object} domain.ErrorResponse "Request headers exceed the server limit"
 // @Failure 500 {object} domain.ErrorResponse
-// @Failure 503 {object} domain.ErrorResponse "Shared storage unavailable or server shutdown"
+// @Failure 503 {object} domain.ErrorResponse "Shared storage or access token keys unavailable, or server shutdown"
 // @Header 503 {integer} Retry-After "Seconds to wait before retrying"
 // @Header all {string} X-Request-ID "Resolved request correlation identifier"
 // @Header 200,400,413,415,422,429,503 {integer} X-RateLimit-Limit "Maximum requests per IP window"

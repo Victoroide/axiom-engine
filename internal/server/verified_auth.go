@@ -2,11 +2,15 @@ package server
 
 import (
 	"bytes"
+	"context"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
 	"fmt"
+	"log/slog"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/gofiber/fiber/v3"
 	"github.com/valyala/fasthttp"
@@ -34,6 +38,32 @@ func nativeCredentialTrailer(headers *fasthttp.RequestHeader) bool {
 	return false
 }
 
+// keysUnavailable answers a request whose token could not be checked. It is not
+// an authentication challenge, because the token can be valid.
+var keysUnavailable = domain.ErrorResponse{Error: "service_unavailable", Details: "access token keys temporarily unavailable"}
+
+func retryAfterSeconds(err auth.KeysUnavailableError) string {
+	return strconv.FormatInt(wholeSeconds(err.RetryAfter), 10)
+}
+
+func wholeSeconds(d time.Duration) int64 { return int64((d + time.Second - 1) / time.Second) }
+
+// logKeyRefreshFailures writes one record for each failed key refresh. The
+// limit on key refreshes also limits the records.
+func logKeyRefreshFailures(verifier *auth.Verifier, logger *slog.Logger) {
+	verifier.ObserveRefreshFailures(func(failure auth.RefreshFailure) {
+		level := slog.LevelWarn
+		if failure.KeysValid == 0 {
+			level = slog.LevelError
+		}
+		attrs := []slog.Attr{slog.String("error_class", failure.Class), slog.Int64("keys_valid_seconds", wholeSeconds(failure.KeysValid))}
+		if failure.Status != 0 {
+			attrs = append(attrs, slog.Int("status", failure.Status))
+		}
+		logger.LogAttrs(context.Background(), level, "auth.key_refresh_failed", attrs...)
+	})
+}
+
 type verifiedAccess struct {
 	verifier  *auth.Verifier
 	limit     fiber.Handler
@@ -53,6 +83,7 @@ func (a *verifiedAccess) authorize(c fiber.Ctx) error {
 	scope, _, _ := strings.Cut(endpoint.Name, "/")
 	ctx := c.Context()
 	principal, err := a.verifier.Verify(ctx, verifiedBearer(c), scope)
+	unavailable, noKeys := errors.AsType[auth.KeysUnavailableError](err)
 	if parserError {
 		// Charge authorized requests with intact metadata while the parser
 		// retains ownership of the error response.
@@ -67,6 +98,9 @@ func (a *verifiedAccess) authorize(c fiber.Ctx) error {
 	case errors.Is(err, auth.ErrInsufficientScope):
 		c.Set("WWW-Authenticate", `Bearer error="insufficient_scope", scope="`+scope+`"`)
 		return c.Status(fiber.StatusForbidden).JSON(domain.ErrorResponse{Error: "insufficient_scope", Details: "access token lacks the required scope"})
+	case noKeys:
+		c.Set(fiber.HeaderRetryAfter, retryAfterSeconds(unavailable))
+		return c.Status(fiber.StatusServiceUnavailable).JSON(keysUnavailable)
 	case err != nil:
 		c.Set("WWW-Authenticate", "Bearer")
 		return c.Status(fiber.StatusUnauthorized).JSON(domain.ErrorResponse{Error: "unauthorized", Details: "missing or invalid access token"})

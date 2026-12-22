@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - A repeated `Idempotency-Key` no longer generates a second plan because the in-memory replay store is full. Without `REDIS_URL`, newer requests with other keys could evict the reservation of a plan that was still running, so a retry ran the model again and returned a different plan. `IDEMPOTENCY_MAX_ENTRIES` now counts only stored responses. This affected all releases since 0.1.0.
+- While requests arrive steadily, verified mode no longer refuses valid access tokens for up to 30 seconds when a single request for the key set fails. The server now renews the key set after half of its ten minutes, so it can try again before the keys expire. If no usable key set can be loaded, it returns HTTP 503 `service_unavailable` (`access token keys temporarily unavailable`) with `Retry-After` instead of HTTP 401, because the token was not checked. Each failed refresh writes one `auth.key_refresh_failed` record with the reason. This applies to the HTTP API and `axiom-server mcp-http`, versions 0.2.0 to 0.3.1.
 
 ## [0.3.1] - 2026-12-22
 

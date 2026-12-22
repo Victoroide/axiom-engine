@@ -634,7 +634,7 @@ const docTemplate = `{
                         }
                     },
                     "503": {
-                        "description": "Shared storage unavailable or server shutdown",
+                        "description": "Shared storage or access token keys unavailable, or server shutdown",
                         "schema": {
                             "$ref": "#/definitions/domain.ErrorResponse"
                         },
@@ -884,7 +884,7 @@ const docTemplate = `{
                         }
                     },
                     "503": {
-                        "description": "Shared storage unavailable or server shutdown",
+                        "description": "Shared storage or access token keys unavailable, or server shutdown",
                         "schema": {
                             "$ref": "#/definitions/domain.ErrorResponse"
                         },
@@ -1165,7 +1165,7 @@ const docTemplate = `{
                         }
                     },
                     "503": {
-                        "description": "Shared storage unavailable or server shutdown",
+                        "description": "Shared storage or access token keys unavailable, or server shutdown",
                         "schema": {
                             "$ref": "#/definitions/domain.ErrorResponse"
                         },
@@ -1393,7 +1393,7 @@ const docTemplate = `{
                         }
                     },
                     "503": {
-                        "description": "Shared storage unavailable or server shutdown",
+                        "description": "Shared storage or access token keys unavailable, or server shutdown",
                         "schema": {
                             "$ref": "#/definitions/domain.ErrorResponse"
                         },
@@ -1671,7 +1671,7 @@ const docTemplate = `{
                         }
                     },
                     "503": {
-                        "description": "Shared storage unavailable or server shutdown",
+                        "description": "Shared storage or access token keys unavailable, or server shutdown",
                         "schema": {
                             "$ref": "#/definitions/domain.ErrorResponse"
                         },
