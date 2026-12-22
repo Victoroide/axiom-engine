@@ -19,3 +19,25 @@ type TopicPathResponse struct {
 	PrerequisiteChain []string `json:"prerequisite_chain" validate:"required" example:"Functions"`
 	Dependents        []string `json:"dependents" validate:"required" example:"Dynamic Programming,Merge Sort"`
 }
+
+// NextTopicsRequest selects the learner's mastered topics, optional goals and
+// the number of topics to return. The server stores none of it.
+type NextTopicsRequest struct {
+	// MasteredTopics lists what the learner knows. Mastering a topic does not
+	// imply mastery of its prerequisites.
+	MasteredTopics []string `json:"mastered_topics,omitempty" example:"Variables,Objects,Classes"`
+
+	// TargetTopics limits the search to these goals and their prerequisites.
+	// Empty means the whole curriculum.
+	TargetTopics []string `json:"target_topics,omitempty" example:"Design Patterns"`
+
+	// Limit is the number of topics to return, from 1 to 100. The default is 20.
+	Limit *int `json:"limit,omitempty" example:"20"`
+}
+
+// NextTopicsResponse lists topics that are not mastered and whose direct
+// prerequisites all are. Total counts every match before the limit applies.
+type NextTopicsResponse struct {
+	Topics []Topic `json:"topics" validate:"required"`
+	Total  int     `json:"total" validate:"required" example:"2"`
+}
