@@ -132,7 +132,7 @@ If Redis cannot make a rate-limit decision, the API returns HTTP 503 `service_un
 Before you start each HTTP or MCP replica, set `GRAPH_RELOAD_ENABLED=true` and point `GRAPH_FILE` at a readable local regular file. Reload is supported on Linux and macOS. Set `LOG_LEVEL=info` or `debug` to see the active revision during rollout. HTTP and remote MCP write logs to stdout. Stdio MCP writes them to stderr.
 
 1. Stage the replacement beside `GRAPH_FILE` on the same filesystem and make it readable by the serving process. Run `axiom-server validate-graph <staged-file>` and record the SHA-256 of the staged file. Retain the preceding file for rollback.
-2. Atomically rename the staged file over `GRAPH_FILE`. Distribute the same bytes. After its file is in place, send `kill -HUP <pid>` to **each** enabled replica. Operators or the deployment system own both steps.
+2. Atomically rename the staged file over `GRAPH_FILE`. Distribute the same bytes. After its file is in place, send `kill -HUP <pid>` to **each** enabled replica. Operators or the deployment system own both steps. A replica without `GRAPH_RELOAD_ENABLED=true` shuts down on this signal.
 3. Within **60 seconds from the start of the fleet rollout**, verify that each serving replica reports the expected `graph_revision` in its `graph.reload` log. If any replica still differs at the deadline, stop the rollout and drain it, or restore the previous file by rename and signal the affected replicas.
 
 The revision is the SHA-256 of the complete file, including whitespace. The `graph.reload` record reports one of these outcomes:

@@ -26,11 +26,11 @@ For a source build, copy `scripts/axiom-server-launch` beside the built `axiom-s
 ### Shutdown Lifecycle
 
 The server implements a bounded shutdown lifecycle over standard I/O:
-- On receipt of a first `SIGINT` or `SIGTERM`, default signals are restored, new tool calls are rejected (`service_unavailable`, `"server shutting down"`), and in-flight calls drain within `SHUTDOWN_TIMEOUT` (logging `server.shutdown_started`).
+- On receipt of a first `SIGINT`, `SIGTERM` or, without curriculum reloads, `SIGHUP`, the default behavior of `SIGINT` and `SIGTERM` is restored, new tool calls are rejected (`service_unavailable`, `"server shutting down"`), and in-flight calls drain within `SHUTDOWN_TIMEOUT` (logging `server.shutdown_started`).
 - A drain that completes within the budget closes the transport, logs `server.shutdown_completed` and exits 0.
 - When the budget expires, remaining tool work is canceled, pending output is abandoned, and the process logs `server.failed` with `"shutdown: context deadline exceeded"` and exits 1, as the HTTP server does. A client that stopped reading may see an incomplete final frame.
-- Stdin `EOF` exits 0.
-- A second signal terminates immediately.
+- Stdin `EOF` exits 0 at once, also during a drain. A call that is still running is canceled.
+- A second `SIGINT` or `SIGTERM` terminates immediately. A later `SIGHUP` is ignored.
 
 ### Remote endpoint
 
@@ -98,7 +98,7 @@ The response is JSON unless `Accept` ranks `text/event-stream` above `applicatio
 
 - **Providers**: Model provider credentials stay on the host running the command and are never read from the caller.
 - **Curriculum reload**: With `GRAPH_RELOAD_ENABLED=true`, `SIGHUP` publishes a validated replacement from `GRAPH_FILE` for subsequent tool calls (see [Curriculum rollout](operations.md#curriculum-rollout)).
-- **Shutdown**: On the first `SIGINT` or `SIGTERM`, the listener stops accepting connections, new tool calls are rejected, and admitted calls drain for `SHUTDOWN_TIMEOUT`. Calls still running 2.1 seconds before that deadline are canceled and return a `service_unavailable` tool error (`"server shutting down"`). A second signal ends the process at once.
+- **Shutdown**: On the first `SIGINT`, `SIGTERM` or, without curriculum reloads, `SIGHUP`, the listener stops accepting connections, new tool calls are rejected, and admitted calls drain for `SHUTDOWN_TIMEOUT`. Calls still running 2.1 seconds before that deadline are canceled and return a `service_unavailable` tool error (`"server shutting down"`). A second `SIGINT` or `SIGTERM` ends the process at once. A later `SIGHUP` is ignored.
 - **Privacy**: Access logs (`mcp.access`) record request ID, HTTP method, route, status, duration and client IP. Once the token is verified and the operation is recognized, they also record the protocol method and, for a tool call, the tool name, even when the request is then denied for scope or quota. Logs, errors, Redis keys, and prompts never contain tokens or caller, tenant, or issuer strings.
 
 ---

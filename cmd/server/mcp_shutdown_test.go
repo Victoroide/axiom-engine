@@ -9,7 +9,9 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"os/exec"
+	"os/signal"
 	"strings"
 	"sync"
 	"syscall"
@@ -62,16 +64,24 @@ func (r *processRecords) Write(p []byte) (int, error) {
 func (r *processRecords) text() string { r.mu.Lock(); defer r.mu.Unlock(); return r.data.String() }
 
 func TestMCPShutdownProcess(t *testing.T) {
+	// Catching SIGHUP here gives the child its default even if this process inherited an ignored one.
+	hangups := make(chan os.Signal, 1)
+	signal.Notify(hangups, syscall.SIGHUP)
+	defer signal.Stop(hangups)
 	for _, tc := range []struct {
 		name                    string
 		signal                  syscall.Signal
 		active, release, second bool
 		budget                  time.Duration
+		hangup                  bool
 	}{
 		{name: "idle SIGTERM", signal: syscall.SIGTERM, budget: time.Second},
 		{name: "idle SIGINT", signal: syscall.SIGINT, budget: time.Second},
 		{name: "deadline cancels active call", signal: syscall.SIGTERM, active: true, budget: 150 * time.Millisecond},
 		{name: "drain rejects new calls and finishes accepted call", signal: syscall.SIGTERM, active: true, release: true, budget: 2 * time.Second},
+		{name: "SIGHUP drains without reloading", signal: syscall.SIGHUP, active: true, release: true, budget: 2 * time.Second, hangup: true},
+		{name: "SIGHUP after SIGTERM is ignored", signal: syscall.SIGTERM, active: true, release: true, budget: 2 * time.Second, hangup: true},
+		{name: "second signal after SIGHUP terminates drain", signal: syscall.SIGHUP, active: true, second: true, budget: 2 * time.Second},
 		{name: "second signal terminates drain", signal: syscall.SIGTERM, active: true, second: true, budget: 2 * time.Second},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -169,6 +179,11 @@ func TestMCPShutdownProcess(t *testing.T) {
 					t.Fatalf("process ended before draining: %v; %s", waitErr, stderr.text())
 				case <-time.After(time.Second):
 					t.Fatal("missing shutdown record")
+				}
+			}
+			if tc.hangup {
+				if err := cmd.Process.Signal(syscall.SIGHUP); err != nil {
+					t.Fatal(err)
 				}
 			}
 			if tc.release {

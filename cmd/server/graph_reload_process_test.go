@@ -7,7 +7,6 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -19,6 +18,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -118,7 +118,7 @@ type graphHTTPReplica struct {
 	waitErr error
 }
 
-func startGraphHTTPReplica(t *testing.T, mode, path, enabled, listener string) *graphHTTPReplica {
+func startGraphHTTPReplica(t *testing.T, mode, path, enabled, listener string, env ...string) *graphHTTPReplica {
 	t.Helper()
 	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
@@ -128,7 +128,7 @@ func startGraphHTTPReplica(t *testing.T, mode, path, enabled, listener string) *
 	if err := ln.Close(); err != nil {
 		t.Fatal(err)
 	}
-	cmd := reloadCommand(t, mode, path, enabled, fmt.Sprintf("PORT=%d", addr.Port), "HTTP_LISTENER="+listener)
+	cmd := reloadCommand(t, mode, path, enabled, append(env, fmt.Sprintf("PORT=%d", addr.Port), "HTTP_LISTENER="+listener)...)
 	return startGraphProcess(t, cmd, "http://"+addr.String())
 }
 
@@ -215,17 +215,106 @@ func testGraphReloadDefaultStartupOnly(t *testing.T, mode string) {
 			t.Fatalf("ignored SIGHUP changed the startup graph: before=%s after=%s", before, after)
 		}
 		r.signal(t, syscall.SIGTERM)
-		if err := r.wait(t); err != nil {
-			t.Fatalf("SIGTERM after ignored SIGHUP: %v", err)
-		}
-	} else {
-		var exit *exec.ExitError
-		if err := r.wait(t); !errors.As(err, &exit) || exit.Sys().(syscall.WaitStatus).Signal() != syscall.SIGHUP {
-			t.Fatalf("SIGHUP did not retain its default disposition: %v", err)
-		}
+	}
+	if err := r.wait(t); err != nil {
+		t.Fatalf("shutdown in %s: %v", mode, err)
 	}
 	if strings.Contains(r.logs.text(), "graph.reload") {
 		t.Fatal("reload logged in default mode")
+	}
+}
+
+func TestHangupWithoutReloadDrains(t *testing.T) {
+	for _, tc := range []struct {
+		mode          string
+		first, second syscall.Signal
+	}{
+		{"http-default-hup", syscall.SIGHUP, syscall.SIGHUP},
+		{"http-default-hup", syscall.SIGTERM, syscall.SIGHUP},
+		{"http-default-hup", syscall.SIGHUP, syscall.SIGTERM},
+		{"mcp-http-default-hup", syscall.SIGHUP, syscall.SIGHUP},
+		{"mcp-http-default-hup", syscall.SIGTERM, syscall.SIGHUP},
+		{"mcp-http-default-hup", syscall.SIGHUP, syscall.SIGTERM},
+	} {
+		mode := tc.mode
+		t.Run(fmt.Sprintf("%s/%s then %s", mode, tc.first, tc.second), func(t *testing.T) {
+			arrived, released := make(chan struct{}), make(chan struct{})
+			arrive, release := sync.OnceFunc(func() { close(arrived) }), sync.OnceFunc(func() { close(released) })
+			handler := fakebedrock.NewHandler("ok")
+			backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				arrive()
+				<-released
+				handler.ServeHTTP(w, r)
+			}))
+			t.Cleanup(backend.Close)
+			t.Cleanup(release)
+			path := filepath.Join(t.TempDir(), "graph.json")
+			replaceCurriculum(t, path, curriculumJSON("Old Root"))
+			var proc *graphHTTPReplica
+			var plan func() error
+			if mode == "http-default-hup" {
+				proc = startGraphHTTPReplica(t, mode, path, "false", "", "AWS_ACCESS_KEY_ID=dummy", "AWS_SECRET_ACCESS_KEY=dummy", "AWS_EC2_METADATA_DISABLED=true",
+					"AWS_ENDPOINT_URL_BEDROCK_RUNTIME="+backend.URL, "AWS_IGNORE_CONFIGURED_ENDPOINT_URLS=false")
+				awaitGraphProcessLog(t, proc.logs, "server.listening")
+				plan = func() error {
+					req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, proc.url+"/api/v1/adaptive-plan", strings.NewReader(`{"failed_topics":["Recursion"],"vark_profile":"visual"}`))
+					if err != nil {
+						return err
+					}
+					req.Header.Set("Content-Type", "application/json")
+					resp, err := http.DefaultClient.Do(req)
+					if err != nil {
+						return err
+					}
+					defer func() { _ = resp.Body.Close() }()
+					if body, err := io.ReadAll(resp.Body); err != nil || resp.StatusCode != http.StatusOK {
+						return fmt.Errorf("status=%d body=%s err=%w", resp.StatusCode, body, err)
+					}
+					return nil
+				}
+			} else {
+				var cs *mcp.ClientSession
+				proc, cs, _ = startGraphRemoteMCP(t, path, "false", backend.URL)
+				plan = func() error {
+					result, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "generate_study_plan", Arguments: map[string]any{"failed_topics": []string{"Recursion"}, "vark_profile": "visual"}})
+					if err == nil && result.IsError {
+						err = fmt.Errorf("tool error: %+v", result)
+					}
+					return err
+				}
+			}
+			answered := make(chan error, 1)
+			go func() { answered <- plan() }()
+			select {
+			case <-arrived:
+			case err := <-answered:
+				t.Fatalf("plan ended before the provider call: %v logs=%s", err, proc.logs.text())
+			}
+			proc.signal(t, tc.first)
+			if tc.first == tc.second {
+				proc.signal(t, tc.second) // May queue before the shutdown starts.
+			}
+			select {
+			case <-proc.logs.shutdown:
+			case <-proc.exited:
+				t.Fatalf("process ended before draining: %v logs=%s", proc.waitErr, proc.logs.text())
+			}
+			proc.signal(t, tc.second)
+			if tc.second != syscall.SIGHUP {
+				_ = proc.wait(t)
+				if status := proc.cmd.ProcessState.Sys().(syscall.WaitStatus); !status.Signaled() || status.Signal() != tc.second {
+					t.Fatalf("second signal: %v logs=%s", proc.waitErr, proc.logs.text())
+				}
+				return
+			}
+			release()
+			if err := <-answered; err != nil {
+				t.Fatalf("running request: %v logs=%s", err, proc.logs.text())
+			}
+			if err := proc.wait(t); err != nil || !strings.Contains(proc.logs.text(), fmt.Sprintf(`"signal":%q`, tc.first)) {
+				t.Fatalf("exit=%v logs=%s", err, proc.logs.text())
+			}
+		})
 	}
 }
 
@@ -299,10 +388,9 @@ func TestGraphReloadStdioTools(t *testing.T) {
 	assertGraphReloadMCPTools(t, ctx, cs, "New Root", "Old Root")
 }
 
-func TestGraphReloadRemoteMCPTools(t *testing.T) {
+func startGraphRemoteMCP(t *testing.T, path, enabled, backendURL string) (*graphHTTPReplica, *mcp.ClientSession, *http.Transport) {
+	t.Helper()
 	dir := t.TempDir()
-	path := filepath.Join(dir, "graph.json")
-	replaceCurriculum(t, path, curriculumJSON("Old Root"))
 	issuer, err := mcpfixture.New(t.Context(), mcpfixture.Options{
 		Dir: dir, IssuerHosts: []string{"127.0.0.1"}, MCPHost: "mcp.example.test", ListenHost: "127.0.0.1",
 	})
@@ -310,8 +398,6 @@ func TestGraphReloadRemoteMCPTools(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = issuer.Close() })
-	backend := httptest.NewServer(fakebedrock.NewHandler("ok"))
-	t.Cleanup(backend.Close)
 	port := freePort(t)
 	addr := "127.0.0.1:" + port
 	resource := "https://mcp.example.test:" + port + "/mcp"
@@ -323,11 +409,11 @@ func TestGraphReloadRemoteMCPTools(t *testing.T) {
 	settings["AXIOM_AUTH_ISSUER"], settings["AXIOM_AUTH_JWKS_URL"] = issuer.Issuer(), issuer.KeysURL()
 	env := make([]string, 0, len(settings)+6)
 	env = append(env, graphReloadTestIssuerCA+"="+ca, "AWS_ACCESS_KEY_ID=dummy", "AWS_SECRET_ACCESS_KEY=dummy",
-		"AWS_EC2_METADATA_DISABLED=true", "AWS_ENDPOINT_URL_BEDROCK_RUNTIME="+backend.URL, "AWS_IGNORE_CONFIGURED_ENDPOINT_URLS=false")
+		"AWS_EC2_METADATA_DISABLED=true", "AWS_ENDPOINT_URL_BEDROCK_RUNTIME="+backendURL, "AWS_IGNORE_CONFIGURED_ENDPOINT_URLS=false")
 	for key, value := range settings {
 		env = append(env, key+"="+value)
 	}
-	proc := startGraphProcess(t, reloadCommand(t, "mcp-http-default-hup", path, "true", env...), resource)
+	proc := startGraphProcess(t, reloadCommand(t, "mcp-http-default-hup", path, enabled, env...), resource)
 	awaitGraphProcessLog(t, proc.logs, "mcp.listening")
 
 	token, err := issuer.Token(resource, "reload-tenant", "reload-client", "graph:read plan:generate")
@@ -351,7 +437,16 @@ func TestGraphReloadRemoteMCPTools(t *testing.T) {
 	if err != nil {
 		t.Fatalf("connect remote MCP: %v logs=%s", err, proc.logs.text())
 	}
-	defer func() { _ = cs.Close() }()
+	t.Cleanup(func() { _ = cs.Close() })
+	return proc, cs, transport
+}
+
+func TestGraphReloadRemoteMCPTools(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "graph.json")
+	replaceCurriculum(t, path, curriculumJSON("Old Root"))
+	backend := httptest.NewServer(fakebedrock.NewHandler("ok"))
+	t.Cleanup(backend.Close)
+	proc, cs, transport := startGraphRemoteMCP(t, path, "true", backend.URL)
 
 	assertGraphReloadMCPTools(t, t.Context(), cs, "Old Root", "New Root")
 	revision := replaceCurriculum(t, path, curriculumJSON("New Root"))
@@ -396,6 +491,34 @@ func assertGraphReloadMCPTools(t *testing.T, ctx context.Context, cs *mcp.Client
 		data, err := json.Marshal(result.StructuredContent)
 		if err != nil || result.IsError || !strings.Contains(string(data), root) || strings.Contains(string(data), other) {
 			t.Fatalf("%s: data=%s error=%v result=%+v", tc.tool, data, err, result)
+		}
+	}
+}
+
+func TestWaitingSignalAfterTheFirst(t *testing.T) {
+	caught := make(chan os.Signal, 2)
+	signal.Notify(caught, syscall.SIGINT, syscall.SIGHUP)
+	defer signal.Stop(caught)
+	for _, tc := range []struct {
+		first   os.Signal
+		waiting []os.Signal
+		want    os.Signal
+	}{
+		{syscall.SIGHUP, []os.Signal{syscall.SIGHUP, syscall.SIGINT}, nil},
+		{syscall.SIGTERM, []os.Signal{syscall.SIGINT}, syscall.SIGINT},
+	} {
+		signals := make(chan os.Signal, 3)
+		for _, s := range tc.waiting {
+			signals <- s
+		}
+		restoreSignals(signals, tc.first)
+		var got os.Signal
+		select {
+		case got = <-caught:
+		case <-time.After(200 * time.Millisecond):
+		}
+		if got != tc.want || len(signals) != 0 {
+			t.Errorf("after %v with %v waiting: delivered %v, want %v", tc.first, tc.waiting, got, tc.want)
 		}
 	}
 }
