@@ -26,6 +26,9 @@ const (
 	unmatchedRoute    = "unmatched"
 	mcpAllowedHeaders = "Authorization, Content-Type, Accept, Mcp-Protocol-Version, Mcp-Method, Mcp-Name"
 	mcpExposedHeaders = "WWW-Authenticate, Retry-After"
+	// mcpAnswerGrace is how much longer a request lasts than the tool call in it,
+	// so that a call that reached REQUEST_TIMEOUT can still be answered.
+	mcpAnswerGrace = time.Second
 )
 
 // MCPHTTP serves the protected remote MCP endpoint and its resource metadata.
@@ -82,7 +85,7 @@ func NewMCPHTTP(cfg config.Config, remote config.MCPHTTP, deps Dependencies, ver
 		curriculum = graph.StaticCurriculum(deps.Graph)
 	}
 	m.endpoint, err = mcpserver.NewRemoteHandler(cfg, curriculum, deps.Planner, logger, version, mcpserver.RemoteOptions{
-		Gate: gate, Origins: m.origins, RequestTimeout: cfg.RequestTimeout, ReadTimeout: cfg.ReadTimeout, Lifecycle: m.lifecycle, Metrics: m.metrics,
+		Gate: gate, Origins: m.origins, RequestTimeout: cfg.RequestTimeout + mcpAnswerGrace, ReadTimeout: cfg.ReadTimeout, Lifecycle: m.lifecycle, Metrics: m.metrics,
 	})
 	if err != nil {
 		_ = admission.Close()
@@ -223,9 +226,10 @@ func (m *MCPHTTP) hostAllowed(host string) bool {
 }
 
 // observe counts one request under labels that a caller cannot extend. The
-// protocol handler can return without writing a status when the request ends.
-// That is not a server error: the caller left, the server drained, or
-// net/http answered 200.
+// protocol handler can return without writing a status when the request ends. A
+// tool call that times out or that shutdown cuts off is answered before that, so
+// this is rare and not a server error: the caller left, the drain ended while
+// the request was open, or net/http answered 200.
 func (m *MCPHTTP) observe(ctx context.Context, route, method string, status int, elapsed time.Duration) {
 	label := unmatchedRoute
 	if route != unmatchedRoute {

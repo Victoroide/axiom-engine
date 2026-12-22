@@ -13,6 +13,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -500,34 +501,126 @@ func TestMCPHTTPShutdownDrainsAdmittedCalls(t *testing.T) {
 }
 
 func TestMCPHTTPShutdownCancelsCallsAtTheDeadline(t *testing.T) {
+	const budget = 2 * time.Second
 	fx := newMCPFixture(t)
-	started, canceled := make(chan struct{}, 1), make(chan struct{}, 1)
-	planner := &mcpPlanner{next: func(ctx context.Context, _ service.TopicRequest) ([]domain.PlanItem, error) {
-		started <- struct{}{}
-		<-ctx.Done()
-		canceled <- struct{}{}
-		return nil, ctx.Err()
-	}}
-	i := fx.start(t, mcpOptions{planner: planner, cfg: func(c *config.Config) { c.ShutdownTimeout = 2 * time.Second }})
-	cs, flow, client := connectedWithClient(t, i, privateID, callerID, allScopes)
-	done := make(chan error, 1)
-	go func() {
-		_, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "generate_study_plan", Arguments: map[string]any{"failed_topics": []string{"Recursion"}, "vark_profile": "visual"}})
-		done <- err
-	}()
-	receive(t, started, "the call to start")
-	closeIdle(client, flow.http)
-	begun := time.Now()
-	i.cancel()
-	receive(t, canceled, "the stuck call to be canceled")
-	if elapsed := time.Since(begun); elapsed < 500*time.Millisecond {
-		t.Fatalf("the call was canceled after %s, before the drain period", elapsed)
+	token := fx.issuer.token(t, mcpPublicURL, privateID, callerID, allScopes)
+	for _, accept := range []string{"application/json, text/event-stream", "application/json;q=0.5, text/event-stream"} {
+		t.Run(accept, func(t *testing.T) {
+			started, canceled := make(chan struct{}, 1), make(chan struct{}, 1)
+			planner := &mcpPlanner{next: func(ctx context.Context, _ service.TopicRequest) ([]domain.PlanItem, error) {
+				started <- struct{}{}
+				<-ctx.Done()
+				canceled <- struct{}{}
+				return nil, ctx.Err()
+			}}
+			i := fx.start(t, mcpOptions{planner: planner, cfg: func(c *config.Config) { c.ShutdownTimeout = budget }})
+			done := make(chan mcpReply, 1)
+			go func() { done <- toolCall(t, i, token, "generate_study_plan", planArgs, setHeader("Accept", accept)) }()
+			receive(t, started, "the call to start")
+			begun := time.Now()
+			i.cancel()
+			receive(t, canceled, "the stuck call to be canceled")
+			if elapsed := time.Since(begun); elapsed < 500*time.Millisecond {
+				t.Fatalf("the call was canceled after %s, before the drain period", elapsed)
+			}
+			wantToolFailure(t, receive(t, done, "the reply to the stuck call"), domain.ErrorResponse{Error: "service_unavailable", Details: "server shutting down"})
+			if err := receive(t, i.served, "the listener to stop"); err != nil {
+				t.Fatalf("shutdown = %v", err)
+			}
+			if elapsed := time.Since(begun); elapsed > budget {
+				t.Errorf("shutdown took %s, longer than %s", elapsed, budget)
+			}
+			i.served <- nil
+		})
 	}
-	_ = receive(t, done, "the stuck client")
-	if err := receive(t, i.served, "the listener to stop"); err != nil {
-		t.Fatalf("shutdown = %v", err)
+}
+
+// A request that only the end of the drain stops must not make shutdown fail.
+// The budgets differ, so that the cancellation falls at different points between
+// two checks of http.Server.Shutdown.
+func TestMCPHTTPShutdownEndsWaitingRequestsInTime(t *testing.T) {
+	const instances = 100
+	fx := newMCPFixture(t)
+	token := fx.issuer.token(t, mcpPublicURL, privateID, callerID, allScopes)
+	var wg sync.WaitGroup
+	for n := range instances {
+		started := make(chan struct{}, 1)
+		endpoint := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+			started <- struct{}{}
+			<-r.Context().Done()
+		})
+		budget := 2*time.Second + time.Duration(n)*11*time.Millisecond
+		i := fx.start(t, mcpOptions{endpoint: endpoint, cfg: func(c *config.Config) { c.ShutdownTimeout = budget }})
+		replies := make(chan mcpReply, 1)
+		go func() {
+			defer close(replies) // call ends this goroutine when the connection breaks.
+			replies <- i.call(t, token, "tools/list", "", `{}`)
+		}()
+		receive(t, started, "the request to start")
+		wg.Go(func() {
+			i.cancel()
+			err := <-i.served
+			if err != nil {
+				t.Errorf("shutdown within %s = %v", budget, err)
+			}
+			i.served <- nil
+			<-replies
+		})
 	}
-	i.served <- nil
+	wg.Wait()
+}
+
+// wantToolFailure requires an HTTP 200 reply, as JSON or as one server-sent
+// event, with a tool error that carries the failure only as text.
+func wantToolFailure(t testing.TB, reply mcpReply, want domain.ErrorResponse) {
+	t.Helper()
+	body := strings.TrimPrefix(reply.Body, "event: message\ndata: ")
+	var message struct {
+		Result struct {
+			IsError bool `json:"isError"`
+			Content []struct {
+				Text string `json:"text"`
+			} `json:"content"`
+			StructuredContent json.RawMessage `json:"structuredContent"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(body), &message); err != nil || reply.Status != http.StatusOK {
+		t.Errorf("status = %d, body = %q: %v", reply.Status, reply.Body, err)
+		return
+	}
+	result := message.Result
+	var got domain.ErrorResponse
+	if !result.IsError || len(result.Content) != 1 || json.Unmarshal([]byte(result.Content[0].Text), &got) != nil || got != want {
+		t.Errorf("body = %s, want a tool error with %+v", reply.Body, want)
+	}
+	if result.StructuredContent != nil {
+		t.Errorf("tool error has structured content: %s", result.StructuredContent)
+	}
+}
+
+// A call that uses its whole time gets an answer every time. The calls run at
+// once, because timeouts in a row would open the circuit breaker.
+func TestMCPHTTPAnswersCallsThatReachTheRequestTimeout(t *testing.T) {
+	const calls = 20
+	fx := newMCPFixture(t)
+	token := fx.issuer.token(t, mcpPublicURL, privateID, callerID, allScopes)
+	planner := blockingPlanner(make(chan struct{}, calls), nil)
+	i := fx.start(t, mcpOptions{planner: planner, settings: map[string]string{"REQUEST_TIMEOUT": "1s", "LLM_TIMEOUT": "1s", "LLM_QUEUE_TIMEOUT": "500ms", "LLM_MAX_CONCURRENCY": strconv.Itoa(calls)}})
+	var wg sync.WaitGroup
+	for n := range calls {
+		accept := "application/json, text/event-stream"
+		if n%2 == 1 {
+			accept = "application/json;q=0.5, text/event-stream"
+		}
+		wg.Go(func() {
+			reply := toolCall(t, i, token, "generate_study_plan", planArgs, setHeader("Accept", accept))
+			wantToolFailure(t, reply, domain.ErrorResponse{Error: "gateway_timeout", Details: "reasoning exceeded deadline"})
+		})
+	}
+	wg.Wait()
+	if got := planner.calls.Load(); got != calls {
+		t.Fatalf("the planner ran %d times, want %d", got, calls)
+	}
 }
 
 func TestMCPHTTPConcurrentCallersAreAdmittedExactlyToTheQuota(t *testing.T) {

@@ -13,6 +13,18 @@ import (
 	"github.com/Victoroide/axiom-engine/internal/api"
 )
 
+// Shutdown ends the calls that are still running in two steps before
+// SHUTDOWN_TIMEOUT is over. Tools stop first, while their requests are still
+// open, so that each call is answered. Then every other request ends. That step
+// needs more than 550 ms, the longest time that http.Server.Shutdown waits
+// before it checks again whether all requests have finished. An HTTP/2
+// connection that the client keeps open after its last call needs one second
+// more, and then Serve returns a deadline error.
+const (
+	mcpToolMargin    = time.Second
+	mcpRequestMargin = 700 * time.Millisecond
+)
+
 // Run listens on the configured addresses and serves until ctx is canceled.
 // An address that cannot be bound fails here, before anything is served.
 func (m *MCPHTTP) Run(ctx context.Context) error {
@@ -36,7 +48,7 @@ func (m *MCPHTTP) Run(ctx context.Context) error {
 
 // Serve serves TLS 1.2 or newer on ln until ctx is canceled, then stops
 // accepting, lets admitted requests finish for the shutdown timeout and cancels
-// the rest. It closes ln.
+// the rest shortly before it ends. It closes ln.
 func (m *MCPHTTP) Serve(ctx context.Context, ln net.Listener) error {
 	return m.serve(ctx, ln, nil)
 }
@@ -86,7 +98,9 @@ func (m *MCPHTTP) serve(ctx context.Context, ln, metricsLn net.Listener) error {
 	case <-ctx.Done():
 	}
 	m.lifecycle.StopAccepting()
-	cancelTimer := time.AfterFunc(m.cfg.ShutdownTimeout-time.Second, cancel)
+	toolTimer := time.AfterFunc(m.cfg.ShutdownTimeout-mcpToolMargin, m.lifecycle.Cancel)
+	defer toolTimer.Stop()
+	cancelTimer := time.AfterFunc(m.cfg.ShutdownTimeout-mcpRequestMargin, cancel)
 	defer cancelTimer.Stop()
 	shutdownCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), m.cfg.ShutdownTimeout)
 	defer stop()
