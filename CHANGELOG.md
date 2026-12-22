@@ -6,12 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.3.2] - 2026-12-22
+
+**Upgrade considerations:**
+
+- **Plans with several topics:** Upgrade if you send plans with three or more topics. In earlier versions such plans can stay refused with HTTP 503 after a short outage of the model provider, until a restart or until plans with one or two topics succeed.
+- **HTTP 503 instead of 401:** In verified mode, the HTTP API and `axiom-server mcp-http` return HTTP 503 `service_unavailable` with `Retry-After` (1 to 30 seconds) while they have no unexpired key set, for example when the key set URL is down for more than ten minutes. Before, they returned HTTP 401. A client that asks for a new token after HTTP 401 should retry with the same token after 503.
+- **HTTP 504 instead of 503:** A plan whose topics do not fit in `REQUEST_TIMEOUT` can now end with HTTP 504, which has no `Retry-After`, where it got HTTP 503 before. This concerns plans with more topics than `LLM_MAX_CONCURRENCY` and the first plans after an outage. Right after an outage, plans with two slow topics can also end with 504, although they could succeed before. A client that retries only after 503 should retry after 504 too.
+
 ### Fixed
 
 - A repeated `Idempotency-Key` no longer generates a second plan because the in-memory replay store is full. Without `REDIS_URL`, newer requests with other keys could evict the reservation of a plan that was still running, so a retry ran the model again and returned a different plan. `IDEMPOTENCY_MAX_ENTRIES` now counts only stored responses. This affected all releases since 0.1.0.
-- While requests arrive steadily, verified mode no longer refuses valid access tokens for up to 30 seconds when a single request for the key set fails. The server now renews the key set after half of its ten minutes, so it can try again before the keys expire. If no usable key set can be loaded, it returns HTTP 503 `service_unavailable` (`access token keys temporarily unavailable`) with `Retry-After` instead of HTTP 401, because the token was not checked. Each failed refresh writes one `auth.key_refresh_failed` record with the reason. This applies to the HTTP API and `axiom-server mcp-http`, versions 0.2.0 to 0.3.1.
+- While requests arrive steadily, verified mode no longer refuses valid access tokens for up to 30 seconds when a single request for the key set fails. The server now renews the key set after half of its ten minutes, so it can try again before the keys expire. If no usable key set can be loaded, it returns HTTP 503 `service_unavailable` (`access token keys temporarily unavailable`) with `Retry-After` instead of HTTP 401, because the token was not checked. Each failed refresh writes one `auth.key_refresh_failed` record with the reason in `error_class`, at level `WARN` while cached keys are usable and `ERROR` when none are. See the [log format](docs/deployment.md#log-format). This applies to the HTTP API and `axiom-server mcp-http`, versions 0.2.0 to 0.3.1.
 - A plan with three or more topics can succeed again when the model provider works after an outage. Since 0.1.0, three failed model calls could leave the circuit breaker half-open: every plan with three or more topics then canceled its own test calls and got HTTP 503 with `Retry-After: 1`, until a restart or smaller plans closed the breaker. A plan now sends its topics one at a time until the breaker is closed, so the first plan after an outage takes longer. If its topics do not fit in `REQUEST_TIMEOUT`, it ends with HTTP 504, and a later plan can succeed.
-- A plan with more topics than `LLM_MAX_CONCURRENCY` no longer fails with HTTP 503 because its last topics waited longer than `LLM_QUEUE_TIMEOUT` behind the plan's own calls. This affected all releases since 0.1.0. The remaining topics now start as earlier ones finish. If they do not fit in `REQUEST_TIMEOUT`, the plan ends with HTTP 504.
+- A plan with more topics than `LLM_MAX_CONCURRENCY` no longer fails with HTTP 503 because its last topics waited longer than `LLM_QUEUE_TIMEOUT` behind the plan's own calls. This affected all releases since 0.1.0. The remaining topics now start as earlier ones finish. If they do not fit in `REQUEST_TIMEOUT`, the plan ends with HTTP 504. While such a plan runs, other plans can wait longer for a free call. The default limits do not lead to this case.
 
 ## [0.3.1] - 2026-12-22
 
@@ -250,7 +258,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Require `golang.org/x/crypto v0.58.1-0.20261009181718-2f1f834330b2`, removing the module-version finding for GO-2026-5932; the affected OpenPGP package is not imported by the service.
 - Pin the distroless runtime base to a digest that ships zlib1g 1:1.3.dfsg+really1.3.1-1+deb13u1, fixing CVE-2026-76844, CVE-2026-85091 and CVE-2026-27171.
 
-[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.3.1...HEAD
+[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.3.2...HEAD
+[0.3.2]: https://github.com/Victoroide/axiom-engine/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/Victoroide/axiom-engine/compare/v0.3.0...v0.3.1
 [0.3.0]: https://github.com/Victoroide/axiom-engine/compare/v0.2.1...v0.3.0
 [0.2.1]: https://github.com/Victoroide/axiom-engine/compare/v0.2.0...v0.2.1
