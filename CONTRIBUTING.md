@@ -65,7 +65,7 @@ Verify each result:
 - `make baml-check`: confirms BAML generator, module, and Docker pins match.
 - `make lint`: reports zero issues.
 - `make vuln`: finds zero reachable vulnerabilities.
-- `make test`: passes with race detection enabled.
+- `make test`: passes with race detection enabled, including relative Markdown link checks.
 - `make test-e2e`: completes browser end-to-end verification.
 - `make generate-check` and `make tidy-check`: report a clean git working tree with no modified or untracked generated files.
 - `make toolchain-check`: confirms all seven Go version sites match `go.mod`.

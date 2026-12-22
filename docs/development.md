@@ -274,6 +274,7 @@ make cover
 Each package suite runs under `make test` (or `go test -race <path>`):
 
 - `evaluation/outcomes`: verifies sample size, effects, intervals, and missing-score handling with synthetic rows; see [unaided learning outcome evaluation](../evaluation/outcomes/README.md) for the partner-run protocol and worked example.
+- `test/docs` (`test/docs/links_test.go`, run directly with `go test ./test/docs`): checks relative file and anchor links across all tracked Markdown files, skipping fenced code blocks, inline code, and external URLs while accepting headings, repeated-heading suffixes, and `<a id>` targets. Without Git metadata the check is skipped.
 - `internal/config`: validates environment variables, timeouts, ports, log levels, CIDR proxy allowlists, origin URLs, learner history limits (`MAX_MASTERED_TOPICS`), and resource link settings (`RESOURCE_LINK_CHECK`, `RESOURCE_LINK_TIMEOUT`).
 - `internal/graph`: tests graph construction, cycle-safe BFS, topological sort, prerequisites, JSON parsing, cognitive shadow states with and without learner history, and legacy response byte-compatibility.
 - `internal/llm`: tests BAML adapter translation, context cancellation propagation, error wrapping, and prompt exclusion of mastered prerequisites.
