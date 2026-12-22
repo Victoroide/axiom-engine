@@ -150,7 +150,22 @@ The tracing provider flushes on stdin EOF and signal shutdown. On a signal, tool
 
 ## Available Tools
 
-The MCP server exposes four tools:
+The MCP server exposes four tools. `tools/list` returns a title and hints for each, over stdio and over the [remote endpoint](#remote-endpoint).
+
+### Titles and hints
+
+Each tool sends its title as `title` and as `annotations.title`. A client shows `title` first, then `annotations.title`, then the tool name, so one that reads only the annotations still gets a title. The table lists the hints each tool sends in `annotations`.
+
+| Tool | Title | Hints |
+| --- | --- | --- |
+| `generate_study_plan` | Generate study plan | `readOnlyHint` false, `destructiveHint` false, `idempotentHint` false, `openWorldHint` true |
+| `get_cognitive_graph` | Get cognitive graph | `readOnlyHint` true, `idempotentHint` false, `openWorldHint` false |
+| `get_topic_path` | Get topic path | `readOnlyHint` true, `idempotentHint` false, `openWorldHint` false |
+| `list_topics` | List topics | `readOnlyHint` true, `idempotentHint` false, `openWorldHint` false |
+
+The three graph tools only read the loaded curriculum. `generate_study_plan` calls the configured model and uses provider tokens, so it is not marked read-only. `destructiveHint` and `idempotentHint` have a meaning only when `readOnlyHint` is false. For the read-only tools the server leaves out the first and sends the second with its default, false.
+
+A hint is information, not a permission. Each client decides how to use it. The hints do not change the [scopes](#scopes-and-methods), the quota, the inputs or the outputs of a tool.
 
 ### `generate_study_plan`
 
