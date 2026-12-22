@@ -153,6 +153,10 @@ type PipelineMeta struct {
 	// ItemsSkippedMastered counts distinct mastered prerequisites excluded from study.
 	ItemsSkippedMastered int `json:"items_skipped_mastered,omitempty" example:"2"`
 
+	// PrerequisitesMissing counts distinct prerequisites that were requested from
+	// the model and have no study item in the plan.
+	PrerequisitesMissing int `json:"prerequisites_missing,omitempty" example:"1"`
+
 	// ResourcesUnreachable counts sanitized resources removed by HTTP link checks.
 	ResourcesUnreachable int `json:"resources_unreachable,omitempty" example:"1"`
 

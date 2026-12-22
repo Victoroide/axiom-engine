@@ -10,7 +10,7 @@
     "description": "Generate a prerequisite-ordered study plan for curriculum topics a learner failed. Calls a language model and can take many seconds.",
     "inputSchema": "sha256:34079e010e2f258c0aee8cfa041c5a730d3b640dae8a9cf258dce984e26cc647",
     "name": "generate_study_plan",
-    "outputSchema": "sha256:ac69b7379b759de41617870e1c708c781a555b6fcd596d09f501e259d6bb2850",
+    "outputSchema": "sha256:1b14925395363e5a424bf652a1b5610d1691601ff89ddff85161b66d60d9cdb2",
     "title": "Generate study plan"
   },
   "get_cognitive_graph": {

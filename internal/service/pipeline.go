@@ -80,3 +80,22 @@ func missingTopic(items []domain.PlanItem, requested []string) string {
 	}
 	return ""
 }
+
+// countMissingPrerequisites counts the distinct prerequisites in the prompts of a
+// plan that have no item.
+func countMissingPrerequisites(items []domain.PlanItem, topics []preparedTopic) int {
+	seen := make(map[string]bool, len(items))
+	for _, item := range items {
+		seen[graph.Canonical(item.Topic)] = true
+	}
+	missing := 0
+	for _, topic := range topics {
+		for _, prerequisite := range topic.request.PrerequisiteOrder {
+			if key := graph.Canonical(prerequisite); !seen[key] {
+				seen[key] = true
+				missing++
+			}
+		}
+	}
+	return missing
+}

@@ -133,7 +133,7 @@ func assertWireSuccessHeaders(t *testing.T, resp wireResponse, id, remaining, re
 
 func assertWirePlan(t *testing.T, body string) {
 	t.Helper()
-	const expected = `{"student_id":"student-42","course_id":"cs101","items":[{"topic":"Recursion","priority":1,"prerequisite_chain":["Functions"],"explanation":"Study Recursion","resources":[]}],"_meta":{"subgraph_tuples":3,"topics_processed":1,"items_generated":1,"items_after_validation":1,"items_dropped":0}}`
+	const expected = `{"student_id":"student-42","course_id":"cs101","items":[{"topic":"Recursion","priority":1,"prerequisite_chain":["Functions"],"explanation":"Study Recursion","resources":[]}],"_meta":{"subgraph_tuples":3,"topics_processed":1,"items_generated":1,"items_after_validation":1,"items_dropped":0,"prerequisites_missing":1}}`
 	var got, want map[string]any
 	if err := json.Unmarshal([]byte(body), &got); err != nil {
 		t.Fatal(err)

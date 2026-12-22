@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+**Upgrade considerations:**
+
+- **MCP clients:** The output schema of `generate_study_plan` has the new field `_meta.prerequisites_missing`. A client that checks answers against the tool list of an earlier version refuses a plan with missing prerequisites. Upgrade all `mcp-http` replicas together, then reconnect the clients or let them list the tools again.
+
+### Added
+
+- Add `prerequisites_missing` to `_meta` in plan answers over HTTP and MCP. It counts the prerequisites that were requested from the model and have no study item, and is left out when zero. The plan is still returned. The service also writes a `stage.validation` warning with the count and adds it to the new counter `axiom_plan_prerequisites_missing_total`. See [POST /api/v1/adaptive-plan](docs/api.md#post-apiv1adaptive-plan).
+
 ## [0.4.0] - 2026-12-22
 
 **Upgrade considerations:**
