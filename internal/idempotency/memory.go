@@ -16,11 +16,12 @@ type entry struct {
 	Expires     time.Time
 }
 
-// Memory bounds response retention within one process.
+// Memory bounds response retention within one process. Running requests hold
+// their reservation until they end and do not count toward the bound.
 type Memory struct {
 	mu      sync.Mutex
 	entries map[string]entry
-	order   []string
+	order   []string // Keys with a stored response, oldest first.
 	ttl     time.Duration
 	max     int
 	now     func() time.Time
@@ -48,27 +49,23 @@ func (m *Memory) Begin(_ context.Context, key, fingerprint string) (Reservation,
 		response.Body = append([]byte(nil), response.Body...)
 		return Reservation{Response: response}, Replay, nil
 	}
-	for len(m.entries) >= m.max {
-		delete(m.entries, m.order[0])
-		m.order = m.order[1:]
-	}
 	token := uuid.NewString()
 	m.entries[key] = entry{Fingerprint: fingerprint, Token: token}
-	m.order = append(m.order, key)
 	return Reservation{Token: token}, Acquired, nil
 }
 
+// prune drops expired responses. All responses have the same lifetime, so the
+// oldest ones expire first.
 func (m *Memory) prune(now time.Time) {
-	kept := m.order[:0]
-	for _, key := range m.order {
-		e, ok := m.entries[key]
-		if !ok || (!e.Expires.IsZero() && !now.Before(e.Expires)) {
-			delete(m.entries, key)
-			continue
-		}
-		kept = append(kept, key)
+	for len(m.order) > 0 && !now.Before(m.entries[m.order[0]].Expires) {
+		m.dropOldest()
 	}
-	m.order = kept
+}
+
+func (m *Memory) dropOldest() {
+	delete(m.entries, m.order[0])
+	m.order[0] = ""
+	m.order = m.order[1:]
 }
 
 // Complete publishes a response only while the caller owns the reservation.
@@ -76,11 +73,17 @@ func (m *Memory) Complete(_ context.Context, key, token string, response Respons
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if e, ok := m.entries[key]; ok && e.Token == token && e.Response == nil {
+		now := m.now()
+		m.prune(now)
 		response.Body = append([]byte(nil), response.Body...)
 		response.ContentType = strings.Clone(response.ContentType)
 		e.Response = &response
-		e.Expires = m.now().Add(m.ttl)
+		e.Expires = now.Add(m.ttl)
 		m.entries[key] = e
+		m.order = append(m.order, key)
+		for len(m.order) > m.max {
+			m.dropOldest()
+		}
 	}
 	return nil
 }
