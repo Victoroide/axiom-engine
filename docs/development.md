@@ -6,7 +6,7 @@ For contribution workflow, commit conventions, and review procedures, see [CONTR
 
 - **Go**: 1.27.5, matching `go.mod`.
 - **C compiler**: A standard C compiler toolchain (such as `gcc` or `clang`) with CGO enabled. CGO is required for BAML native CFFI bindings.
-- **Docker**: Engine 24+ for building runtime images and executing container health checks.
+- **Docker**: Docker with BuildKit for building runtime images and executing container health checks, and Docker Compose with the long `env_file` form.
 - **Chrome or Chromium**: Required for browser end-to-end tests. The test runner detects local system installations or uses the path specified in `ROD_BROWSER_BIN`.
 - **ShellCheck**: required by `make lint`; actionlint uses it to check workflow `run:` steps, as the CI runners do.
 - **GNU tar**: required by `make release-archive` for deterministic archive packaging (`brew install gnu-tar` on macOS).
@@ -16,14 +16,14 @@ For contribution workflow, commit conventions, and review procedures, see [CONTR
 
 Developer and CI tools are declared using Go `tool` directives in `tools/go.mod` with cryptographic checksums pinned in `tools/go.sum`. This isolated module is the single source of truth for tool versions:
 
-| Tool | Version | Directive | Description |
-| --- | --- | --- | --- |
-| `govulncheck` | `v1.9.0` | `golang.org/x/vuln/cmd/govulncheck` | Go vulnerability scanner |
-| `swag` | `v1.16.6` | `github.com/swaggo/swag/cmd/swag` | Swagger 2.0 generator |
-| `goimports` | `v0.52.0` | `golang.org/x/tools/cmd/goimports` | Import organizer and formatter |
-| `actionlint` | `v1.7.12` | `github.com/rhysd/actionlint/cmd/actionlint` | GitHub Actions workflow linter |
+| Tool | Directive | Description |
+| --- | --- | --- |
+| `govulncheck` | `golang.org/x/vuln/cmd/govulncheck` | Go vulnerability scanner |
+| `swag` | `github.com/swaggo/swag/cmd/swag` | Swagger 2.0 generator |
+| `goimports` | `golang.org/x/tools/cmd/goimports` | Import organizer and formatter |
+| `actionlint` | `github.com/rhysd/actionlint/cmd/actionlint` | GitHub Actions workflow linter |
 
-Dependabot checks the `/tools` module weekly with a three-day cooldown. Its allowlist selects the modules providing actionlint, swag, goimports, and govulncheck, including their indirect Go requirements. Transitive libraries are resolved with tool updates instead of receiving independent version-update PRs. Keep the allowlist synchronized with the `tool` directives when adding or removing a tool.
+Dependabot checks the `/tools` module weekly with a three-day cooldown. Its allowlist in `.github/dependabot.yml` selects the modules providing `actionlint`, `swag`, `goimports`, and `govulncheck`, plus `golang.org/x/image`, including their indirect Go requirements. Transitive libraries are resolved with tool updates instead of receiving independent version-update PRs. Keep the allowlist synchronized with the `tool` directives when adding or removing a tool.
 
 | Tool package | Dependabot module name |
 | --- | --- |
@@ -45,9 +45,9 @@ go -C tools get -tool <package>@<version>
 go -C tools mod tidy
 ```
 
-Go marks the four provider requirements as indirect, so each named allow rule retains `dependency-type: all`. Check the resolved dependency graph, update the documented tool version, run `go -C tools tool govulncheck -scan package -show verbose tool`, `make tidy-check`, `make generate-check` and `make lint`, and commit any justified generated output with that tool upgrade. If an affected transitive dependency cannot be fixed through a parent-tool release, document an explicit override and inspect it before committing; do not suppress alerts with permanent ignore comments.
+Go marks the four provider requirements as indirect, so each named allow rule retains `dependency-type: all`. Check the resolved dependency graph, run `go -C tools tool govulncheck -scan package -show verbose tool ./...`, `make tidy-check`, `make generate-check` and `make lint`, and commit any justified generated output with that tool upgrade. If an affected transitive dependency cannot be fixed through a parent-tool release, document an explicit override and inspect it before committing; do not suppress alerts with permanent ignore comments.
 
-`tools/go.mod` requires `golang.org/x/net v0.65.0` to fix GO-2026-7051 and GO-2026-7052. Swag reaches this module through `go-openapi/spec`, `go-openapi/jsonreference`, and `purell`. The tools Dependabot allowlist selects only the four tool-provider modules, so this transitive security update needs an explicit requirement. After updating the parent tools, check the selected version with `go -C tools list -m golang.org/x/net` and repeat the tools vulnerability scan before changing the override.
+`tools/go.mod` requires `golang.org/x/net v0.65.0` to fix GO-2026-7051 and GO-2026-7052. Swag reaches this module through `go-openapi/spec`, `go-openapi/jsonreference`, and `purell`. The tools Dependabot allowlist selects only the four tool-provider modules and `golang.org/x/image`, so this transitive security update needs an explicit requirement. After updating the parent tools, check the selected version with `go -C tools list -m golang.org/x/net` and repeat the tools vulnerability scan before changing the override.
 
 `golangci-lint` (`v2.15.0`) intentionally remains executed via `go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.15.0` in accordance with upstream guidance. `baml-cli` is installed into `bin/` via `make tools-baml` at the version declared in `baml_src/generators.baml`. CI restores Go caches keyed by both manifests, as described under [Go caches](#go-caches).
 
@@ -298,11 +298,12 @@ Fiber's in-memory storage collector and timestamp updater, along with fasthttp's
 
 #### Synthetic time with synctest
 
-Six concurrency and timing tests in `internal/service/reasoning_test.go` execute inside `testing/synctest` bubbles using `synctest.Test`:
+Seven concurrency and timing tests in `internal/service/reasoning_test.go` execute inside `testing/synctest` bubbles using `synctest.Test`:
 - `TestGlobalConcurrencyBound`
 - `TestQueueTimeoutReturnsUnavailable`
 - `TestCanceledQueueWaitPreservesCancellation`
 - `TestPlannerIgnoringContextStillTimesOut`
+- `TestConcurrentPlannerPanicsReleasePermits`
 - `TestDeadlineAndUpstreamErrors`
 - `TestOrderingDedupeAndHallucinationGuard`
 
@@ -397,8 +398,8 @@ The browser suite is located in `test/e2e/swagger_test.go` and guarded by the `/
 Execution flow:
 1. Starts the HTTP server on a random local port (`127.0.0.1:0`) with an in-memory graph and a deterministic mock planner.
 2. Launches headless Chrome or Chromium through Rod. If Chrome is in a non-standard location, set `ROD_BROWSER_BIN=/path/to/chrome`.
-3. Navigates to `http://127.0.0.1:<port>/swagger/index.html`.
-3a. Records Content-Security-Policy violations and asserts that the Google Fonts stylesheet is blocked (`style-src-elem`) and that the enforced policy contains `base-uri 'none'` and `form-action 'self'`.
+3. Starts recording Content-Security-Policy violations, then navigates to `http://127.0.0.1:<port>/swagger/index.html`.
+3a. Asserts that the Google Fonts stylesheet is blocked (`style-src-elem`) and that the enforced policy contains `base-uri 'none'` and `form-action 'self'`.
 4. Interacts with the Swagger UI DOM:
    - Expands `GET /health`, `GET /livez`, and `GET /readyz`, clicks **Try it out**, executes each request, and verifies HTTP 200 with `{"status":"ok"}`.
    - Expands `POST /api/v1/adaptive-plan`, executes without credentials, and verifies HTTP 401 Unauthorized.
@@ -598,17 +599,17 @@ The jobs turn off the automatic `actions/setup-go` cache and restore and save ca
 ### `codeql.yml`
 
 Runs on push to `main`, pull requests, and a weekly schedule (`31 7 * * 1`):
-- **`analyze`**: sets up CodeQL for Go (action v4.39.1), builds the binary via `make build`, and executes static security analysis.
+- **`analyze`**: sets up CodeQL for Go (pinned in `.github/workflows/codeql.yml`), builds the binary via `make build`, and executes static security analysis.
 
 ### `dependency-review.yml`
 
 Runs on pull requests:
-- Scans proposed dependency changes for known security advisories using `actions/dependency-review-action@v5.0.0`.
+- Scans proposed dependency changes for known security advisories using `actions/dependency-review-action` (pinned in `.github/workflows/dependency-review.yml`).
 
 ### `pr-title.yml`
 
 Runs on pull request lifecycle events:
-- Validates that pull request titles adhere to Conventional Commits format using `amannn/action-semantic-pull-request@v6.1.2`.
+- Validates that pull request titles adhere to Conventional Commits format using `amannn/action-semantic-pull-request` (pinned in `.github/workflows/pr-title.yml`).
 - Allowed types (`build`, `ci`, `docs`, `feat`, `fix`, `perf`, `refactor`, `test`, `chore`, `revert`) and the prohibition on uppercase-leading subjects apply to every PR. The 72-character PR-title limit applies to every author except `dependabot[bot]` of type `Bot`; only the separate length step skips for that author. The required `Validate PR title` job continues to execute semantic validation for all PRs.
 
 This workflow uses `pull_request`, so GitHub reads its definition from the pull request's merge commit. GitHub does not start `pull_request_target` workflows in public repositories by default. After changing the title policy, refresh existing Dependabot PRs with `@dependabot rebase`. When squash-merging a Dependabot PR, supply a Conventional Commit title of at most 72 characters and a body without trailers.
@@ -629,7 +630,7 @@ Runs on a pushed `v*` tag and on manual dispatch (`workflow_dispatch`, input `dr
 ### `scorecard.yml`
 
 Runs on push to `main`, weekly schedule (`43 7 * * 1` / Monday 07:43 UTC), and manual dispatch (`workflow_dispatch`):
-- **`scorecard`**: runs `ossf/scorecard-action` (pinned to `fa7117db83c52d787ae5a89f350999701505d78e` / v2.5.0) on `ubuntu-latest` with `persist-credentials: false` to analyze repository security posture. Publishes results publicly and uploads `scorecard.sarif` under code-scanning category `scorecard` via `github/codeql-action/upload-sarif`. Workflow-level permission is `contents: read`; the job requires `contents: read`, `security-events: write`, and `id-token: write`. This workflow does not trigger on pull requests and is not a required check. Classic branch-protection triggers are omitted because the repository uses rulesets. While `workflow_dispatch` is available for initial manual checks (experimental upstream), push to `main` and weekly schedule are the publishing paths.
+- **`scorecard`**: runs `ossf/scorecard-action` (pinned in `.github/workflows/scorecard.yml`) on `ubuntu-latest` with `persist-credentials: false` to analyze repository security posture. Publishes results publicly and uploads `scorecard.sarif` under code-scanning category `scorecard` via `github/codeql-action/upload-sarif`. Workflow-level permission is `contents: read`; the job requires `contents: read`, `security-events: write`, and `id-token: write`. This workflow does not trigger on pull requests and is not a required check. Classic branch-protection triggers are omitted because the repository uses rulesets. While `workflow_dispatch` is available for initial manual checks (experimental upstream), push to `main` and weekly schedule are the publishing paths.
 
 ### `security-scan.yml`
 
@@ -646,5 +647,5 @@ Triggers daily on a schedule (`17 6 * * *` / 06:17 UTC) and on manual dispatch (
 
   A failing target does not cancel the others, and the workflow fails when any target does. On failure, the job uploads `<package>/testdata/fuzz/<target>/` as the artifact named above and keeps it for 30 days. The artifact holds the corpus entries of that one target, including any checked-in seeds in the directory; copy a reproducer back into the same directory to rerun it with `go test`. The matrix must list the same commands as `make -n fuzz`; `go test ./test/workflows` fails when it drifts, and also checks the job's permissions, checkout and action pins, and that a failing fuzz command leaves its reproducer under the uploaded path. The local `make fuzz` target still runs the five targets in sequence. This job runs only on scheduled and manual workflow dispatches and is not a required pull-request check.
 - **`dependencies`**: sets up Go and runs `make vuln VULN_FLAGS="-show verbose"`, which lists module advisories and fails on reachable vulnerabilities. It then generates SARIF with `make --silent vuln VULN_FLAGS="-format sarif"` (this step always exits 0) and uploads it under the `go-dependencies` category, also when the text scan fails.
-- **`tools`**: sets up Go from `tools/go.mod` and runs `go -C tools tool govulncheck -scan package -show verbose tool`, which fails when a pinned tool imports a vulnerable package and lists module advisories. It then uploads SARIF under the `go-tools` category with findings attributed to `tools/go.mod`, also after a failure.
+- **`tools`**: sets up Go from `tools/go.mod` and runs `go -C tools tool govulncheck -scan package -show verbose tool ./...`, which fails when a pinned tool or tools package imports a vulnerable package and lists module advisories. It then uploads SARIF under the `go-tools` category with findings attributed to `tools/go.mod`, also after a failure.
 - **`image`**: builds the `runtime` container target, scans it for fixable high and critical vulnerabilities with Anchore Grype (`anchore/scan-action`), and uploads SARIF under the `runtime-image` category even when the severity threshold fails.

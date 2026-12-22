@@ -10,7 +10,7 @@
 
 ## Development tools
 
-Developer and CI tools (`govulncheck`, `swag`, `goimports`, and `actionlint`) are tracked in `tools/go.mod` with checksums in `tools/go.sum`. For tool invocation commands, version updates, and maintenance instructions, see the [tooling guide](docs/development.md#tooling). Dependabot checks the `/tools` module weekly with a three-day cooldown. Its allowlist selects the modules providing actionlint, swag, goimports, and govulncheck, including their indirect Go requirements. Transitive libraries are resolved with tool updates instead of receiving independent version-update PRs. Keep the allowlist synchronized with the `tool` directives when adding or removing a tool.
+Developer and CI tools (`govulncheck`, `swag`, `goimports`, and `actionlint`) are tracked in `tools/go.mod` with checksums in `tools/go.sum`. For tool invocation commands, version updates, and maintenance instructions, see the [tooling guide](docs/development.md#tooling). Dependabot checks the `/tools` module weekly with a three-day cooldown. Its allowlist in `.github/dependabot.yml` selects the modules providing `actionlint`, `swag`, `goimports`, and `govulncheck`, plus `golang.org/x/image`, including their indirect Go requirements. Transitive libraries are resolved with tool updates instead of receiving independent version-update PRs. Keep the allowlist synchronized with the `tool` directives when adding or removing a tool.
 
 Read [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) before participating. Report security vulnerabilities privately as described in [SECURITY.md](SECURITY.md), never in a public issue or pull request.
 
@@ -99,7 +99,7 @@ Commit subjects and pull request titles must follow the Conventional Commits spe
 - Ensure all automated CI workflows pass.
 - Include unit tests for new functionality and regression tests for bug fixes.
 - Update relevant documentation and [CHANGELOG.md](CHANGELOG.md) when user-visible behavior changes.
-- Address maintainer review feedback from Victoroide before merging.
+- Address the maintainer's review comments before merging.
 
 ## Releasing
 
