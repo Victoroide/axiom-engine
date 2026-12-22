@@ -50,9 +50,9 @@ The `/livez`, `/readyz` and `/health` routes, enabled Swagger and metrics routes
 
 API routes use a sliding window keyed by client IP with a default budget of 50 requests per minute. With `REDIS_URL`, Redis tracks whole-second windows atomically using server time. Otherwise each replica tracks its own window. The server checks credentials and any required scopes before the limiter. Limit unauthenticated traffic at a reverse proxy or WAF if needed. [Configuration reference](configuration.md#environment-variables)
 
-Rate limits are evaluated per process replica by default. When `REDIS_URL` is configured, rate-limit buckets are stored in Redis under key prefix `axiom:rate:` and shared across all replicas (see [Replicas and shared storage](deployment.md#replicas-and-shared-storage)). If Redis becomes unavailable at runtime, the limiter fails closed: requests return HTTP 503 `service_unavailable` with `Retry-After: 1`.
+Rate limits are evaluated per process replica when `REDIS_URL` is unset, so budgets are never shared across instances. When `REDIS_URL` is configured, rate-limit buckets are stored in Redis under key prefix `axiom:rate:` and shared across all replicas (see [Replicas and shared storage](deployment.md#replicas-and-shared-storage)). If Redis becomes unavailable at runtime, the limiter fails closed: requests return HTTP 503 `service_unavailable` with `Retry-After: 1`.
 
-When `REDIS_URL` is unset, rate limits are evaluated per process replica and budgets are never shared across instances:
+Both in-memory and Redis limiters key requests by client IP using the same rules:
 - **IPv4**: Individual IPv4 addresses maintain separate rate-limit buckets. IPv4-mapped IPv6 addresses (`::ffff:x.x.x.x`) are unmapped and share the canonical IPv4 bucket.
 - **IPv6**: Client IPv6 addresses are masked to their `/64` subnet prefix, grouping callers within the same `/64` subnet into a shared bucket.
 - **Reverse proxies**: Client IP addresses are resolved from `X-Forwarded-For` only when the remote peer is recognized as a trusted proxy via `TRUSTED_PROXIES`. Untrusted proxy headers are ignored.
@@ -85,7 +85,7 @@ Public health probes, Swagger documentation, enabled Prometheus metrics and CORS
 
 ## Error Envelope
 
-All non-2xx responses adhere to the standard `domain.ErrorResponse` envelope:
+Error responses written by the application use the standard `domain.ErrorResponse` envelope, except `/readyz` while draining, which returns `{"status":"draining"}`. The `net-http` listener can reject a request before the application runs.
 
 ```json
 {
@@ -108,7 +108,7 @@ The `details` field provides context when available and is omitted when empty. U
 | `403 Forbidden` | `insufficient_scope` | The verified caller lacks the required scope | A valid access token omits the required `graph:read` or `plan:generate` scope. |
 | `404 Not Found` | `not_found` | Resource does not exist | Unmatched route path |
 | `405 Method Not Allowed` | `method_not_allowed` | HTTP method not supported | Unsupported HTTP verb on an existing path |
-| `408 Request Timeout` | `request_timeout` | Request read deadline exceeded | Request not read within the 10 s read timeout |
+| `408 Request Timeout` | `request_timeout` | Request read deadline exceeded or client canceled | Request not read within the 10 s read timeout, or the client canceled the request (details `request canceled`) |
 | `409 Conflict` | `idempotency_key_in_progress` | Concurrent request with same idempotency key | A request with this `Idempotency-Key` is currently in progress (`Retry-After: 1`) |
 | `413 Payload Too Large` | `payload_too_large` | Request body exceeds limit | Inbound payload exceeds the 64 KiB (65,536 bytes) limit |
 | `415 Unsupported Media Type` | `unsupported_media_type` | Media type not supported | Missing, malformed, unsupported charset, or non-JSON `Content-Type` header on `POST /api/v1/adaptive-plan` requests |
@@ -119,7 +119,8 @@ The `details` field provides context when available and is omitted when empty. U
 | `431 Request Header Fields Too Large` | `request_header_fields_too_large` | Request header fields exceed limit | Inbound request headers exceed the server header limit |
 | `500 Internal Server Error` | `internal_error` | Unhandled server error | Unexpected internal failure or recovered panic |
 | `501 Not Implemented` | `not_implemented` | HTTP method not implemented | Method outside the router's configured method set, such as `PROPFIND` |
-| `502 Bad Gateway` | `bad_gateway` | Upstream model failure or missing topic item | Amazon Bedrock invocation error, unparseable model response, or no usable item returned for a requested topic |
+| `502 Bad Gateway` | `bad_gateway` | Upstream model failure or missing topic item | The model provider failed, its reply could not be parsed, or no usable item was returned for a requested topic |
+| `503 Service Unavailable` | `service_unavailable` | Shared storage unavailable | Redis rate-limit or idempotency storage unavailable (`Retry-After: 1`, details `rate limit storage temporarily unavailable` or `request storage temporarily unavailable`) |
 | `503 Service Unavailable` | `service_unavailable` | Circuit breaker open | Upstream planner circuit tripped due to consecutive failures (`Retry-After: 15`, details `reasoning temporarily unavailable`; `Retry-After: 1` while the circuit is half-open and its probe requests are in flight) |
 | `503 Service Unavailable` | `service_unavailable` | Concurrency limit reached | No upstream slot became free within `LLM_QUEUE_TIMEOUT` (`Retry-After: 1`, details `reasoning temporarily unavailable`) |
 | `503 Service Unavailable` | `service_unavailable` | Upstream throttling | Upstream capacity limit or rate throttling (`Retry-After: 5`, details `upstream throttled`) |
@@ -273,7 +274,7 @@ Generates a personalized, prerequisite-ordered study plan for a student based on
   - `failed_topics`: Required. Array of strings. Must contain at least 1 and at most `MAX_FAILED_TOPICS` (default 10) unique items. Elements must not be null (`failed_topics must not contain null elements`). Topics resolve canonically across case, whitespace, and Unicode composition differences (see [Node Naming](knowledge-graph.md#node-naming)). Inbound topics are deduplicated by canonical form while preserving request order before validating the `MAX_FAILED_TOPICS` limit. Responses return authoritative stored node names. Upstream model recommendations are also matched canonically, deduplicated, and mapped to authoritative stored graph node names. Topics that do not resolve to a graph node return HTTP 422 `validation_error`.
   - `mastered_topics`: Optional. Array of strings. Lists concepts already mastered by the learner. Must contain at most `MAX_MASTERED_TOPICS` (default 100) unique items. Elements must not be null (`mastered_topics must not contain null elements`). Topics resolve canonically across case, whitespace, and Unicode composition differences and are deduplicated by canonical form while preserving request order before validating the `MAX_MASTERED_TOPICS` limit. Topics that do not resolve to a graph node return HTTP 422 `validation_error`. If any topic appears in both `failed_topics` and `mastered_topics`, the request returns HTTP 400 `validation_error` (`a topic must not be both failed and mastered: "TOPIC"`). Exceeding `MAX_MASTERED_TOPICS` returns HTTP 400 `validation_error`. Mastered prerequisites are excluded from the prerequisite order passed upstream to the model and from returned items; requested failed topics always remain. Returned items retain their full graph prerequisite chain (`prerequisite_chain`).
   - `vark_profile`: Required. String enum. Must be one of `visual`, `auditory`, `read_write`, or `kinesthetic`.
-  - `telemetry`: Optional object containing client telemetry (`session_id`, `timestamp_unix`, `duration_ms`, `client_version`). Unknown nested fields are rejected.
+  - `telemetry`: Optional object (`session_id`, `timestamp_unix`, `duration_ms`, `client_version`), accepted for compatibility and validated (unknown nested fields are rejected). The service does not store, log or export it.
 
 #### Responses
 
@@ -290,7 +291,7 @@ Generates a personalized, prerequisite-ordered study plan for a student based on
 - **429 Too Many Requests**: Rate limit exceeded.
 - **431 Request Header Fields Too Large**: Inbound request headers exceed the server limit.
 - **500 Internal Server Error**: Unexpected internal failure or recovered panic.
-- **502 Bad Gateway**: details `model returned no usable item` when the model reply cannot be parsed or has no item for a requested topic; `upstream reasoning failed` for other Bedrock failures.
+- **502 Bad Gateway**: details `model returned no usable item` when the model reply cannot be parsed or has no item for a requested topic; `upstream reasoning failed` for other model provider failures.
 - **503 Service Unavailable**: Shared rate limit or idempotency storage unavailable (`service_unavailable`, `Retry-After: 1`), upstream circuit breaker open, concurrency limit reached, upstream throttling, or server shutdown.
 - **504 Gateway Timeout**: Request exceeded pipeline deadline.
 
@@ -527,7 +528,7 @@ Computes a depth-1 concept neighborhood around failed topics for a learner, clas
 - **429 Too Many Requests**: Rate limit exceeded.
 - **431 Request Header Fields Too Large**: Inbound request headers exceed the server limit.
 - **500 Internal Server Error**: Unexpected internal failure or recovered panic.
-- **503 Service Unavailable**: Shared rate limit storage unavailable (`service_unavailable`, `Retry-After: 1`).
+- **503 Service Unavailable**: Shared rate limit storage unavailable or the server is shutting down during verified token verification (`service_unavailable`, `Retry-After: 1`).
 
 #### Example
 
@@ -613,7 +614,7 @@ Lists curriculum topics sorted by concept name, with direct prerequisites and di
 - **429 Too Many Requests**: Rate limit exceeded.
 - **431 Request Header Fields Too Large**: Inbound request headers exceed the server limit.
 - **500 Internal Server Error**: Unexpected internal failure or recovered panic.
-- **503 Service Unavailable**: Shared rate limit storage unavailable (`service_unavailable`, `Retry-After: 1`).
+- **503 Service Unavailable**: Shared rate limit storage unavailable or the server is shutting down during verified token verification (`service_unavailable`, `Retry-After: 1`).
 
 #### Example
 
@@ -671,7 +672,7 @@ Returns the full prerequisite chain in topological study order and direct depend
 - **429 Too Many Requests**: Rate limit exceeded.
 - **431 Request Header Fields Too Large**: Inbound request headers exceed the server limit.
 - **500 Internal Server Error**: Unexpected internal failure or recovered panic.
-- **503 Service Unavailable**: Shared rate limit storage unavailable (`service_unavailable`, `Retry-After: 1`).
+- **503 Service Unavailable**: Shared rate limit storage unavailable or the server is shutting down during verified token verification (`service_unavailable`, `Retry-After: 1`).
 
 #### Example
 
