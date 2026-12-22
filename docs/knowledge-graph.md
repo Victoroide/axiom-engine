@@ -2,8 +2,6 @@
 
 AxiomEngine models curriculum prerequisites using an in-memory directed graph. The graph governs local context extraction during adaptive plan generation, topological prerequisite ordering, and student cognitive state classification.
 
----
-
 ## Tuple Model
 
 The knowledge graph models domain relationships as directed Subject-Relation-Object (SRO) triples represented by `domain.GraphTuple`:
@@ -29,8 +27,6 @@ The graph is loaded into `graph.InMemoryGraph` (`internal/graph/memory.go`), whi
 
 Each `InMemoryGraph` is immutable. Read operations (BFS subgraph extraction, iterative DFS prerequisite traversal, and existence checks) run concurrently without mutex contention. With reload enabled, publication replaces the graph and its SHA-256 revision together. Each invocation pins one revision before topic validation and uses it through prompt preparation and final output, including queued and streaming plans. [Curriculum rollout](operations.md#curriculum-rollout)
 
----
-
 ## Relations and Semantics
 
 The graph supports two edge relations:
@@ -39,8 +35,6 @@ The graph supports two edge relations:
 |---|---|---|
 | `depends_on` | Strict conceptual prerequisite. The `subject` cannot be understood without prior knowledge of the `object`. | Traversed by `GetPrerequisiteChain` as an upstream dependency. |
 | `is_a` | Taxonomic specialization. The `subject` is a specific subtype or implementation of the `object`. | Traversed by `GetPrerequisiteChain` identically to `depends_on`, ensuring foundational abstractions precede specializations. |
-
----
 
 ## Node Naming
 
@@ -58,8 +52,6 @@ Distinct stored node names cannot share the same canonical form. During graph lo
 
 Original spellings, casing, and spacing of stored graph nodes are preserved in memory and returned in API responses.
 
----
-
 ## Querying Topics and Prerequisite Paths
 
 `InMemoryGraph` provides methods for inspecting topics, direct neighbor relationships, and topological study paths:
@@ -70,8 +62,6 @@ Original spellings, casing, and spacing of stored graph nodes are preserved in m
 - `Path(topic string) (domain.TopicPathResponse, bool)`: Resolves `topic` against canonical node names. If found, returns a `domain.TopicPathResponse` with `Topic` set to the stored name, `PrerequisiteChain` containing all transitive prerequisites in topological study order (excluding the requested concept itself), and `Dependents` containing direct dependents. Returns `false` if the concept is not found in the graph.
 
 All querying methods return newly allocated defensive copies of topic and relationship slices, ensuring concurrent callers cannot mutate internal graph indices.
-
----
 
 ## Seed Graph Summary
 
@@ -85,7 +75,9 @@ The embedded seed curriculum structural summary:
 
 ### Seed Graph Topology
 
-In the visual legend, solid arrows mean “required before” and point from a prerequisite to the topic that needs it. Dashed arrows mean “has subtype” and point from a general topic to its subtype. Both relations are drawn in study order, pointing from the foundational concept to the dependent concept. This maps to the stored curriculum triples `(subject, relation, object)` where `subject` depends on or is a subtype of `object`: a stored `(A, depends_on, B)` tuple means B is required before A (drawn B → A), while a stored `(A, is_a, B)` tuple means B has subtype A (drawn B --▸ A).
+In the visual legend, solid arrows mean “required before” and point from a prerequisite to the topic that needs it. Dashed arrows mean “has subtype” and point from a general topic to its subtype. Both relations are drawn in study order, pointing from the foundational concept to the dependent concept.
+
+The drawing maps to the stored curriculum triples `(subject, relation, object)` where `subject` depends on or is a subtype of `object`: a stored `(A, depends_on, B)` tuple means B is required before A (drawn B → A), while a stored `(A, is_a, B)` tuple means B has subtype A (drawn B --▸ A).
 
 The diagram groups the topics by connected component: Object-oriented, Graphs and trees, Algorithms, and Arrays and hashing, which holds Binary Search with Arrays and Hash Tables, its only prerequisite. Within a group, topics read left to right and downward in prerequisite order, and no arrow crosses a group border. Motion follows Variables → Objects → Classes → Abstract Classes → Interfaces → Design Patterns, then Pointers → Linked Lists → Trees → Binary Search Trees → AVL Trees, and pauses before repeating; with reduced motion the image is static.
 
@@ -93,8 +85,6 @@ The diagram groups the topics by connected component: Object-oriented, Graphs an
   <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/seed-graph-dark.svg">
   <img src="assets/diagrams/seed-graph-light.svg" alt="Seed knowledge graph with 23 topics and 20 relations, grouped by connected component: Object-oriented, Graphs and trees, Algorithms, and Arrays and hashing. Circles advance right or down by prerequisite depth. Solid arrows mean required before; dashed arrows mean has subtype. Motion follows Variables to Objects to Classes to Abstract Classes to Interfaces to Design Patterns, then Pointers to Linked Lists to Trees to Binary Search Trees to AVL Trees.">
 </picture>
-
----
 
 ## GRAPH_FILE Format and Validation
 
@@ -126,26 +116,29 @@ Custom curricula can be loaded by setting the `GRAPH_FILE` environment variable 
 
 Startup, reload, and `validate-graph` share the same curriculum validation rules.
 
-1. **Strict JSON Array Structure**: The payload must consist of a single top-level JSON array. Non-whitespace data after the closing bracket within the byte limit triggers `graph must contain exactly one JSON array`. If the decoder reaches the byte limit before detecting trailing data, any additional byte triggers `decode graph: graph exceeds 8388608 bytes`.
-2. **Disallowed Unknown Fields**: JSON objects containing keys other than `subject`, `relation`, or `object` are rejected.
-3. **Non-Empty Content**: The file must contain at least one tuple (`graph must contain at least one tuple`).
-4. **Non-Empty Fields**: After whitespace trimming, `subject`, `relation`, and `object` must all be non-empty strings (`tuple %d has an empty field`).
-5. **Permitted Relations**: The `relation` field must strictly match either `"depends_on"` or `"is_a"` (`tuple %d has unsupported relation %q`).
-6. **No Self Loops**: A tuple cannot reference the same concept as both subject and object. Violations trigger `tuple %d is a self loop`.
-7. **Deduplication**: The loader validates and indexes tuples as it reads them. Repeated triples with identical trimmed fields count toward the input tuple limit and are stored once at their first occurrence.
-8. **Acyclic Prerequisite Structure**: Both `depends_on` and `is_a` edges must form a directed acyclic graph (DAG). Cyclic prerequisite dependencies are rejected at startup with `graph contains a prerequisite cycle: <path>` (for example, `graph contains a prerequisite cycle: B -> C -> B`). Traversal evaluates starting nodes in sorted order and rotates the cycle to its smallest node to report the path deterministically. Diagnostics show at most 16 nodes and truncate node names exceeding 64 runes with an ellipsis, reporting total node count when nodes are omitted.
-9. **Canonical Node Name Uniqueness**: Distinct node names may not share the same canonical form. Canonical collisions are rejected at startup (see [Node Naming](#node-naming)).
-10. **Addressable Node Names**: After outer whitespace is trimmed, subject and object node names must be at most 128 Unicode runes and must not contain commas, Unicode control characters (`unicode.Cc`), format characters (`unicode.Cf`), or the replacement character U+FFFD (including invalid UTF-8 sequences). Violations fail startup validation reporting the tuple index, field (`subject` or `object`), a quoted prefix of at most 64 runes, and the violated rule (`tuple %d subject %.64q contains a comma`, `contains a control character`, `contains a format character`, `contains a replacement character`, or `exceeds 128 runes`).
+- **Strict JSON Array Structure**: The payload must consist of a single top-level JSON array. Non-whitespace data after the closing bracket within the byte limit triggers `graph must contain exactly one JSON array`. If the decoder reaches the byte limit before detecting trailing data, any additional byte triggers `decode graph: graph exceeds 8388608 bytes`.
+- **Disallowed Unknown Fields**: JSON objects containing keys other than `subject`, `relation`, or `object` are rejected.
+- **Non-Empty Content**: The file must contain at least one tuple (`graph must contain at least one tuple`).
+- **Non-Empty Fields**: After whitespace trimming, `subject`, `relation`, and `object` must all be non-empty strings (`tuple %d has an empty field`).
+- **Permitted Relations**: The `relation` field must strictly match either `"depends_on"` or `"is_a"` (`tuple %d has unsupported relation %q`).
+- **No Self Loops**: A tuple cannot reference the same concept as both subject and object. Violations trigger `tuple %d is a self loop`.
+- **Deduplication**: The loader validates and indexes tuples as it reads them. Repeated triples with identical trimmed fields count toward the input tuple limit and are stored once at their first occurrence.
+- **Acyclic Prerequisite Structure**: Both `depends_on` and `is_a` edges must form a directed acyclic graph (DAG). Cyclic prerequisite dependencies are rejected at startup with `graph contains a prerequisite cycle: <path>` (for example, `graph contains a prerequisite cycle: B -> C -> B`).
+  - Traversal evaluates starting nodes in sorted order and rotates the cycle to its smallest node to report the path deterministically.
+  - Diagnostics show at most 16 nodes and truncate node names exceeding 64 runes with an ellipsis, reporting total node count when nodes are omitted.
+- **Canonical Node Name Uniqueness**: Distinct node names may not share the same canonical form. See [Node Naming](#node-naming).
+- **Addressable Node Names**: The name rules are in [Node Naming](#node-naming). Violations fail startup validation reporting the tuple index, field (`subject` or `object`), a quoted prefix of at most 64 runes, and the violated rule (`tuple %d subject %.64q contains a comma`, `contains a control character`, `contains a format character`, `contains a replacement character`, or `exceeds 128 runes`).
 
 ### Curriculum Limits
 
 The limits are inclusive. The raw byte count includes leading, embedded, and trailing whitespace and the encoded bytes of Unicode characters and escapes. The tuple count includes duplicates. The concept count includes distinct subjects and objects together.
 
-| Curriculum | Raw bytes | Input tuples | Distinct concepts | Longest chain (concepts) |
-|---|---:|---:|---:|---:|
-| Supported maximum | 8,388,608 (8 MiB) | 50,000 | 20,000 | 20,000 |
-| [Embedded seed](../internal/graph/seed.json) | 1,906 | 20 | 23 | 6 |
-| [Computer science example](../examples/graphs/computer-science.json) | 13,308 | 173 | 130 | 12 |
+| Limit | Supported maximum | [Embedded seed](../internal/graph/seed.json) | [Computer science example](../examples/graphs/computer-science.json) |
+|---|---:|---:|---:|
+| Raw bytes | 8,388,608 (8 MiB) | 1,906 | 13,308 |
+| Input tuples | 50,000 | 20 | 173 |
+| Distinct concepts | 20,000 | 23 | 130 |
+| Longest chain (concepts) | 20,000 | 6 | 12 |
 
 Cycle detection, prerequisite queries, and the longest-chain summary use iterative traversal. A chain may contain every concept in the graph, up to 19,999 prerequisite edges. Startup, reload, and `validate-graph` reject files that exceed a limit.
 
@@ -172,8 +165,6 @@ Example output for the embedded seed:
 ```json
 {"concepts":23,"relations":{"depends_on":17,"is_a":3},"roots":["Arrays","Functions","Pointers","Variables"],"longest_chain":["Variables","Objects","Classes","Abstract Classes","Interfaces","Design Patterns"]}
 ```
-
----
 
 ## Example Computer Science Curriculum
 
