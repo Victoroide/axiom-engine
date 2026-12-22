@@ -8,14 +8,17 @@ import (
 	"io"
 	"log/slog"
 	"math/rand/v2"
+	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
+	"github.com/alicebob/miniredis/v2/server"
 	"github.com/gofiber/fiber/v3"
 	redisstorage "github.com/gofiber/storage/redis/v3"
 	redisclient "github.com/redis/go-redis/v9"
@@ -317,6 +320,180 @@ func TestRedisStartupFailure(t *testing.T) {
 	}
 	if strings.Contains(err.Error(), cfg.Redis.URL) {
 		t.Fatal("startup error exposes connection URL")
+	}
+}
+
+// slowFirstAnswer delays the answer to the first command on the server, which
+// is the handshake of the first connection, and lets all later ones through.
+func slowFirstAnswer(redis *miniredis.Miniredis, delay time.Duration) {
+	var first atomic.Bool
+	redis.Server().SetPreHook(func(_ *server.Peer, _ string, _ ...string) bool {
+		if first.CompareAndSwap(false, true) {
+			time.Sleep(delay)
+		}
+		return false
+	})
+}
+
+// slowEveryAnswer delays the answer to every command. It counts the
+// handshakes, one for each connection the client opens.
+func slowEveryAnswer(redis *miniredis.Miniredis, delay time.Duration) *atomic.Int32 {
+	var handshakes atomic.Int32
+	redis.Server().SetPreHook(func(_ *server.Peer, cmd string, _ ...string) bool {
+		if strings.EqualFold(cmd, "HELLO") {
+			handshakes.Add(1)
+		}
+		time.Sleep(delay)
+		return false
+	})
+	return &handshakes
+}
+
+func TestRedisStartupSurvivesASlowFirstAnswer(t *testing.T) {
+	redis := miniredis.RunT(t)
+	slowFirstAnswer(redis, 700*time.Millisecond)
+	cfg := redisConfig(t, "redis://"+redis.Addr())
+	start := time.Now()
+	app, err := NewWithError(cfg, Dependencies{})
+	elapsed := time.Since(start)
+	if err != nil || app == nil {
+		t.Fatalf("app=%v err=%v elapsed=%s", app, err, elapsed)
+	}
+	t.Cleanup(func() { _ = app.Shutdown() })
+	if elapsed < 500*time.Millisecond || elapsed >= 3*time.Second {
+		t.Fatalf("started after %s, want at least 500ms and less than 3s", elapsed)
+	}
+}
+
+func TestMCPHTTPStartupSurvivesASlowFirstAnswer(t *testing.T) {
+	redis := miniredis.RunT(t)
+	slowFirstAnswer(redis, 700*time.Millisecond)
+	fx := newMCPFixtureWithRedis(t, "redis://"+redis.Addr())
+	start := time.Now()
+	fx.start(t, mcpOptions{})
+	elapsed := time.Since(start)
+	if elapsed < 500*time.Millisecond || elapsed >= 3*time.Second {
+		t.Fatalf("started after %s, want at least 500ms and less than 3s", elapsed)
+	}
+}
+
+func TestRedisStartupGivesUpWhenEveryAnswerIsSlow(t *testing.T) {
+	redis := miniredis.RunT(t)
+	handshakes := slowEveryAnswer(redis, 700*time.Millisecond)
+	cfg := redisConfig(t, "redis://"+redis.Addr())
+	start := time.Now()
+	app, err := NewWithError(cfg, Dependencies{})
+	elapsed := time.Since(start)
+	if app != nil || err == nil || err.Error() != "redis startup ping failed" {
+		t.Fatalf("app=%v err=%v", app, err)
+	}
+	// One patient ping with a read timeout of 3 seconds opens one connection.
+	// Asking again opens a new one after each timeout.
+	if handshakes.Load() < 2 {
+		t.Fatalf("handshakes=%d, want at least 2, one for each attempt", handshakes.Load())
+	}
+	if elapsed < 2500*time.Millisecond || elapsed > 3500*time.Millisecond {
+		t.Fatalf("gave up after %s, want 2.5s to 3.5s", elapsed)
+	}
+}
+
+func TestRedisStartupPausesWhenTheClientAnswersFromAStoredError(t *testing.T) {
+	// The server accepts connections and never answers the TLS handshake, so
+	// each dial times out. With one connection and one dial attempt, the pool
+	// then returns its stored error without dialing.
+	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var held []net.Conn
+	var mu sync.Mutex
+	go func() {
+		for {
+			conn, err := listener.Accept()
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			held = append(held, conn)
+			mu.Unlock()
+		}
+	}()
+	t.Cleanup(func() {
+		_ = listener.Close()
+		mu.Lock()
+		defer mu.Unlock()
+		for _, conn := range held {
+			_ = conn.Close()
+		}
+	})
+	client, err := newRedisClient(config.Redis{URL: "rediss://" + listener.Addr().String() + "?pool_size=1&dialer_retries=1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = client.Close() })
+	var attempts atomic.Int64
+	client.AddHook(redisAttemptCounter{&attempts})
+	ctx, cancel := context.WithTimeout(t.Context(), 3*time.Second)
+	defer cancel()
+	if err := pingRedis(ctx, client); err == nil {
+		t.Fatal("the check passed against a server that never answers")
+	}
+	// A pause follows each attempt, so no more than 3 seconds divided by the
+	// pause fit, whatever the speed of the machine.
+	if got, limit := attempts.Load(), int64(3*time.Second/redisStartupPause); got > limit {
+		t.Fatalf("attempts=%d, want at most %d", got, limit)
+	}
+}
+
+type redisAttemptCounter struct{ attempts *atomic.Int64 }
+
+func (redisAttemptCounter) DialHook(next redisclient.DialHook) redisclient.DialHook { return next }
+
+func (c redisAttemptCounter) ProcessHook(next redisclient.ProcessHook) redisclient.ProcessHook {
+	return func(ctx context.Context, cmd redisclient.Cmder) error {
+		c.attempts.Add(1)
+		return next(ctx, cmd)
+	}
+}
+
+func (redisAttemptCounter) ProcessPipelineHook(next redisclient.ProcessPipelineHook) redisclient.ProcessPipelineHook {
+	return next
+}
+
+func TestRedisStartupDoesNotRepeatAnErrorReply(t *testing.T) {
+	redis := miniredis.RunT(t)
+	var pings atomic.Int32
+	redis.Server().SetPreHook(func(peer *server.Peer, cmd string, _ ...string) bool {
+		if !strings.EqualFold(cmd, "PING") {
+			return false
+		}
+		pings.Add(1)
+		peer.WriteError("ERR unavailable")
+		return true
+	})
+	cfg := redisConfig(t, "redis://"+redis.Addr())
+	app, err := NewWithError(cfg, Dependencies{})
+	if app != nil || err == nil || err.Error() != "redis startup ping failed" || pings.Load() != 1 {
+		t.Fatalf("app=%v err=%v pings=%d, want one ping", app, err, pings.Load())
+	}
+}
+
+func TestRedisScriptTimeoutIsNotRepeatedAtRunTime(t *testing.T) {
+	redis := miniredis.RunT(t)
+	cfg := redisConfig(t, "redis://"+redis.Addr())
+	app := newTestApp(t, cfg, nil, nil)
+	t.Cleanup(func() { _ = app.Shutdown() })
+	var scripts atomic.Int32
+	redis.Server().SetPreHook(func(_ *server.Peer, cmd string, _ ...string) bool {
+		if isScriptCall(cmd) {
+			scripts.Add(1)
+			time.Sleep(700 * time.Millisecond)
+		}
+		return false
+	})
+	resp, body := call(t, app, "GET", "/api/v1/topics", "", nil)
+	if resp.StatusCode != http.StatusServiceUnavailable || resp.Header.Get("Retry-After") != "1" || scripts.Load() != 1 {
+		t.Fatalf("status=%d Retry-After=%q scripts=%d body=%s", resp.StatusCode, resp.Header.Get("Retry-After"), scripts.Load(), body)
 	}
 }
 
