@@ -32,21 +32,11 @@ The server implements a bounded shutdown lifecycle over standard I/O:
 - Stdin `EOF` exits 0.
 - A second signal terminates immediately.
 
-### In-process Streamable HTTP
-
-`internal/mcpserver.NewStreamableHTTPHandler` constructs an `http.Handler` for in-process use with the four curriculum tools. The handler accepts POST with `Mcp-Protocol-Version: 2026-07-28` and the corresponding JSON-RPC request metadata. It can return JSON or request-scoped SSE. The handler allows an absent `Origin` and checks that a supplied origin matches the request scheme and host. [MCP Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http)
-
-Reuse one handler across requests to share the `LLM_MAX_CONCURRENCY` limit and `LLM_QUEUE_TIMEOUT`. Requests have a 4 MiB body limit. Closing a response cancels reasoning and graph traversal for that request. The fixed HTTP registry advertises tool discovery and invocation. The hosting `http.Server` owns graceful shutdown and drains active requests.
-
-Hosts that manage a live curriculum can use `NewStreamableHTTPHandlerWithCurriculum` to share its snapshots across the same tool registry.
-
-Response writes use the configured HTTP write timeout (`REQUEST_TIMEOUT + 10s`). Middleware that wraps the response writer must forward `SetWriteDeadline` or provide `Unwrap` so the handler can reach the underlying writer. The handler returns HTTP 500 before dispatch if it cannot set the deadline. [Go `http.ResponseController`](https://pkg.go.dev/net/http#ResponseController)
-
 ### Remote endpoint
 
-`axiom-server mcp-http` serves the four tools to remote callers over the stateless Streamable HTTP binding of protocol revision 2026-07-28. The ordinary HTTP server and `axiom-server mcp` never open this listener, and stopping the command withdraws remote access. [MCP Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) · [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization)
+`axiom-server mcp-http` serves the four tools to remote callers over the stateless Streamable HTTP binding of protocol revision 2026-07-28. The ordinary HTTP server and `axiom-server mcp` never open this listener, and stopping the command withdraws remote access. See [MCP Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) and [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
 
-The command checks its settings before it binds. It starts only with verified authentication, an enabled Redis tenant quota, TLS files, a public URL and a successful Redis check. Startup errors for MCP-specific settings name the setting and omit its value. [Remote endpoint settings](configuration.md#remote-mcp-endpoint)
+The command checks its settings before binding. It starts only with verified authentication, an enabled Redis tenant quota, TLS files, a public URL, and a successful Redis check. Startup errors for MCP-specific settings name the setting and omit its value. See [Remote endpoint settings](configuration.md#remote-mcp-endpoint).
 
 ```sh
 export AXIOM_AUTH_MODE=verified AXIOM_AUTH_ISSUER=https://issuer.example/tenant
@@ -57,33 +47,58 @@ export MCP_TLS_CERT_FILE=/etc/axiom/tls.crt MCP_TLS_KEY_FILE=/etc/axiom/tls.key
 ./axiom-server-launch mcp-http
 ```
 
-**Resource and audience.** `MCP_PUBLIC_URL` is both the resource identifier and the only accepted token audience. It is an absolute `https` URL with a lowercase host, no credentials, query or fragment, and the fixed path `/mcp`. `AXIOM_AUTH_AUDIENCE` stays the audience of the HTTP API and must differ, so a token issued for one cannot authorize the other. Issuer, key set, algorithms and claim mappings are the HTTP API's.
+#### Resource and audience
 
-**Discovery.** `GET` and `HEAD` `/.well-known/oauth-protected-resource/mcp` serve public RFC 9728 metadata with the exact `resource`, the configured issuer in `authorization_servers`, `scopes_supported` (`graph:read`, `plan:generate`) and `bearer_methods_supported` of `header`. A request with no credentials or one unsupported authentication scheme receives HTTP 401 with `WWW-Authenticate: Bearer resource_metadata="<metadata URL>"`. A Bearer token that fails verification receives the same challenge with `error="invalid_token"`. A malformed authorization header receives HTTP 400 with `invalid_request`. A client reads the metadata, requests a token for `resource` from the listed issuer and retries. [RFC 6750 §3.1](https://www.rfc-editor.org/rfc/rfc6750#section-3.1) · [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728)
+`MCP_PUBLIC_URL` is both the resource identifier and the only accepted token audience. It must be an absolute `https` URL with a lowercase host, no credentials, query, or fragment, and the fixed path `/mcp`. `AXIOM_AUTH_AUDIENCE` stays the HTTP API audience and must differ, so a token issued for one cannot authorize the other. Issuer, key set, algorithms, and claim mappings are shared with the HTTP API.
 
-**Scopes.** Authentication comes first. The server then decodes the request, checks the `Mcp-*` headers against the body and requires a scope for the decoded operation:
+#### Discovery and authentication
+
+`GET` and `HEAD` `/.well-known/oauth-protected-resource/mcp` serve public RFC 9728 metadata containing the exact `resource`, the configured issuer in `authorization_servers`, `scopes_supported` (`graph:read`, `plan:generate`), and `bearer_methods_supported` of `header`. A client reads the metadata, requests a token for `resource` from the listed issuer, and retries. See [RFC 6750 §3.1](https://www.rfc-editor.org/rfc/rfc6750#section-3.1) and [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728).
+
+- Missing credentials or one unsupported authentication scheme: HTTP 401 with `WWW-Authenticate: Bearer resource_metadata="<metadata URL>"`.
+- Bearer token failing verification: HTTP 401 with the same challenge plus `error="invalid_token"`.
+- Malformed authorization header: HTTP 400 with `invalid_request`.
+
+#### Scopes and methods
+
+Authentication runs first. The server then decodes the request, checks the `Mcp-*` headers against the body, and requires a scope for the decoded operation:
 
 | Operation | Required scope |
 |---|---|
 | `server/discover`, `tools/list` | Either `graph:read` or `plan:generate` |
-| `tools/call` for `list_topics`, `get_topic_path`, `get_cognitive_graph` | `graph:read` |
 | `tools/call` for `generate_study_plan` | `plan:generate` |
+| `tools/call` for `get_cognitive_graph`, `get_topic_path`, `list_topics` | `graph:read` |
 
-A caller without a sufficient scope receives HTTP 403 with `WWW-Authenticate: Bearer error="insufficient_scope", scope="<needed scope>", resource_metadata="<metadata URL>"`. Discovery and listing challenges ask for `graph:read`. Any other method or tool name, including `subscriptions/listen`, is refused with a JSON-RPC error before any work or quota use. Only `POST` is served at `/mcp`, besides CORS preflight `OPTIONS` from an allowed origin. Other methods return HTTP 405.
+A caller lacking a required scope receives HTTP 403 with `WWW-Authenticate: Bearer error="insufficient_scope", scope="<needed scope>", resource_metadata="<metadata URL>"`. Discovery and listing challenges ask for `graph:read`.
 
-**Origin and host.** A request without an `Origin` header, as a native client sends, is allowed. A supplied `Origin` must be a single value equal to an entry of `MCP_ALLOWED_ORIGINS` (default: the origin of `MCP_PUBLIC_URL`), or the request receives HTTP 403 before authentication, including requests for metadata. The listener, the protocol handler and the SDK check the same list, and allowed origins receive CORS response headers. A CORS preflight (`OPTIONS` with `Access-Control-Request-Method`) from an allowed origin returns HTTP 204 with the permitted method and headers and cannot invoke a tool. The `Host` header must name the public authority. Forwarded host, scheme and identity headers are ignored. A TLS-terminating proxy can relay to the TLS listener when it sends the expected `Host`.
+Any other method or tool name, including `subscriptions/listen`, is refused with a JSON-RPC error before any work or quota use. Only `POST` is served at `/mcp`, besides CORS preflight `OPTIONS` from an allowed origin. Other methods return HTTP 405.
 
-**Admission.** After the scope check, every operation passes the per-IP budget. Each tool invocation then uses exactly one unit of the issuer-and-tenant budget in the same Redis decision, so HTTP API and MCP requests from one tenant draw on one budget across all replicas. Discovery and listing use only the IP budget. A denial returns HTTP 429 with `Retry-After`; unavailable storage returns HTTP 503 with `Retry-After: 1`. The client IP is the direct peer unless `TRUSTED_PROXIES` lists it. [Shared tenant quotas](configuration.md#shared-tenant-quotas)
+#### Origin and host
 
-**Limits.** Bodies are read after authentication up to 4 MiB under the 10 second read timeout; a stalled body receives HTTP 408. Each authorized request is bounded by `REQUEST_TIMEOUT`, and response writes by `REQUEST_TIMEOUT + 10s`. A client that closes its request cancels only that request's reasoning. The response is JSON unless `Accept` ranks `text/event-stream` above `application/json`. The default Go client sends both with equal preference and receives JSON. Only protocol revision 2026-07-28 is supported; other versions receive an unsupported-version error that lists the supported one.
+A request without an `Origin` header, as a native client sends, is allowed. A supplied `Origin` must be a single value matching an entry of `MCP_ALLOWED_ORIGINS` (see [Remote MCP endpoint](configuration.md#remote-mcp-endpoint)). Any other `Origin` receives HTTP 403 before authentication, including requests for metadata.
 
-**Providers.** Model provider credentials stay on the host that runs the command and are never read from the caller.
+The listener, protocol handler, and SDK enforce the same origin list, and allowed origins receive CORS response headers. A CORS preflight (`OPTIONS` with `Access-Control-Request-Method`) from an allowed origin returns HTTP 204 with the permitted method and headers and cannot invoke a tool.
 
-**Curriculum reload.** With `GRAPH_RELOAD_ENABLED=true`, `SIGHUP` publishes a validated replacement from `GRAPH_FILE` for subsequent tool calls. [Curriculum rollout](operations.md#curriculum-rollout)
+The `Host` header must name the public authority. Forwarded host, scheme, and identity headers are ignored. A TLS-terminating proxy can relay to the TLS listener when it sends the expected `Host`.
 
-**Shutdown.** On the first `SIGINT` or `SIGTERM` the listener stops accepting connections, new tool calls are rejected, and admitted calls drain for `SHUTDOWN_TIMEOUT`. Calls still running one second before that deadline are canceled. A second signal ends the process at once.
+#### Admission
 
-**Privacy.** Access logs (`mcp.access`) hold the request ID, HTTP method, route, status, duration, client IP and, for authorized requests, the protocol method and tool name. Logs, errors, Redis keys and prompts never contain tokens or caller, tenant or issuer strings.
+After the scope check, every operation passes the per-IP budget. Each tool invocation also uses one unit of the issuer-and-tenant budget in the same Redis decision, so HTTP API and MCP requests from one tenant draw on one budget across all replicas. Discovery and listing use only the IP budget.
+
+A quota denial returns HTTP 429 with `Retry-After`. Unavailable storage returns HTTP 503 with `Retry-After: 1`. The client IP is the direct peer unless `TRUSTED_PROXIES` lists it. See [Shared tenant quotas](configuration.md#shared-tenant-quotas).
+
+#### Limits
+
+Bodies are read after authentication up to 4 MiB under the 10-second read timeout; a stalled body receives HTTP 408. Each authorized request is bounded by `REQUEST_TIMEOUT`, and response writes by `REQUEST_TIMEOUT + 10s`. A client closing its request cancels only that request's reasoning.
+
+The response is JSON unless `Accept` ranks `text/event-stream` above `application/json`. The default Go client sends both with equal preference and receives JSON. Only protocol revision 2026-07-28 is supported; other versions receive an unsupported-version error listing the supported revision.
+
+#### Providers, reload, shutdown, and privacy
+
+- **Providers**: Model provider credentials stay on the host running the command and are never read from the caller.
+- **Curriculum reload**: With `GRAPH_RELOAD_ENABLED=true`, `SIGHUP` publishes a validated replacement from `GRAPH_FILE` for subsequent tool calls (see [Curriculum rollout](operations.md#curriculum-rollout)).
+- **Shutdown**: On the first `SIGINT` or `SIGTERM`, the listener stops accepting connections, new tool calls are rejected, and admitted calls drain for `SHUTDOWN_TIMEOUT`. Calls still running one second before that deadline are canceled. A second signal ends the process at once.
+- **Privacy**: Access logs (`mcp.access`) record request ID, HTTP method, route, status, duration, client IP, and—for authorized requests—the protocol method and tool name. Logs, errors, Redis keys, and prompts never contain tokens or caller, tenant, or issuer strings.
 
 ---
 
@@ -240,4 +255,18 @@ Interactive inspection and manual tool execution can be performed using the offi
 npx @modelcontextprotocol/inspector /absolute/path/axiom-server-launch mcp
 ```
 
-Set `BAML_LIBRARY_PATH`, `BAML_LIBRARY_DISABLE_DOWNLOAD=true`, and your provider settings in the launching shell. [Server Execution](#server-execution).
+Set `BAML_LIBRARY_PATH`, `BAML_LIBRARY_DISABLE_DOWNLOAD=true`, and your provider settings in the launching shell. See [Server Execution](#server-execution).
+
+---
+
+## For maintainers
+
+### In-process Streamable HTTP
+
+`internal/mcpserver.NewStreamableHTTPHandler` constructs an `http.Handler` for in-process use with the four curriculum tools. It accepts `POST` with `Mcp-Protocol-Version: 2026-07-28` and the corresponding JSON-RPC request metadata, returning JSON or request-scoped SSE. It allows an absent `Origin` and checks that a supplied origin matches the request scheme and host. See [MCP Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http).
+
+Reuse one handler across requests to share `LLM_MAX_CONCURRENCY` and `LLM_QUEUE_TIMEOUT`. Requests have a 4 MiB body limit. Closing a response cancels reasoning and graph traversal for that request. The fixed HTTP registry advertises tool discovery and invocation. The hosting `http.Server` owns graceful shutdown and drains active requests.
+
+Hosts managing a live curriculum can use `NewStreamableHTTPHandlerWithCurriculum` to share snapshots across the same tool registry.
+
+Response writes use the configured HTTP write timeout (`REQUEST_TIMEOUT + 10s`). Middleware wrapping the response writer must forward `SetWriteDeadline` or provide `Unwrap` so the handler can reach the underlying writer. If the handler cannot set the deadline, it returns HTTP 500 before dispatch. See [Go `http.ResponseController`](https://pkg.go.dev/net/http#ResponseController).
