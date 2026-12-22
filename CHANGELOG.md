@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Add `prerequisites_missing` to `_meta` in plan answers over HTTP and MCP. It counts the prerequisites that were requested from the model and have no study item, and is left out when zero. The plan is still returned. The service also writes a `stage.validation` warning with the count and adds it to the new counter `axiom_plan_prerequisites_missing_total`. See [POST /api/v1/adaptive-plan](docs/api.md#post-apiv1adaptive-plan).
 - Log one `WARN` record, `llm.api_key.plaintext`, at startup in the HTTP API, `mcp` and `mcp-http` when a model provider sends an API key over `http://` to a non-loopback `LLM_BASE_URL`. The record names `LLM_BASE_URL` without the address, host or key, and startup accepts the configuration as before. See [Model provider settings](docs/configuration.md#model-provider-settings).
+- Limit the `MCP_METRICS_ADDR` listener of `axiom-server mcp-http` to at most 16 open connections at a time; further connections wait until one closes. See [Remote MCP metrics](docs/deployment.md#remote-mcp-metrics).
 
 ### Changed
 

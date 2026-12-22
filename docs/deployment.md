@@ -628,6 +628,7 @@ scrape_configs:
 
 - The response holds no token, issuer, tenant, caller or learner value.
 - Scrapes use no request budget and write no access record.
+- The listener accepts at most 16 open connections at a time; further connections wait until one closes. A connection without a complete request closes after 10 seconds, an idle one after a minute. A client that holds 16 connections can delay the scraper, so let only the scraper reach the port. Limits for each client of the TLS listener belong in the reverse proxy or firewall.
 - An address that cannot be bound stops startup with exit code 1. The `error` of `server.failed` then starts with `metrics listen:`.
 - During shutdown the listener answers until admitted tool calls have drained. It then closes every connection at once, so a slow scraper does not delay shutdown.
 
