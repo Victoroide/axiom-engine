@@ -1,24 +1,26 @@
 # API Reference
 
-AxiomEngine provides HTTP endpoints for generating adaptive study plans, visualizing student cognitive states, inspecting API schemas, and verifying process health.
+AxiomEngine provides HTTP endpoints for adaptive study plans, student cognitive states, API schemas, and process health.
 
-When `SWAGGER_ENABLED=true` (the default), interactive documentation is available at `/swagger/index.html` and the specification is served at `/swagger/doc.json`. Machine-readable operation schemas are maintained in [docs/swagger.yaml](swagger.yaml).
+When `SWAGGER_ENABLED=true`, interactive documentation is available at `/swagger/index.html` and the specification is served at `/swagger/doc.json` (see [Configuration](configuration.md#environment-variables)). Machine-readable operation schemas are maintained in [docs/swagger.yaml](swagger.yaml).
 
 ---
 
 ## Authentication
 
-API routes use shared-token authentication by default. Set `AXIOM_AUTH_MODE=verified` for signed access tokens. With the mode unset, `AXIOM_AUTH_DISABLED=true` makes API routes public and emits the startup warning `auth.disabled`. The server validates these settings before binding. [Configuration reference](configuration.md#verified-http-authentication)
+API routes use shared-token authentication by default. Set `AXIOM_AUTH_MODE=verified` for signed access tokens. With `AXIOM_AUTH_MODE` unset, `AXIOM_AUTH_DISABLED=true` makes API routes public and emits the startup warning `auth.disabled`. The server validates these settings before binding. See [Verified HTTP authentication](configuration.md#verified-http-authentication).
+
+The `/livez`, `/readyz`, and `/health` routes, enabled Swagger and metrics routes, and CORS preflight for allowed origins bypass authentication.
 
 ### Shared mode
 
-Callers may supply the internal token using either of two headers:
+Callers can supply the internal token in either header:
 - `X-Internal-Token: <token>`
 - `Authorization: Bearer <token>`
 
-During rotation the service also accepts the token configured in `AXIOM_INTERNAL_TOKEN_PREVIOUS` (see [Token rotation](deployment.md#token-rotation)). The presented token is compared with every configured token.
+During rotation the service also accepts `AXIOM_INTERNAL_TOKEN_PREVIOUS` (see [Token rotation](deployment.md#token-rotation)). The presented token is compared with every configured token.
 
-Header verification checks `X-Internal-Token` first, then falls back to `Authorization: Bearer <token>` with a case-insensitive `Bearer` scheme check. Verification computes SHA-256 digests and performs a constant-time comparison (`crypto/subtle.ConstantTimeCompare`) in `internalTokenMiddleware` (`internal/server/server.go`). Requests that omit the token or provide a mismatched value receive HTTP 401 Unauthorized:
+Header verification checks `X-Internal-Token` first, then falls back to `Authorization: Bearer <token>` with a case-insensitive `Bearer` scheme check. Verification computes SHA-256 digests and runs a constant-time comparison (`crypto/subtle.ConstantTimeCompare`) in `internalTokenMiddleware` (`internal/server/server.go`). Missing or mismatched tokens receive HTTP 401 Unauthorized:
 
 ```json
 {
@@ -29,35 +31,33 @@ Header verification checks `X-Internal-Token` first, then falls back to `Authori
 
 ### Verified mode
 
-Send exactly one `Authorization: Bearer <access-token>` header. The service returns HTTP 401 `unauthorized` with a Bearer challenge for missing, invalid, duplicate, combined or conflicting credentials, including any `X-Internal-Token` header. It takes tenant, caller and scopes from the verified claims and ignores caller-supplied identity headers. [Bearer challenges](https://www.rfc-editor.org/rfc/rfc6750.html#section-3)
+Send exactly one `Authorization: Bearer <access-token>` header. Missing, invalid, duplicate, combined, or conflicting credentials—including any `X-Internal-Token` header or received `X-Internal-Token` trailer—return HTTP 401 `unauthorized` with details `missing or invalid access token` and a `WWW-Authenticate: Bearer` challenge. The server takes tenant, caller, and scopes from the verified claims and ignores caller-supplied identity headers. See [Bearer challenges](https://www.rfc-editor.org/rfc/rfc6750.html#section-3).
 
 | Required scope | Operations |
 |---|---|
-| `graph:read` | `GET` and `HEAD` for `/api/v1/topics`, `/api/v1/topics/{topic}/path` and `/api/v1/tutor/student/{student_id}/cognitive-graph` |
+| `graph:read` | `GET` and `HEAD` for `/api/v1/topics`, `/api/v1/topics/{topic}/path`, and `/api/v1/tutor/student/{student_id}/cognitive-graph` |
 | `plan:generate` | `POST /api/v1/adaptive-plan` and `POST /api/v1/adaptive-plan/stream` |
 
-Scope matching is exact and case-sensitive. A valid token that lacks the required scope receives HTTP 403 `insufficient_scope` and a Bearer challenge naming that scope. The server rejects credentials or scopes before charging the IP budget, checking replay or opening an event stream. The calling platform authorizes access to each learner.
+Scope matching is exact and case-sensitive. A valid token lacking the required scope receives HTTP 403 `insufficient_scope`, details `access token lacks the required scope`, and a Bearer challenge naming that scope. The server rejects credentials or scopes before charging the IP budget, checking replay, or opening an event stream. The calling platform authorizes access to each learner.
 
-A received `X-Internal-Token` trailer also counts as a conflicting credential. If verification ends when the client disconnects, the server handles it as HTTP 408 `request_timeout`. If shutdown cancels verification, it returns HTTP 503 `service_unavailable` with `Retry-After: 1`.
+If verification ends because the client disconnects, the server returns HTTP 408 `request_timeout` with details `request canceled`. If shutdown cancels verification, the server returns HTTP 503 `service_unavailable` with details `server shutting down` and `Retry-After: 1`.
 
 In Swagger UI, use `InternalToken` with the shared-token header or enter the full `Bearer <token>` value under `BearerAuth`. Verified mode uses `BearerAuth` alone.
-
-The `/livez`, `/readyz` and `/health` routes, enabled Swagger and metrics routes, and CORS preflight for allowed origins bypass authentication.
 
 ---
 
 ## Rate Limiting
 
-API routes use a sliding window keyed by client IP with a default budget of 50 requests per minute. With `REDIS_URL`, Redis tracks whole-second windows atomically using server time. Otherwise each replica tracks its own window. The server checks credentials and any required scopes before the limiter. Limit unauthenticated traffic at a reverse proxy or WAF if needed. [Configuration reference](configuration.md#environment-variables)
+API routes enforce a sliding-window budget per client IP configured by `RATE_LIMIT_MAX` and `RATE_LIMIT_WINDOW` (see [Configuration](configuration.md#environment-variables)). The server checks credentials and required scopes before the limiter, so HTTP 401 and 403 return before admission. Limit unauthenticated traffic at a reverse proxy or WAF if needed.
 
-Rate limits are evaluated per process replica when `REDIS_URL` is unset, so budgets are never shared across instances. When `REDIS_URL` is configured, rate-limit buckets are stored in Redis under key prefix `axiom:rate:` and shared across all replicas (see [Replicas and shared storage](deployment.md#replicas-and-shared-storage)). If Redis becomes unavailable at runtime, the limiter fails closed: requests return HTTP 503 `service_unavailable` with `Retry-After: 1`.
+When `REDIS_URL` is configured, Redis tracks whole-second windows atomically using server time under key prefix `axiom:rate:` and shares buckets across all replicas (see [Replicas and shared storage](deployment.md#replicas-and-shared-storage)). When `REDIS_URL` is unset, each process replica tracks its own in-memory window and budgets are never shared across instances. If Redis becomes unavailable at runtime, the limiter fails closed with HTTP 503 `service_unavailable`, details `rate limit storage temporarily unavailable`, and `Retry-After: 1`.
 
 Both in-memory and Redis limiters key requests by client IP using the same rules:
-- **IPv4**: Individual IPv4 addresses maintain separate rate-limit buckets. IPv4-mapped IPv6 addresses (`::ffff:x.x.x.x`) are unmapped and share the canonical IPv4 bucket.
-- **IPv6**: Client IPv6 addresses are masked to their `/64` subnet prefix, grouping callers within the same `/64` subnet into a shared bucket.
-- **Reverse proxies**: Client IP addresses are resolved from `X-Forwarded-For` only when the remote peer is recognized as a trusted proxy via `TRUSTED_PROXIES`. Untrusted proxy headers are ignored.
+- **IPv4**: Individual IPv4 addresses maintain separate buckets. IPv4-mapped IPv6 addresses (`::ffff:x.x.x.x`) are unmapped and share the canonical IPv4 bucket.
+- **IPv6**: Client IPv6 addresses are masked to their `/64` subnet prefix, grouping callers in the same `/64` subnet into one bucket.
+- **Reverse proxies**: Client IP addresses are resolved from `X-Forwarded-For` only when the remote peer is in `TRUSTED_PROXIES`. Untrusted proxy headers are ignored.
 
-When a client exceeds `RATE_LIMIT_MAX` requests within `RATE_LIMIT_WINDOW`, the server returns HTTP 429 Too Many Requests:
+Exceeding `RATE_LIMIT_MAX` within `RATE_LIMIT_WINDOW` returns HTTP 429 Too Many Requests with `Retry-After` in whole seconds:
 
 ```json
 {
@@ -66,20 +66,28 @@ When a client exceeds `RATE_LIMIT_MAX` requests within `RATE_LIMIT_WINDOW`, the 
 }
 ```
 
-Responses that pass IP admission carry `X-RateLimit-Limit`, `X-RateLimit-Remaining` and `X-RateLimit-Reset`. Both kinds of HTTP 429 response carry `Retry-After` in seconds. The server returns HTTP 401 and 403 before admission.
+Responses passing IP admission carry `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset`. Public health probes, Swagger documentation, enabled Prometheus metrics, and CORS preflight bypass IP and tenant budgets.
 
-With [shared tenant quotas](configuration.md#shared-tenant-quotas) enabled, each admitted graph read, JSON plan attempt (including replay), or SSE plan request consumes one tenant unit. Each stream or multi-topic plan consumes a single unit. An IP rejection consumes zero tenant units. A tenant rejection retains the IP charge and IP headers. Once admitted, client errors, cancellation and provider failures retain their charges. Tenant exhaustion returns the same HTTP 429 envelope. With the shared Redis limiter, `Retry-After` is the number of whole seconds until a retry can be admitted, provided no other request uses the budget first. A tenant storage failure returns HTTP 503 with `Retry-After: 1` and the admitted IP headers.
-
-Public health probes, Swagger documentation, enabled Prometheus metrics and CORS preflight bypass both budgets.
+With [shared tenant quotas](configuration.md#shared-tenant-quotas) enabled:
+- Each admitted graph read, JSON plan attempt (including replay), or SSE plan request consumes one tenant unit. Each stream or multi-topic plan consumes a single unit.
+- An IP rejection consumes zero tenant units. A tenant rejection retains the IP charge and IP headers and returns the same HTTP 429 envelope with `Retry-After`.
+- Once admitted, client errors, cancellation, and provider failures retain their charges.
+- With Redis, `Retry-After` is the whole seconds until a retry can be admitted, provided no other request uses the budget first.
+- A tenant storage failure returns HTTP 503 `service_unavailable` with details `rate limit storage temporarily unavailable`, `Retry-After: 1`, and the admitted IP headers.
 
 ---
 
 ## Common Headers
 
-- `X-Request-ID`: Client-provided correlation identifier. The server accepts and echoes client-supplied values matching `^[A-Za-z0-9._:-]{1,128}$`. Missing or invalid values—including identifiers exceeding 128 characters, containing whitespace, punctuation outside that character set, or non-ASCII characters—are replaced by a generated 43-character URL-safe random token when request-ID middleware runs. Responses produced by the application, including 400, 404, 405, 413, 431 and 501 errors, echo the resolved `X-Request-ID`, and access and error logs use the same value. Requests whose method the router does not implement (for example `PROPFIND`) return HTTP 501 with `Content-Type: application/json; charset=utf-8`, the body `{"error":"not_implemented","details":"Not Implemented"}`, `X-Request-ID`, and the same security headers as other responses (such as `X-Content-Type-Options: nosniff` and `X-Frame-Options: SAMEORIGIN`); valid client IDs are echoed, otherwise a fallback UUID is generated.
-- `Content-Type`: Required for requests with a payload. Endpoints expecting JSON require a media type of `application/json` parsed via MIME media type rules; optional parameters such as `charset=utf-8` are accepted. Missing, malformed, or non-JSON media types return HTTP 415 `unsupported_media_type` with details `Content-Type must be application/json`. Standard API responses return `application/json; charset=utf-8`; accepted streaming requests (`POST /api/v1/adaptive-plan/stream`) return `text/event-stream`, while errors occurring before streaming begins return standard `application/json; charset=utf-8` error envelopes.
-- `Idempotency-Key`: Optional client request header on `POST /api/v1/adaptive-plan` containing 1 to 255 visible ASCII characters (`0x21`–`0x7E`) enabling idempotent execution and response replay.
-- `Idempotent-Replayed`: Response header with value `true` present when an adaptive plan response is served from the idempotency cache rather than newly generated.
+- `X-Request-ID`: Client-provided correlation identifier matching `^[A-Za-z0-9._:-]{1,128}$`.
+  - Missing or invalid values (over 128 characters, whitespace, disallowed punctuation, or non-ASCII characters) are replaced by a generated 43-character URL-safe random token in request-ID middleware.
+  - Application responses—including 400, 404, 405, 413, 431, and 501—echo the resolved `X-Request-ID`, and access and error logs record the same value.
+  - Methods the router does not implement (for example `PROPFIND`) return HTTP 501 with `Content-Type: application/json; charset=utf-8`, body `{"error":"not_implemented","details":"Not Implemented"}`, `X-Request-ID` (echoing valid client IDs or generating a fallback UUID), and standard security headers such as `X-Content-Type-Options: nosniff` and `X-Frame-Options: SAMEORIGIN`.
+- `Content-Type`: Required for requests with a payload.
+  - JSON endpoints require media type `application/json` parsed by MIME rules; optional parameters such as `charset=utf-8` are accepted. Missing, malformed, unsupported charset, or non-JSON media types return HTTP 415 `unsupported_media_type` with details `Content-Type must be application/json`.
+  - Standard API responses return `application/json; charset=utf-8`. Accepted streaming requests (`POST /api/v1/adaptive-plan/stream`) return `text/event-stream`, while errors before streaming starts return `application/json; charset=utf-8`.
+- `Idempotency-Key`: Optional request header on `POST /api/v1/adaptive-plan` containing 1 to 255 visible ASCII characters (`0x21`–`0x7E`) for idempotent execution and response replay.
+- `Idempotent-Replayed`: Response header with value `true` when an adaptive plan response is served from the idempotency cache instead of newly generated.
 
 ---
 
@@ -94,105 +102,107 @@ Error responses written by the application use the standard `domain.ErrorRespons
 }
 ```
 
-The `details` field provides context when available and is omitted when empty. Unknown topic values echoed in validation error details are quoted using Go string escaping (`strconv.Quote`), which escapes non-printable characters, format characters, and invalid bytes while leaving printable Unicode intact. Each echoed value is capped to a 128-rune prefix, followed by `…` after the closing quote if truncated. Validation messages display at most ten unknown topics, appending ` (+N more)` when more remain. The same quoting and 128-rune boundary apply to unknown `target_topic` error details. All HTTP 503 `service_unavailable` responses include an integer `Retry-After` header indicating the backoff duration in seconds.
+The `details` field provides context when available and is omitted when empty. Every HTTP 503 `service_unavailable` response includes an integer `Retry-After` header indicating backoff in seconds.
+
+Unknown topic values echoed in validation error details follow bounded quoting rules:
+- Values are quoted with Go string escaping (`strconv.Quote`), escaping non-printable characters, format characters, and invalid bytes while keeping printable Unicode intact.
+- Each echoed value is capped at a 128-rune prefix, followed by `…` after the closing quote if truncated.
+- Validation messages display at most ten unknown topics and append ` (+N more)` when more remain.
+- The same quoting and 128-rune cap apply to unknown `target_topic` details.
 
 ### Error Codes and HTTP Statuses
 
-| HTTP Status | Error Code (`error`) | Description | Trigger |
-|---|---|---|---|
-| `400 Bad Request` | `invalid_request_body` | Request body fails JSON parsing or strict schema decoding | Malformed JSON, non-object body, trailing tokens, unknown or duplicate fields, case mismatches, or null array elements |
-| `400 Bad Request` | `invalid_idempotency_key` | Invalid `Idempotency-Key` header | Key contains non-visible characters, whitespace, or is outside 1–255 characters |
-| `400 Bad Request` | `validation_error` | Request payload fails schema validation | Missing required fields, invalid VARK profile, too many topics, or contradictory topic history |
-| `400 Bad Request` | `bad_request` | Generic client error | Malformed HTTP request, query parameters, or path encoding |
-| `401 Unauthorized` | `unauthorized` | Token authentication failure | Missing or invalid credentials for the configured mode. Verified mode also rejects duplicate, combined or conflicting headers. |
-| `403 Forbidden` | `insufficient_scope` | The verified caller lacks the required scope | A valid access token omits the required `graph:read` or `plan:generate` scope. |
-| `404 Not Found` | `not_found` | Resource does not exist | Unmatched route path |
-| `405 Method Not Allowed` | `method_not_allowed` | HTTP method not supported | Unsupported HTTP verb on an existing path |
-| `408 Request Timeout` | `request_timeout` | Request read deadline exceeded or client canceled | Request not read within the 10 s read timeout, or the client canceled the request (details `request canceled`) |
-| `409 Conflict` | `idempotency_key_in_progress` | Concurrent request with same idempotency key | A request with this `Idempotency-Key` is currently in progress (`Retry-After: 1`) |
-| `413 Payload Too Large` | `payload_too_large` | Request body exceeds limit | Inbound payload exceeds the 64 KiB (65,536 bytes) limit |
-| `415 Unsupported Media Type` | `unsupported_media_type` | Media type not supported | Missing, malformed, unsupported charset, or non-JSON `Content-Type` header on `POST /api/v1/adaptive-plan` requests |
-| `422 Unprocessable Entity` | `validation_error` | Concept not found in knowledge graph | One or more topics in `failed_topics`, `mastered_topics`, `topics`, `mastered`, or `target_topic` do not exist, or unresolvable topic in `GET /api/v1/topics/{topic}/path` |
-| `422 Unprocessable Entity` | `curriculum_context_too_large` | Curriculum context exceeds the prompt budget | The complete neighborhood or prerequisite order exceeds an edge, entry, per-topic byte or request byte limit |
-| `422 Unprocessable Entity` | `idempotency_key_mismatch` | Idempotency key reused with different payload | The same `Idempotency-Key` was submitted with a different request body fingerprint |
-| `429 Too Many Requests` | `rate_limit_exceeded` | Request rate limit exceeded | The IP budget or the enabled tenant budget is exhausted |
-| `431 Request Header Fields Too Large` | `request_header_fields_too_large` | Request header fields exceed limit | Inbound request headers exceed the server header limit |
-| `500 Internal Server Error` | `internal_error` | Unhandled server error | Unexpected internal failure or recovered panic |
-| `501 Not Implemented` | `not_implemented` | HTTP method not implemented | Method outside the router's configured method set, such as `PROPFIND` |
-| `502 Bad Gateway` | `bad_gateway` | Upstream model failure or missing topic item | The model provider failed, its reply could not be parsed, or no usable item was returned for a requested topic |
-| `503 Service Unavailable` | `service_unavailable` | Shared storage unavailable | Redis rate-limit or idempotency storage unavailable (`Retry-After: 1`, details `rate limit storage temporarily unavailable` or `request storage temporarily unavailable`) |
-| `503 Service Unavailable` | `service_unavailable` | Circuit breaker open | Upstream planner circuit tripped due to consecutive failures (`Retry-After: 15`, details `reasoning temporarily unavailable`; `Retry-After: 1` while the circuit is half-open and its probe requests are in flight) |
-| `503 Service Unavailable` | `service_unavailable` | Concurrency limit reached | No upstream slot became free within `LLM_QUEUE_TIMEOUT` (`Retry-After: 1`, details `reasoning temporarily unavailable`) |
-| `503 Service Unavailable` | `service_unavailable` | Upstream throttling | Upstream capacity limit or rate throttling (`Retry-After: 5`, details `upstream throttled`) |
-| `503 Service Unavailable` | `service_unavailable` | Server shutting down | In-flight request canceled during graceful shutdown (`Retry-After: 1`, details `server shutting down`) |
-| `504 Gateway Timeout` | `gateway_timeout` | Processing deadline exceeded | Pipeline execution exceeded `REQUEST_TIMEOUT` or `LLM_TIMEOUT` |
+| HTTP Status | Error Code (`error`) | Cause |
+|---|---|---|
+| `400 Bad Request` | `bad_request` | Malformed HTTP request, query parameters, path encoding, or disallowed trailers |
+| `400 Bad Request` | `invalid_idempotency_key` | `Idempotency-Key` has non-visible characters, whitespace, or length outside 1–255 |
+| `400 Bad Request` | `invalid_request_body` | Malformed JSON, non-object body, trailing tokens, schema mismatch, unknown or duplicate fields, case mismatch, or null array elements |
+| `400 Bad Request` | `validation_error` | Missing required fields, invalid VARK profile, invalid identifier, too many topics, repeated or out-of-set `target_topic`, or contradictory topic history |
+| `401 Unauthorized` | `unauthorized` | Missing or invalid credentials for the configured mode; verified mode also rejects duplicate, combined, or conflicting headers or trailers |
+| `403 Forbidden` | `insufficient_scope` | Valid verified access token omits the required `graph:read` or `plan:generate` scope |
+| `404 Not Found` | `not_found` | Unmatched route path |
+| `405 Method Not Allowed` | `method_not_allowed` | Unsupported HTTP verb on an existing path |
+| `408 Request Timeout` | `request_timeout` | Request not read within the 10 s read timeout, or client canceled the request |
+| `409 Conflict` | `idempotency_key_in_progress` | Concurrent request with the same `Idempotency-Key` is in progress |
+| `413 Payload Too Large` | `payload_too_large` | Inbound request body exceeds the 64 KiB (65,536 bytes) limit |
+| `415 Unsupported Media Type` | `unsupported_media_type` | Missing, malformed, unsupported charset, or non-JSON `Content-Type` on adaptive plan routes |
+| `422 Unprocessable Entity` | `curriculum_context_too_large` | Complete neighborhood or prerequisite order exceeds an edge, entry, per-topic byte, or request byte limit |
+| `422 Unprocessable Entity` | `idempotency_key_mismatch` | Same `Idempotency-Key` reused with a different request body fingerprint |
+| `422 Unprocessable Entity` | `validation_error` | Unknown topic in `failed_topics`, `mastered_topics`, `topics`, `mastered`, `target_topic`, or `/api/v1/topics/{topic}/path` |
+| `429 Too Many Requests` | `rate_limit_exceeded` | Client IP budget or enabled tenant budget is exhausted |
+| `431 Request Header Fields Too Large` | `request_header_fields_too_large` | Inbound request headers exceed the server header limit |
+| `500 Internal Server Error` | `internal_error` | Unexpected internal failure, recovered route panic, or recovered planner panic |
+| `501 Not Implemented` | `not_implemented` | Method outside the router's configured method set, such as `PROPFIND` |
+| `502 Bad Gateway` | `bad_gateway` | Model provider failed, reply could not be parsed, or no usable item was returned for a requested topic |
+| `503 Service Unavailable` | `service_unavailable` | Shared storage unavailable, open or saturated half-open circuit breaker, concurrency queue timeout, upstream throttling, or server shutdown |
+| `504 Gateway Timeout` | `gateway_timeout` | Pipeline execution exceeded `REQUEST_TIMEOUT` or `LLM_TIMEOUT` |
 
-404, 405 and 501 can occur on any path. Swagger 2.0 attaches responses only to declared operations, so these three appear here but not in `docs/swagger.yaml`.
+#### Details and Retry-After by status
+
+- **400 `invalid_idempotency_key`**: details `Idempotency-Key must contain 1 to 255 visible ASCII characters`; no `Retry-After`.
+- **401 `unauthorized`**: details `missing or invalid internal token` (shared mode) or `missing or invalid access token` with `WWW-Authenticate: Bearer` (verified mode); no `Retry-After`.
+- **403 `insufficient_scope`**: details `access token lacks the required scope` with `WWW-Authenticate: Bearer error="insufficient_scope", scope="<scope>"`; no `Retry-After`.
+- **408 `request_timeout`**: details `Request Timeout` (10 s read deadline exceeded) or `request canceled` (client canceled the request); no `Retry-After`.
+- **409 `idempotency_key_in_progress`**: details `request with this Idempotency-Key is still in progress`; `Retry-After: 1`.
+- **415 `unsupported_media_type`**: details `Content-Type must be application/json`; no `Retry-After`.
+- **422 `curriculum_context_too_large`**: details `curriculum context exceeds the prompt budget`; no `Retry-After`.
+- **422 `idempotency_key_mismatch`**: details `Idempotency-Key was used with a different request body`; no `Retry-After`.
+- **429 `rate_limit_exceeded`**: details `too many requests`; `Retry-After` in whole seconds.
+- **500 `internal_error`**: details `Internal Server Error` (route error or recovered route panic) or `reasoning failed` (pipeline failure or recovered planner panic); no `Retry-After`.
+- **501 `not_implemented`**: details `Not Implemented`; no `Retry-After`.
+- **502 `bad_gateway`**: details `model returned no usable item` (unparseable reply or no item for a requested topic) or `upstream reasoning failed` (other model provider failures); no `Retry-After`.
+- **503 `service_unavailable`**:
+  - Shared storage unavailable: `Retry-After: 1`; details `rate limit storage temporarily unavailable` (Redis rate-limit or tenant quota storage) or `request storage temporarily unavailable` (Redis idempotency storage).
+  - Circuit breaker open: `Retry-After: 15`, details `reasoning temporarily unavailable` (`Retry-After: 1` while half-open and probe requests are in flight).
+  - Concurrency limit reached (`LLM_QUEUE_TIMEOUT` exceeded): `Retry-After: 1`, details `reasoning temporarily unavailable`.
+  - Upstream throttling: `Retry-After: 5`, details `upstream throttled`.
+  - Server shutting down: `Retry-After: 1`, details `server shutting down`.
+- **504 `gateway_timeout`**: details `reasoning exceeded deadline`; no `Retry-After`.
+
+404, 405, and 501 can occur on any path. Swagger 2.0 attaches responses only to declared operations, so these three appear here and not in `docs/swagger.yaml`.
 
 The opt-in HTTP/1 listener can reject headers before the application runs. Native outcomes include plain-text 400 and 431, an empty 417 for an unsupported `Expect` value, and a connection close when incomplete headers reach the read deadline. Body read errors use the application JSON envelope. See [HTTP Listener](configuration.md#http-listener).
+
+### Common Responses
+
+Every endpoint below inherits the matching common responses and lists only its own status codes.
+
+All HTTP endpoints (`/livez`, `/readyz`, `/health`, `/swagger/*`, and all `/api/v1/*` routes) can return:
+- **400 Bad Request**: Malformed HTTP request (`bad_request`, details `Bad Request`, no `Retry-After`). Endpoints with payload or query validation list their route-specific 400 errors; `GET /api/v1/topics` and `GET /api/v1/topics/{topic}/path` have no route-specific 400 errors.
+- **408 Request Timeout**: Request not read within the 10 s read timeout (`request_timeout`, details `Request Timeout`, no `Retry-After`).
+- **413 Payload Too Large**: Request body exceeds 64 KiB (`payload_too_large`, no `Retry-After`).
+- **431 Request Header Fields Too Large**: Inbound request headers exceed the server limit (`request_header_fields_too_large`, no `Retry-After`).
+
+Protected `/api/v1/*` routes also share these responses (probes `/livez`, `/readyz`, `/health` and `/swagger/*` bypass authentication and rate limiting and never return 401, 403, or 429; probes do not list 500):
+- **401 Unauthorized**: Missing or invalid credentials for the configured mode (`unauthorized`, no `Retry-After`).
+- **403 Forbidden**: Verified access token lacks the route's required scope (`insufficient_scope`, no `Retry-After`: `plan:generate` for adaptive-plan routes; `graph:read` for topic and cognitive-graph routes).
+- **408 Request Timeout** (additional cause): Client canceled the request (`request_timeout`, details `request canceled`, no `Retry-After`).
+- **429 Too Many Requests**: IP budget or enabled tenant budget exceeded (`rate_limit_exceeded`, details `too many requests`, `Retry-After` in whole seconds).
+- **500 Internal Server Error**: Unexpected internal failure or recovered panic (`internal_error`, no `Retry-After`; details `Internal Server Error` for route errors, or `reasoning failed` for pipeline errors on adaptive-plan routes).
+
+503 Service Unavailable varies in body, causes, and `Retry-After` by endpoint, so each endpoint lists its own 503 behaviour. `/livez` and `/health` never return 503.
 
 ---
 
 ## Endpoints
 
-### GET /livez
+### Health Probes: GET /livez, GET /readyz, and GET /health
 
-Returns process liveness status, including during shutdown draining. Does not require authentication or evaluate downstream dependencies.
-
-- **Method**: `GET`
-- **Path**: `/livez`
-- **Headers**: None required
-- **Query Parameters**: None
-- **Request Body**: None
+The three health probes verify local process state without authentication, rate limiting, required headers, query parameters, request bodies, or upstream calls:
+- `GET /livez`: Returns process liveness, including during shutdown draining.
+- `GET /health`: Backwards-compatible alias of `/livez`.
+- `GET /readyz`: Returns local process readiness. During shutdown draining, returns HTTP 503 with `{"status":"draining"}` and no `Retry-After` header.
 
 #### Responses
 
-- **200 OK**: Process is alive and operational.
-- **400 Bad Request**: Malformed HTTP request.
-- **408 Request Timeout**: Request not read within the 10 s read timeout.
-- **413 Payload Too Large**: Request body exceeds 64 KiB.
-- **431 Request Header Fields Too Large**: Inbound request headers exceed the server limit.
+Inherits the all-endpoint [Common Responses](#common-responses) (400, 408, 413, 431). Does not return 401, 403, 429, or 500.
+
+- **200 OK**: `{"status":"ok"}` — process is alive and operational (`/livez`, `/health`) or ready to receive traffic (`/readyz`).
+- **503 Service Unavailable** (`/readyz` only): `{"status":"draining"}` during shutdown draining. `/livez` and `/health` never return 503.
 
 #### Example
 
-```sh
-curl -i http://localhost:8080/livez
-```
-
-Response:
-
-```http
-HTTP/1.1 200 OK
-Content-Type: application/json; charset=utf-8
-X-Request-ID: wBCIxn6xjS9w_vQuSjlaA0USEVwvW0UpBwrpQiyQh4c
-
-{"status":"ok"}
-```
-
----
-
-### GET /readyz
-
-Returns local process readiness without authorization or upstream calls. During shutdown draining, returns HTTP 503 with `{"status":"draining"}`.
-
-- **Method**: `GET`
-- **Path**: `/readyz`
-- **Headers**: None required
-- **Query Parameters**: None
-- **Request Body**: None
-
-#### Responses
-
-- **200 OK**: Process is ready to receive traffic.
-- **400 Bad Request**: Malformed HTTP request.
-- **408 Request Timeout**: Request not read within the 10 s read timeout.
-- **413 Payload Too Large**: Request body exceeds 64 KiB.
-- **431 Request Header Fields Too Large**: Inbound request headers exceed the server limit.
-- **503 Service Unavailable**: During shutdown draining, returns HTTP 503 with `{"status":"draining"}`.
-
-#### Examples
-
-Normal response:
+Normal response (`/livez`, `/health`, and ready `/readyz` return the same 200 body):
 
 ```sh
 curl -i http://localhost:8080/readyz
@@ -206,7 +216,7 @@ X-Request-ID: wBCIxn6xjS9w_vQuSjlaA0USEVwvW0UpBwrpQiyQh4c
 {"status":"ok"}
 ```
 
-Shutdown draining response:
+Shutdown draining response (`/readyz` only):
 
 ```http
 HTTP/1.1 503 Service Unavailable
@@ -214,42 +224,6 @@ Content-Type: application/json; charset=utf-8
 X-Request-ID: wBCIxn6xjS9w_vQuSjlaA0USEVwvW0UpBwrpQiyQh4c
 
 {"status":"draining"}
-```
-
----
-
-### GET /health
-
-Alias of `/livez` for backwards compatibility. Returns process liveness without requiring authorization.
-
-- **Method**: `GET`
-- **Path**: `/health`
-- **Headers**: None required
-- **Query Parameters**: None
-- **Request Body**: None
-
-#### Responses
-
-- **200 OK**: Process is alive and operational.
-- **400 Bad Request**: Malformed HTTP request.
-- **408 Request Timeout**: Request not read within the 10 s read timeout.
-- **413 Payload Too Large**: Request body exceeds 64 KiB.
-- **431 Request Header Fields Too Large**: Inbound request headers exceed the server limit.
-
-#### Example
-
-```sh
-curl -i http://localhost:8080/health
-```
-
-Response:
-
-```http
-HTTP/1.1 200 OK
-Content-Type: application/json; charset=utf-8
-X-Request-ID: wBCIxn6xjS9w_vQuSjlaA0USEVwvW0UpBwrpQiyQh4c
-
-{"status":"ok"}
 ```
 
 ---
