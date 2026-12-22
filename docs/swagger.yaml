@@ -489,7 +489,8 @@ paths:
           schema:
             $ref: '#/definitions/domain.ErrorResponse'
         "408":
-          description: Request not read within the 10 s read timeout
+          description: Request not read within the 10 s read timeout, or canceled
+            by the client
           headers:
             X-Request-ID:
               description: Resolved request correlation identifier
@@ -1280,7 +1281,8 @@ paths:
           schema:
             $ref: '#/definitions/domain.ErrorResponse'
         "408":
-          description: Request not read within the 10 s read timeout
+          description: Request not read within the 10 s read timeout, or canceled
+            by the client
           headers:
             X-Request-ID:
               description: Resolved request correlation identifier
