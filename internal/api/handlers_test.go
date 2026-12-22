@@ -324,3 +324,72 @@ func TestCognitiveGraphCancellation(t *testing.T) {
 		})
 	}
 }
+
+func TestRequestFailedLogLevels(t *testing.T) {
+	tests := []struct {
+		name           string
+		failure        error
+		wantStatus     int
+		wantErrorClass string
+		wantLevel      string
+	}{
+		{name: "408 canceled", failure: context.Canceled, wantStatus: http.StatusRequestTimeout, wantErrorClass: "request_timeout", wantLevel: "INFO"},
+		{name: "422 prompt budget", failure: &service.PromptBudgetError{}, wantStatus: http.StatusUnprocessableEntity, wantErrorClass: "curriculum_context_too_large", wantLevel: "INFO"},
+		{name: "503 throttled", failure: service.ErrThrottled, wantStatus: http.StatusServiceUnavailable, wantErrorClass: "service_unavailable", wantLevel: "WARN"},
+		{name: "503 circuit open", failure: service.ErrCircuitOpen, wantStatus: http.StatusServiceUnavailable, wantErrorClass: "service_unavailable", wantLevel: "WARN"},
+		{name: "500 internal error", failure: service.ErrPlannerPanic, wantStatus: http.StatusInternalServerError, wantErrorClass: "internal_error", wantLevel: "ERROR"},
+		{name: "502 bad gateway", failure: service.ErrUpstreamRejected, wantStatus: http.StatusBadGateway, wantErrorClass: "bad_gateway", wantLevel: "ERROR"},
+		{name: "504 gateway timeout", failure: context.DeadlineExceeded, wantStatus: http.StatusGatewayTimeout, wantErrorClass: "gateway_timeout", wantLevel: "ERROR"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, err := config.Load(func(k string) string {
+				if k == "AXIOM_AUTH_DISABLED" {
+					return "true"
+				}
+				return ""
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			var logs bytes.Buffer
+			logger := slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+			app := server.New(cfg, server.Dependencies{
+				Graph:  graph.NewInMemoryGraph(),
+				Logger: logger,
+				Planner: planner(func(_ context.Context, _ service.TopicRequest) ([]domain.PlanItem, error) {
+					return nil, tc.failure
+				}),
+			})
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/adaptive-plan", strings.NewReader(`{"vark_profile":"visual","failed_topics":["Recursion"]}`))
+			req.Header.Set("Content-Type", "application/json")
+			resp, err := app.Test(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			if resp.StatusCode != tc.wantStatus {
+				t.Fatalf("status = %d, want %d", resp.StatusCode, tc.wantStatus)
+			}
+			var found map[string]any
+			for _, line := range strings.Split(strings.TrimSpace(logs.String()), "\n") {
+				if line == "" {
+					continue
+				}
+				var rec map[string]any
+				if err := json.Unmarshal([]byte(line), &rec); err != nil {
+					t.Fatal(err)
+				}
+				if rec["msg"] == "request.failed" {
+					found = rec
+				}
+			}
+			if found == nil {
+				t.Fatalf("missing request.failed record in logs:\n%s", logs.String())
+			}
+			if found["level"] != tc.wantLevel || found["error_class"] != tc.wantErrorClass {
+				t.Fatalf("request.failed = %v, want level=%s error_class=%s", found, tc.wantLevel, tc.wantErrorClass)
+			}
+		})
+	}
+}

@@ -136,7 +136,14 @@ func (h *Handler) classifyPipelineError(ctx context.Context, requestID string, e
 		if errors.As(err, &topicErr) {
 			attrs = append(attrs, slog.String("topic", fmt.Sprintf("%.128s", topicErr.Topic)))
 		}
-		h.logger.LogAttrs(ctx, slog.LevelError, "request.failed", attrs...)
+		level := slog.LevelError
+		switch {
+		case failure.Status < fiber.StatusInternalServerError:
+			level = slog.LevelInfo
+		case failure.Status == fiber.StatusServiceUnavailable:
+			level = slog.LevelWarn
+		}
+		h.logger.LogAttrs(ctx, level, "request.failed", attrs...)
 	}
 	return pipelineFailure{status: failure.Status, envelope: failure.Response, retrySeconds: retrySeconds}
 }
