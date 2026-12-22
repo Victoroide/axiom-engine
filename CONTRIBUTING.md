@@ -161,9 +161,10 @@ Repository releases are automated through `.github/workflows/release.yml`.
 
 ### Release workflow
 
-1. **Dry-run verification**: before tagging a release, trigger the `Release` workflow via `workflow_dispatch` with `dry_run: true` (the default). Confirm that `Verify release` and both native platform builds, including container smoke tests, pass without publishing images or creating a GitHub release.
-2. **Tag creation**: create and push an annotated Git tag with a `v*` prefix (for example, `v0.1.0`) on a commit in `main`. The workflow verifies that the tag commit is an ancestor of `origin/main` (`git merge-base --is-ancestor "$GITHUB_SHA" origin/main`).
-3. **Publication**: pushing the tag starts publication automatically. Manual publication via `workflow_dispatch` with `dry_run: false` also works, but requires a `v*` tag whose commit is an ancestor of `main`; unmerged branches are rejected.
+1. **Release commit**: add the `## [X.Y.Z] - YYYY-MM-DD` section and its comparison links to [CHANGELOG.md](CHANGELOG.md), set `version` in [CITATION.cff](CITATION.cff), and update the install examples in [README.md](README.md) and [docs/deployment.md](docs/deployment.md) in one commit on `main`.
+2. **Dry-run verification**: before tagging a release, trigger the `Release` workflow via `workflow_dispatch` with `dry_run: true` (the default). Confirm that `Verify release` and both native platform builds, including container smoke tests, pass without publishing images or creating a GitHub release.
+3. **Tag creation**: create and push an annotated Git tag with a `v*` prefix (for example, `v0.1.0`) on a commit in `main`. The workflow verifies that the tag commit is an ancestor of `origin/main` (`git merge-base --is-ancestor "$GITHUB_SHA" origin/main`).
+4. **Publication**: pushing the tag starts publication automatically. Manual publication via `workflow_dispatch` with `dry_run: false` also works, but requires a `v*` tag whose commit is an ancestor of `main`; unmerged branches are rejected.
 
 ### Protected settings
 

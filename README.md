@@ -41,34 +41,34 @@ The service exposes HTTP endpoints for study plan generation, real-time Server-S
 
 ## Installation
 
-The examples use version 0.2.0. Replace it with the release you install. In the `cosign` identity expression, write each dot of the version as `[.]`.
+The examples use version 0.3.2. Replace it with the release you install. In the `cosign` identity expression, write each dot of the version as `[.]`.
 
 ### Container Image
 
 Multi-architecture container images (`linux/amd64` and `linux/arm64`) are published to GitHub Packages at `ghcr.io/victoroide/axiom-engine`. Published releases include these tag formats:
 
-- Full release tag: `ghcr.io/victoroide/axiom-engine:v0.2.0`
-- Semantic version tag: `ghcr.io/victoroide/axiom-engine:0.2.0`
-- Minor version tag: `ghcr.io/victoroide/axiom-engine:0.2`
+- Full release tag: `ghcr.io/victoroide/axiom-engine:v0.3.2`
+- Semantic version tag: `ghcr.io/victoroide/axiom-engine:0.3.2`
+- Minor version tag: `ghcr.io/victoroide/axiom-engine:0.3`
 
 Pull an image:
 
 ```sh
-docker pull ghcr.io/victoroide/axiom-engine:v0.2.0
+docker pull ghcr.io/victoroide/axiom-engine:v0.3.2
 ```
 
 Verify the SLSA build provenance with the GitHub CLI:
 
 ```sh
-gh attestation verify oci://ghcr.io/victoroide/axiom-engine:v0.2.0 --repo Victoroide/axiom-engine
+gh attestation verify oci://ghcr.io/victoroide/axiom-engine:v0.3.2 --repo Victoroide/axiom-engine
 ```
 
 Verify the Cosign signature against the release workflow identity. [Verifying images](docs/deployment.md#verifying-images) names the cosign version to use:
 
 ```sh
-cosign verify ghcr.io/victoroide/axiom-engine:v0.2.0 \
+cosign verify ghcr.io/victoroide/axiom-engine:v0.3.2 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity-regexp '^https://github[.]com/Victoroide/axiom-engine/[.]github/workflows/release[.]yml@refs/tags/v0[.]2[.]0$'
+  --certificate-identity-regexp '^https://github[.]com/Victoroide/axiom-engine/[.]github/workflows/release[.]yml@refs/tags/v0[.]3[.]2$'
 ```
 
 ### Release Archives

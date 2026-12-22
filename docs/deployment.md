@@ -211,20 +211,20 @@ Publishing jobs target the protected `release` environment, ensuring registry cr
 
 Published container images include SLSA build provenance attestations and Cosign signatures attached to the multi-architecture index digest.
 
-The examples use version 0.2.0. Replace it with the release you install.
+The examples use version 0.3.2. Replace it with the release you install.
 
 To verify build provenance using the GitHub CLI:
 
 ```sh
-gh attestation verify oci://ghcr.io/victoroide/axiom-engine:v0.2.0 --repo Victoroide/axiom-engine
+gh attestation verify oci://ghcr.io/victoroide/axiom-engine:v0.3.2 --repo Victoroide/axiom-engine
 ```
 
 To verify the Cosign signature, use cosign v3 or later. The identity expression must name the exact release tag, with each dot written as `[.]`. An expression that ends in `refs/tags/v` also accepts an image that was signed for another release.
 
 ```sh
-cosign verify ghcr.io/victoroide/axiom-engine:v0.2.0 \
+cosign verify ghcr.io/victoroide/axiom-engine:v0.3.2 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity-regexp '^https://github[.]com/Victoroide/axiom-engine/[.]github/workflows/release[.]yml@refs/tags/v0[.]2[.]0$'
+  --certificate-identity-regexp '^https://github[.]com/Victoroide/axiom-engine/[.]github/workflows/release[.]yml@refs/tags/v0[.]3[.]2$'
 ```
 
 ### Supply chain
@@ -267,16 +267,16 @@ Each release attaches:
 
 ### Verify a release
 
-The examples use version 0.2.0. Replace it with the release you install.
+The examples use version 0.3.2. Replace it with the release you install.
 
 To download the release assets using the GitHub CLI:
 
 ```sh
-gh release download v0.2.0 --repo Victoroide/axiom-engine \
+gh release download v0.3.2 --repo Victoroide/axiom-engine \
   --pattern 'axiom-engine_*.tar.gz' \
   --pattern 'checksums.txt*' \
-  --pattern 'axiom-engine_0.2.0.sigstore.json' \
-  --pattern 'axiom-engine_0.2.0.intoto.jsonl'
+  --pattern 'axiom-engine_0.3.2.sigstore.json' \
+  --pattern 'axiom-engine_0.3.2.intoto.jsonl'
 ```
 
 When validating against the complete checksum list, ensure all archives are downloaded, then verify their checksums:
@@ -292,7 +292,7 @@ Authenticate the checksums file using Cosign keyless verification against the wo
 ```sh
 cosign verify-blob \
   --bundle checksums.txt.sigstore.json \
-  --certificate-identity-regexp '^https://github[.]com/Victoroide/axiom-engine/[.]github/workflows/release[.]yml@refs/tags/v0[.]2[.]0$' \
+  --certificate-identity-regexp '^https://github[.]com/Victoroide/axiom-engine/[.]github/workflows/release[.]yml@refs/tags/v0[.]3[.]2$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   checksums.txt
 ```
@@ -300,18 +300,18 @@ cosign verify-blob \
 Verify build provenance for an archive against the repository attestations using the GitHub CLI:
 
 ```sh
-gh attestation verify axiom-engine_0.2.0_linux_amd64.tar.gz --repo Victoroide/axiom-engine
+gh attestation verify axiom-engine_0.3.2_linux_amd64.tar.gz --repo Victoroide/axiom-engine
 ```
 
 Verify the archive against the attached Sigstore provenance bundle using Cosign, substituting the release tag:
 
 ```sh
 cosign verify-blob-attestation \
-  --bundle axiom-engine_0.2.0.sigstore.json \
+  --bundle axiom-engine_0.3.2.sigstore.json \
   --type https://slsa.dev/provenance/v1 \
-  --certificate-identity "https://github.com/Victoroide/axiom-engine/.github/workflows/release.yml@refs/tags/v0.2.0" \
+  --certificate-identity "https://github.com/Victoroide/axiom-engine/.github/workflows/release.yml@refs/tags/v0.3.2" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  axiom-engine_0.2.0_linux_amd64.tar.gz
+  axiom-engine_0.3.2_linux_amd64.tar.gz
 ```
 
 Verify signatures, checksums, and provenance before extracting or running any release archive.
@@ -330,8 +330,8 @@ On macOS use the `darwin/arm64` target and `shasum -a 256 -c -`.
 Extract the matching platform archive and navigate into its directory:
 
 ```sh
-tar -xzf axiom-engine_0.2.0_linux_amd64.tar.gz
-cd axiom-engine_0.2.0_linux_amd64
+tar -xzf axiom-engine_0.3.2_linux_amd64.tar.gz
+cd axiom-engine_0.3.2_linux_amd64
 ```
 
 Set `BAML_LIBRARY_PATH` to the bundled native library for your platform:
