@@ -458,3 +458,15 @@ func (b bearerTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 	r.Header.Set("Authorization", "Bearer "+b.token)
 	return b.base.RoundTrip(r)
 }
+
+func toolsListOverRemote(t *testing.T) map[string]json.RawMessage {
+	t.Helper()
+	srv := httptest.NewServer(remoteHandler(t, &countingPlanner{}, RemoteOptions{Gate: &recordingGate{}}))
+	t.Cleanup(srv.Close)
+	req := streamableRequest(t, srv.URL, "tools/list", "", streamableMessage("tools/list", julyProtocol, `{}`))
+	status, headers, body := streamableHTTPReply(t, srv.Client(), req)
+	if status != http.StatusOK || headers.Get("Content-Type") != "application/json" {
+		t.Fatalf("status=%d type=%q body=%.200s", status, headers.Get("Content-Type"), body)
+	}
+	return toolsByName(t, body)
+}

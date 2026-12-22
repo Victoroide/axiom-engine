@@ -61,7 +61,7 @@ func newServer(cfg config.Config, curriculum *graph.Curriculum, planner service.
 		resourceLinks = service.NewResourceLinkChecker(cfg.ResourceLinks.Timeout, policy, nil)
 	}
 	reasoning := service.NewReasoningServiceWithCurriculum(curriculum, planner, service.Options{ResourceLinks: resourceLinks, PromptBudget: cfg.PromptBudget, PreserveDisplayJoins: cfg.PreserveDisplayJoins, MaxMasteredTopics: cfg.Mastery.MaxTopics, LLMTimeout: cfg.LLMTimeout, MaxFailedTopics: cfg.MaxFailedTopics, MaxConcurrency: cfg.LLMMaxConcurrency, QueueTimeout: cfg.LLMQueueTimeout, Logger: logger})
-	mcp.AddTool(s, &mcp.Tool{Name: "generate_study_plan", Description: "Generate a study plan for failed curriculum topics"}, func(ctx context.Context, _ *mcp.CallToolRequest, in PlanInput) (*mcp.CallToolResult, domain.PlanResponse, error) {
+	mcp.AddTool(s, newTool("generate_study_plan", "Generate study plan", "Generate a study plan for failed curriculum topics", mcp.ToolAnnotations{DestructiveHint: boolHint(false), OpenWorldHint: boolHint(true)}), func(ctx context.Context, _ *mcp.CallToolRequest, in PlanInput) (*mcp.CallToolResult, domain.PlanResponse, error) {
 		ctx, cancel := context.WithTimeout(ctx, cfg.RequestTimeout)
 		defer cancel()
 		telemetry.CaptureJSON(ctx, "input.value", struct {
@@ -74,15 +74,15 @@ func newServer(cfg config.Config, curriculum *graph.Curriculum, planner service.
 		}
 		return nil, out, toolError(err)
 	})
-	mcp.AddTool(s, &mcp.Tool{Name: "get_cognitive_graph", Description: "Explore failed concepts and their prerequisite neighborhood"}, func(ctx context.Context, _ *mcp.CallToolRequest, in CognitiveGraphInput) (*mcp.CallToolResult, domain.CognitiveGraphResponse, error) {
+	mcp.AddTool(s, readOnlyTool("get_cognitive_graph", "Get cognitive graph", "Explore failed concepts and their prerequisite neighborhood"), func(ctx context.Context, _ *mcp.CallToolRequest, in CognitiveGraphInput) (*mcp.CallToolResult, domain.CognitiveGraphResponse, error) {
 		out, err := service.CognitiveGraphContext(ctx, in.Topics, []string{in.TargetTopic}, in.Mastered, cfg.MaxFailedTopics, cfg.Mastery.MaxTopics, curriculum.Current().Graph())
 		return nil, out, toolError(err)
 	})
-	mcp.AddTool(s, &mcp.Tool{Name: "list_topics", Description: "List curriculum topics and direct prerequisites and dependents"}, func(ctx context.Context, _ *mcp.CallToolRequest, in ListTopicsInput) (*mcp.CallToolResult, domain.TopicsResponse, error) {
+	mcp.AddTool(s, readOnlyTool("list_topics", "List topics", "List curriculum topics and direct prerequisites and dependents"), func(ctx context.Context, _ *mcp.CallToolRequest, in ListTopicsInput) (*mcp.CallToolResult, domain.TopicsResponse, error) {
 		topics, err := curriculum.Current().Graph().TopicsContext(ctx, in.Q)
 		return nil, domain.TopicsResponse{Topics: topics}, toolError(err)
 	})
-	mcp.AddTool(s, &mcp.Tool{Name: "get_topic_path", Description: "Get a topic's prerequisite chain in study order"}, func(ctx context.Context, _ *mcp.CallToolRequest, in TopicPathInput) (*mcp.CallToolResult, domain.TopicPathResponse, error) {
+	mcp.AddTool(s, readOnlyTool("get_topic_path", "Get topic path", "Get a topic's prerequisite chain in study order"), func(ctx context.Context, _ *mcp.CallToolRequest, in TopicPathInput) (*mcp.CallToolResult, domain.TopicPathResponse, error) {
 		out, err := service.TopicPathContext(ctx, in.Topic, curriculum.Current().Graph())
 		return nil, out, toolError(err)
 	})
@@ -93,6 +93,20 @@ func newServer(cfg config.Config, curriculum *graph.Curriculum, planner service.
 	s.AddReceivingMiddleware(withToolRequestID)
 	return s
 }
+
+// newTool builds a tool whose title is sent both as the tool title and as
+// annotations.title, so a client that reads either field gets the same text.
+func newTool(name, title, description string, hints mcp.ToolAnnotations) *mcp.Tool {
+	hints.Title = title
+	return &mcp.Tool{Name: name, Title: title, Description: description, Annotations: &hints}
+}
+
+// readOnlyTool describes a tool that only reads the loaded curriculum.
+func readOnlyTool(name, title, description string) *mcp.Tool {
+	return newTool(name, title, description, mcp.ToolAnnotations{ReadOnlyHint: true, OpenWorldHint: boolHint(false)})
+}
+
+func boolHint(v bool) *bool { return &v }
 
 func withToolRequestID(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {

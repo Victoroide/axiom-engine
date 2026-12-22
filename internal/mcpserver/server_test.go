@@ -1,12 +1,18 @@
 package mcpserver
 
 import (
+	"bufio"
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
+	"flag"
+	"fmt"
 	"io"
 	"log/slog"
+	"maps"
+	"os"
 	"reflect"
 	"slices"
 	"strings"
@@ -289,4 +295,214 @@ func TestToolErrors(t *testing.T) {
 			}
 		})
 	}
+}
+
+// toolsListOverStdio writes raw JSON-RPC frames to a stdio-style transport and
+// returns the tools of the tools/list reply exactly as they went over the wire.
+func toolsListOverStdio(t *testing.T) map[string]json.RawMessage {
+	t.Helper()
+	cfg, err := config.Load(func(key string) string {
+		if key == "AXIOM_AUTH_DISABLED" {
+			return "true"
+		}
+		return ""
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := New(cfg, graph.NewInMemoryGraph(), plannerFunc(successfulPlanner), slog.New(slog.NewJSONHandler(io.Discard, nil)), "test-version")
+	serverIn, clientOut := io.Pipe()
+	clientIn, serverOut := io.Pipe()
+	ss, err := s.Connect(t.Context(), &mcp.IOTransport{Reader: serverIn, Writer: serverOut}, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		_ = ss.Close()
+		_ = clientOut.Close()
+		_ = clientIn.Close()
+	})
+	frames := make(chan string)
+	go func() {
+		defer close(frames)
+		scanner := bufio.NewScanner(clientIn)
+		scanner.Buffer(nil, 1<<20)
+		for scanner.Scan() {
+			frames <- scanner.Text()
+		}
+	}()
+	send := func(frame string) {
+		if _, err := io.WriteString(clientOut, frame+"\n"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	reply := func(id int) string {
+		for {
+			select {
+			case frame, ok := <-frames:
+				if !ok {
+					t.Fatalf("stdio closed before the reply to request %d", id)
+				}
+				var head struct {
+					ID *int `json:"id"`
+				}
+				if json.Unmarshal([]byte(frame), &head) == nil && head.ID != nil && *head.ID == id {
+					return frame
+				}
+			case <-time.After(10 * time.Second):
+				t.Fatalf("no reply to request %d", id)
+			}
+		}
+	}
+	send(`{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"wire-test","version":"1"}}}`)
+	reply(1)
+	send(`{"jsonrpc":"2.0","method":"notifications/initialized"}`)
+	send(`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`)
+	return toolsByName(t, reply(2))
+}
+
+// toolsByName extracts result.tools from a JSON-RPC reply, keyed by tool name.
+func toolsByName(t *testing.T, reply string) map[string]json.RawMessage {
+	t.Helper()
+	var envelope struct {
+		Result struct {
+			Tools []json.RawMessage `json:"tools"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal([]byte(reply), &envelope); err != nil {
+		t.Fatalf("%v: %.200s", err, reply)
+	}
+	tools := make(map[string]json.RawMessage, len(envelope.Result.Tools))
+	for _, raw := range envelope.Result.Tools {
+		var head struct {
+			Name string `json:"name"`
+		}
+		if err := json.Unmarshal(raw, &head); err != nil || head.Name == "" {
+			t.Fatalf("tool without a name: %s", raw)
+		}
+		tools[head.Name] = raw
+	}
+	if len(tools) != len(envelope.Result.Tools) {
+		t.Fatalf("duplicate tool names in %.200s", reply)
+	}
+	return tools
+}
+
+// toolsListRecordFile holds, for every tool, the fields of its tools/list entry
+// as they go over the wire. A schema is stored as the SHA-256 of its canonical
+// JSON, so the file stays short and readable while any change to a schema still
+// fails the test.
+const toolsListRecordFile = "testdata/tools_list.json"
+
+var updateToolsList = flag.Bool("update", false, "rewrite "+toolsListRecordFile+" from the tools/list sent over stdio")
+
+// recordTools turns the raw tools of a tools/list reply into the form stored in
+// the record file. It also returns each schema as canonical JSON, keyed by
+// "tool field", so a failure can show what a digest stands for.
+func recordTools(t *testing.T, tools map[string]json.RawMessage) (map[string]map[string]any, map[string]string) {
+	t.Helper()
+	record := make(map[string]map[string]any, len(tools))
+	schemas := make(map[string]string)
+	for name, raw := range tools {
+		var fields map[string]any
+		if err := json.Unmarshal(raw, &fields); err != nil {
+			t.Fatal(err)
+		}
+		for field, value := range fields {
+			if !strings.HasSuffix(field, "Schema") {
+				continue
+			}
+			canonical, err := json.Marshal(value)
+			if err != nil {
+				t.Fatal(err)
+			}
+			schemas[name+" "+field] = string(canonical)
+			fields[field] = fmt.Sprintf("sha256:%x", sha256.Sum256(canonical))
+		}
+		record[name] = fields
+	}
+	return record, schemas
+}
+
+// TestToolsListRecord compares every field of every tool in tools/list, over
+// stdio and over the remote handler, with testdata/tools_list.json.
+//
+// After you add or change a tool, review the change and rewrite the record with
+//
+//	go test ./internal/mcpserver -run TestToolsListRecord -update
+//
+// The stdio subtest writes the file. The remote subtest then has to match it.
+// A schema mismatch in the stdio subtest logs the current schema. With -update
+// and -v the test logs every schema, so you can run it at the base commit and
+// compare.
+func TestToolsListRecord(t *testing.T) {
+	const regenerate = "if the change is intended, run: go test ./internal/mcpserver -run TestToolsListRecord -update"
+	check := func(t *testing.T, got map[string]map[string]any, schemas map[string]string) {
+		t.Helper()
+		data, err := os.ReadFile(toolsListRecordFile)
+		if err != nil {
+			t.Fatalf("%v; %s", err, regenerate)
+		}
+		var want map[string]map[string]any
+		if err := json.Unmarshal(data, &want); err != nil {
+			t.Fatal(err)
+		}
+		if gotNames, wantNames := slices.Sorted(maps.Keys(got)), slices.Sorted(maps.Keys(want)); !slices.Equal(gotNames, wantNames) {
+			t.Fatalf("tools = %v, record has %v; %s", gotNames, wantNames, regenerate)
+		}
+		for _, name := range slices.Sorted(maps.Keys(want)) {
+			for _, field := range slices.Sorted(maps.Keys(mergeKeys(got[name], want[name]))) {
+				gotValue, wantValue := marshalForReport(t, got[name][field]), marshalForReport(t, want[name][field])
+				if gotValue != wantValue {
+					t.Errorf("tool %s field %s = %s, record has %s; %s", name, field, gotValue, wantValue, regenerate)
+					if schema, ok := schemas[name+" "+field]; ok {
+						t.Logf("current %s of tool %s:\n%s", field, name, schema)
+					}
+				}
+			}
+		}
+	}
+	t.Run("stdio", func(t *testing.T) {
+		got, schemas := recordTools(t, toolsListOverStdio(t))
+		if *updateToolsList {
+			for _, key := range slices.Sorted(maps.Keys(schemas)) {
+				t.Logf("%s: %s", key, schemas[key])
+			}
+			data, err := json.MarshalIndent(got, "", "  ")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(toolsListRecordFile, append(data, '\n'), 0o600); err != nil {
+				t.Fatal(err)
+			}
+		}
+		check(t, got, schemas)
+	})
+	t.Run("remote", func(t *testing.T) {
+		got, _ := recordTools(t, toolsListOverRemote(t))
+		check(t, got, nil)
+	})
+}
+
+func mergeKeys(a, b map[string]any) map[string]struct{} {
+	keys := make(map[string]struct{}, len(a)+len(b))
+	for k := range a {
+		keys[k] = struct{}{}
+	}
+	for k := range b {
+		keys[k] = struct{}{}
+	}
+	return keys
+}
+
+func marshalForReport(t *testing.T, v any) string {
+	t.Helper()
+	if v == nil {
+		return "absent"
+	}
+	data, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
 }
