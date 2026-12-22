@@ -290,6 +290,7 @@ curl -i -X POST http://localhost:8080/api/v1/adaptive-plan \
     "student_id": "student-42",
     "course_id": "cs101",
     "failed_topics": ["Polymorphism"],
+    "mastered_topics": ["Variables", "Objects", "Classes"],
     "vark_profile": "visual"
   }'
 ```
@@ -343,6 +344,7 @@ Response:
     "items_generated": 2,
     "items_after_validation": 2,
     "items_dropped": 0,
+    "items_skipped_mastered": 3,
     "llm_latency_ms": 1120,
     "total_latency_ms": 1135
   }

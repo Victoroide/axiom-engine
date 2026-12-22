@@ -288,7 +288,7 @@ Each package suite runs under `make test` (or `go test -race <path>`):
 - `internal/config`: validates environment variables, timeouts, ports, log levels, CIDR proxy allowlists, origin URLs, learner history limits (`MAX_MASTERED_TOPICS`), and resource link settings (`RESOURCE_LINK_CHECK`, `RESOURCE_LINK_TIMEOUT`).
 - `internal/graph`: tests graph construction, cycle-safe BFS, topological sort, prerequisites, JSON parsing, cognitive shadow states with and without learner history, and legacy response byte-compatibility.
 - `internal/llm`: tests BAML adapter translation, context cancellation propagation, error wrapping, and prompt exclusion of mastered prerequisites.
-- `internal/service`: tests pipeline orchestration, deduplication, unknown topic rejection, VARK and learner history validation, mastered prerequisite exclusion while keeping full prerequisite chains, removal of generated mastered items (`_meta.items_skipped_mastered`), progress callbacks, breaker transitions, and outbound resource link checks (HEAD with GET fallback on 405/501, redirect limits, shared deadlines, bounded concurrency, proxy/cookie exclusion, non-public dial refusals, `_meta.resources_unreachable`).
+- `internal/service`: tests pipeline orchestration, deduplication, unknown topic rejection, VARK and learner history validation, mastered prerequisite exclusion while keeping full prerequisite chains, removal of generated mastered items (`_meta.items_skipped_mastered`), the count of missing prerequisites (`_meta.prerequisites_missing`), progress callbacks, breaker transitions, and outbound resource link checks (HEAD with GET fallback on 405/501, redirect limits, shared deadlines, bounded concurrency, proxy/cookie exclusion, non-public dial refusals, `_meta.resources_unreachable`).
 - `internal/idempotency`: tests the bounded in-memory store, reservation lifecycle, TTL expiration, evicting expired before oldest entries, keeping running reservations, and concurrent access.
 - `internal/server` and `internal/api`: tests Fiber v3 routing, constant-time token checks, local and Redis IP rate limits, request IDs, access logging, panic recovery, error envelopes, learner history validation (contradictions, mastery limits, repeated/comma-separated/empty query params, `unassessed` state), link-check wiring, idempotency replay/mismatch/conflict, SSE contracts (sequence, JSON errors before streaming, upstream errors, deadlines), and real TCP disconnect cancellation with permit release after planner return.
 - `internal/mcpserver`: tests the same optional resource link policy on the stdio plan tool, which loads planner and link-check settings and bypasses HTTP rate limiting; see [MCP Mode Configuration](configuration.md#mcp-mode-configuration).
@@ -376,7 +376,7 @@ HTTP and MCP contracts check public error envelopes, breaker exclusions, learner
 
 ### Swagger contract tests
 
-`test/contract/contract_test.go` validates runtime HTTP responses against `docs/swagger.json` and runs in `make test` via `./...`. Run it directly with:
+`test/contract/contract_test.go` validates runtime HTTP responses against `docs/swagger.json`, and `example_plan_test.go` compares the plan examples in the README and the API reference with what the service returns. Both run in `make test` via `./...`. Run them directly with:
 
 ```sh
 go test -race -count=1 ./test/contract
@@ -385,7 +385,7 @@ go test -race -count=1 ./test/contract
 The runner converts Swagger 2.0 to OpenAPI 3.0 via `kin-openapi` (`openapi2conv.ToV3`), routes with `routers/legacy`, and validates via `openapi3filter.ValidateResponse` with `IncludeResponseStatus: true`. It also fails if `X-Request-ID`, `Retry-After`, or any `X-RateLimit-*` header appears undeclared in the specification.
 
 - **Probes** (`/health`, `/livez`, `/readyz`): 200, 400 malformed, 408 read deadline, 413 oversized body, 431 oversized headers.
-- **Adaptive plan** (`/api/v1/adaptive-plan`): 200 (including `mastered_topics`, `_meta.items_skipped_mastered`, `_meta.resources_unreachable`), 400 (malformed JSON, schema validation), 401, 408, 413, 415, 422, 429, 431, 500 panic recovery, 502 no usable upstream items, 503 throttling/open breaker/queue saturation, 504 deadline expiration.
+- **Adaptive plan** (`/api/v1/adaptive-plan`): 200 (including `mastered_topics`, `_meta.items_skipped_mastered`, `_meta.prerequisites_missing`, `_meta.resources_unreachable`), 400 (malformed JSON, schema validation), 401, 408, 413, 415, 422, 429, 431, 500 panic recovery, 502 no usable upstream items, 503 throttling/open breaker/queue saturation, 504 deadline expiration.
 - **Next topics** (`/api/v1/topics/next`): 200, 400 (malformed JSON, invalid `limit`), 401, 408, 413, 415, 422, 429, 431, 500 panic recovery, and response validation against the schema.
 - **Cognitive graph** (`/api/v1/tutor/student/:student_id/cognitive-graph`): 200 (with `mastered` query parameter), 400 (invalid student ID, target outside resolved topics), 401, 408, 413, 422, 429, 431, 500.
 - **Router path errors**: 404 unmatched route, 405 unsupported method, 501 method outside router config (such as `PROPFIND`), asserting `domain.ErrorResponse`.
