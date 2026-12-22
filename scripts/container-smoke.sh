@@ -34,7 +34,7 @@ cleanup() {
     docker logs "$prefix-mcp" >&2 || true
     cat "$smoke_dir/fixture-errors" >&2 || true
   fi
-  docker rm -f "$prefix-ok" "$prefix-throttle" "$prefix-example" "$prefix-mcp" "$prefix-diagnostic" >/dev/null 2>&1 || true
+  docker rm -f "$prefix-ok" "$prefix-throttle" "$prefix-example" "$prefix-mcp" "$prefix-scrape" "$prefix-diagnostic" >/dev/null 2>&1 || true
   docker network rm "$network" >/dev/null 2>&1 || true
   if [[ -n "$fixture_pid" ]]; then
     kill "$fixture_pid" 2>/dev/null || true
@@ -395,6 +395,7 @@ docker run -d --name "$name" --network "$network" --ip "$mcp_ip" --no-healthchec
   -e AXIOM_AUTH_ALGORITHMS=ES256 -e AXIOM_TENANT_QUOTA_ENABLED=true -e AXIOM_TENANT_QUOTA_MAX=4 \
   -e "REDIS_URL=redis://host.docker.internal:$(fixture_value redis_port)" -e RATE_LIMIT_MAX=100 \
   -e "MCP_PUBLIC_URL=$mcp_url" -e "MCP_BIND_ADDR=$mcp_ip:8443" \
+  -e METRICS_ENABLED=true -e "MCP_METRICS_ADDR=$mcp_ip:9090" \
   -e MCP_TLS_CERT_FILE=/fixture/tls.crt -e MCP_TLS_KEY_FILE=/fixture/tls.key \
   "$image" mcp-http >/dev/null
 for _ in {1..60}; do
@@ -471,6 +472,28 @@ grep -qi '^retry-after: ' "$smoke_dir/mcp-headers" || fail 'the quota denial has
 mcp_call "$full" tools/list '' ''
 expect_mcp 200
 
+# The metrics port is not published, so read it from inside the network.
+CGO_ENABLED=0 GOOS=linux GOARCH="$(docker image inspect --format '{{.Architecture}}' "$image")" \
+  go build -o "$smoke_dir/scrape" ./test/mcpfixture/cmd/scrape
+docker run --rm --name "$prefix-scrape" --network "$network" --read-only --no-healthcheck \
+  -v "$smoke_dir/scrape:/scrape:ro" --entrypoint /scrape "$image" -address "$mcp_ip:9090" \
+  > "$smoke_dir/mcp-metrics"
+python3 - "$smoke_dir/mcp-metrics" "$(fixture_value issuer)" "$full" "$graph_only" "$api_only" <<'PY'
+import sys
+text = open(sys.argv[1]).read()
+samples = text.splitlines()
+for sample in [
+    'axiom_llm_calls_total{outcome="ok"} 1',
+    'http_server_requests_total{method="GET",route="metadata",status="200"} 1',
+    'http_server_requests_total{method="POST",route="/mcp",status="401"} 2',
+    'http_server_requests_total{method="POST",route="/mcp",status="429"} 1',
+    'http_server_requests_total{method="unmatched",route="unmatched",status="403"} 1',
+]:
+    assert sample in samples, sample
+for private in ['smoke-tenant', 'smoke-caller'] + sys.argv[2:]:
+    assert private not in text, 'Identity or credential in metrics'
+PY
+
 stop_image
 docker logs "$name" > "$smoke_dir/mcp-logs" 2>&1
 python3 - "$smoke_dir/mcp-logs" "$full" "$graph_only" "$api_only" <<'PY'
@@ -483,4 +506,4 @@ for secret in ['smoke-tenant', 'smoke-caller', 'Authorization'] + sys.argv[2:]:
 for line in text.splitlines():
     assert isinstance(json.loads(line), dict), line
 PY
-printf 'Remote MCP serves discovery, scopes, origin and quota checks over TLS with private logs and a clean stop\n'
+printf 'Remote MCP serves discovery, scopes, origin and quota checks over TLS and metrics on their own address, with private logs and a clean stop\n'

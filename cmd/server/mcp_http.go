@@ -17,7 +17,7 @@ import (
 )
 
 // runMCPHTTP serves the protected remote MCP endpoint. Every setting is
-// checked before the listener opens, and stopping this command withdraws the
+// checked before a listener opens, and stopping this command withdraws the
 // endpoint. The ordinary HTTP server and the stdio command never start it.
 func runMCPHTTP(args []string, stdout io.Writer) (err error) {
 	var level slog.LevelVar
@@ -59,7 +59,11 @@ func runMCPHTTP(args []string, stdout io.Writer) (err error) {
 		return err
 	}
 	reload = startGraphReload(cfg, curriculum, logger)
-	app, err := server.NewMCPHTTP(cfg, remote, server.Dependencies{Curriculum: curriculum, Planner: llm.New(cfg.LLM), Logger: logger}, buildVersion())
+	deps := server.Dependencies{Curriculum: curriculum, Planner: llm.New(cfg.LLM), Logger: logger}
+	if reload != nil {
+		deps.GraphReloadCounts = reload.counts
+	}
+	app, err := server.NewMCPHTTP(cfg, remote, deps, buildVersion())
 	if err != nil {
 		return err
 	}

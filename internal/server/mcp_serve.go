@@ -13,7 +13,7 @@ import (
 	"github.com/Victoroide/axiom-engine/internal/api"
 )
 
-// Run listens on the configured bind address and serves until ctx is canceled.
+// Run listens on the configured addresses and serves until ctx is canceled.
 // An address that cannot be bound fails here, before anything is served.
 func (m *MCPHTTP) Run(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
@@ -23,14 +23,32 @@ func (m *MCPHTTP) Run(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
-	return m.Serve(ctx, ln)
+	if m.remote.MetricsAddr == "" {
+		return m.Serve(ctx, ln)
+	}
+	metricsLn, err := (&net.ListenConfig{}).Listen(ctx, "tcp", m.remote.MetricsAddr)
+	if err != nil {
+		_ = ln.Close()
+		return fmt.Errorf("metrics listen: %w", err)
+	}
+	return m.serve(ctx, ln, metricsLn)
 }
 
 // Serve serves TLS 1.2 or newer on ln until ctx is canceled, then stops
 // accepting, lets admitted requests finish for the shutdown timeout and cancels
 // the rest. It closes ln.
 func (m *MCPHTTP) Serve(ctx context.Context, ln net.Listener) error {
+	return m.serve(ctx, ln, nil)
+}
+
+// serve also serves metrics on metricsLn, unless it is nil. The metrics server
+// answers until the drain has ended and never changes the result. serve closes
+// both listeners.
+func (m *MCPHTTP) serve(ctx context.Context, ln, metricsLn net.Listener) error {
 	defer func() { _ = ln.Close() }()
+	if metricsLn != nil {
+		defer func() { _ = metricsLn.Close() }()
+	}
 	if err := ctx.Err(); err != nil {
 		return err
 	}
@@ -51,11 +69,19 @@ func (m *MCPHTTP) Serve(ctx context.Context, ln net.Listener) error {
 		ErrorLog:    slog.NewLogLogger(m.logger.Handler(), slog.LevelDebug),
 		BaseContext: func(net.Listener) context.Context { return api.WithPeerCancellation(base) },
 	}
+	if metricsLn != nil {
+		stopMetrics := m.serveMetrics(metricsLn)
+		defer stopMetrics()
+	}
 	stopped := make(chan error, 1)
 	go func() { stopped <- srv.ServeTLS(ln, "", "") }()
 	m.logger.Info("mcp.listening", "address", ln.Addr().String(), "resource", m.remote.PublicURL, "origins", len(m.remote.AllowedOrigins))
 	select {
 	case err := <-stopped:
+		// Connections accepted before the failure outlive the listener. Set the
+		// cause first, so their requests do not count as clients that left.
+		cancel()
+		_ = srv.Close()
 		return err
 	case <-ctx.Done():
 	}

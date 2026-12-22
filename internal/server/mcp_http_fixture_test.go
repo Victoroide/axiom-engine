@@ -233,20 +233,39 @@ type mcpOptions struct {
 	planner  *mcpPlanner
 	graph    *graph.InMemoryGraph
 	logs     io.Writer
+	reload   func() (published, failed uint64)
+	endpoint http.Handler
+	// metrics adds a metrics listener on its own socket.
+	metrics bool
+	// wrapMetrics replaces the metrics listener that the server uses.
+	wrapMetrics func(net.Listener) net.Listener
 }
 
 type mcpInstance struct {
 	fx      *mcpFixture
 	app     *MCPHTTP
 	addr    string
+	ln      net.Listener
 	planner *mcpPlanner
 	logs    *syncBuffer
 	served  chan error
 	cancel  context.CancelFunc
+
+	metricsLn   net.Listener
+	metricsAddr string
 }
 
-// start runs one service instance on a real socket.
-func (f *mcpFixture) start(t *testing.T, opts mcpOptions) *mcpInstance {
+func listenLocal(t *testing.T) net.Listener {
+	t.Helper()
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp4", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return ln
+}
+
+// build constructs one service instance without serving it.
+func (f *mcpFixture) build(t *testing.T, opts mcpOptions) *mcpInstance {
 	t.Helper()
 	cfg := f.config(t, opts.settings)
 	if opts.cfg != nil {
@@ -272,22 +291,58 @@ func (f *mcpFixture) start(t *testing.T, opts mcpOptions) *mcpInstance {
 	if opts.logs != nil {
 		sink = io.MultiWriter(logs, opts.logs)
 	}
-	app, err := NewMCPHTTP(cfg, remote, Dependencies{Graph: g, Planner: planner, Logger: slog.New(slog.NewJSONHandler(sink, nil))}, "test-version")
+	app, err := NewMCPHTTP(cfg, remote, Dependencies{Graph: g, Planner: planner, Logger: slog.New(slog.NewJSONHandler(sink, nil)), GraphReloadCounts: opts.reload}, "test-version")
 	if err != nil {
 		t.Fatal(err)
 	}
-	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp4", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	t.Cleanup(func() { _ = app.Close() })
+	if opts.endpoint != nil {
+		app.endpoint = opts.endpoint
 	}
+	return &mcpInstance{fx: f, app: app, planner: planner, logs: logs, served: make(chan error, 1)}
+}
+
+// start runs one service instance on real sockets.
+func (f *mcpFixture) start(t *testing.T, opts mcpOptions) *mcpInstance {
+	t.Helper()
+	var metricsLn net.Listener
+	if opts.metrics {
+		metricsLn = listenLocal(t)
+		opts.withMetrics(metricsLn.Addr().String())
+	}
+	i := f.build(t, opts)
+	i.ln = listenLocal(t)
+	i.addr = i.ln.Addr().String()
 	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
-	i := &mcpInstance{fx: f, app: app, addr: ln.Addr().String(), planner: planner, logs: logs, served: make(chan error, 1), cancel: cancel}
-	go func() { i.served <- app.Serve(ctx, ln) }()
-	t.Cleanup(func() {
-		i.stop(t)
-		_ = app.Close()
-	})
+	i.cancel = cancel
+	if metricsLn == nil {
+		go func() { i.served <- i.app.Serve(ctx, i.ln) }()
+	} else {
+		i.metricsLn, i.metricsAddr = metricsLn, metricsLn.Addr().String()
+		if opts.wrapMetrics != nil {
+			metricsLn = opts.wrapMetrics(metricsLn)
+		}
+		go func() { i.served <- i.app.serve(ctx, i.ln, metricsLn) }()
+	}
+	t.Cleanup(func() { i.stop(t) })
 	return i
+}
+
+// withMetrics turns metrics on at addr, as valid settings would.
+func (o *mcpOptions) withMetrics(addr string) {
+	cfg, remote := o.cfg, o.remote
+	o.cfg = func(c *config.Config) {
+		c.MetricsEnabled = true
+		if cfg != nil {
+			cfg(c)
+		}
+	}
+	o.remote = func(r *config.MCPHTTP) {
+		r.MetricsAddr = addr
+		if remote != nil {
+			remote(r)
+		}
+	}
 }
 
 // stop begins graceful shutdown and waits for the listener to finish.
