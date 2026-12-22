@@ -77,7 +77,7 @@ The `IDEMPOTENCY_TTL` period starts when a response completes successfully. It d
 | `ANTHROPIC_API_KEY` | `""` (unset) | Non-empty string. API key for Anthropic model calls. Required when `LLM_PROVIDER=anthropic`. |
 | `GOOGLE_API_KEY` | `""` (unset) | Non-empty string. API key for Google AI model calls. Required when `LLM_PROVIDER=google-ai`. |
 | `LLM_API_KEY` | `""` (unset) | Optional API key sent to `openai-generic` endpoints. |
-| `LLM_BASE_URL` | `""` (`http://localhost:11434/v1` for `ollama`) | Absolute HTTP or HTTPS URL without credentials, query or fragment. See the note below. |
+| `LLM_BASE_URL` | `""` (`http://localhost:11434/v1` for `ollama`) | Absolute HTTP or HTTPS URL without credentials, query or fragment. Startup logs `llm.api_key.plaintext` at `WARN` with `setting="LLM_BASE_URL"` when an API key is sent over `http://` to a non-loopback host. Only `localhost`, `127.0.0.0/8` and `::1` count as loopback; other spellings, such as `127.1`, also cause the record. See the note below. |
 | `LLM_MODEL` | `amazon.nova-micro-v1:0` (`aws-bedrock` only) | Non-empty string without surrounding whitespace. Model identifier passed to the provider. Required for every provider other than `aws-bedrock`. |
 | `LLM_PROVIDER` | `aws-bedrock` | `aws-bedrock`, `openai`, `anthropic`, `google-ai`, `ollama` or `openai-generic`. Selects the LLM provider for the reasoning planner. |
 | `OPENAI_API_KEY` | `""` (unset) | Non-empty string. API key for OpenAI model calls. Required when `LLM_PROVIDER=openai`. |

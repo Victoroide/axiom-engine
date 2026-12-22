@@ -225,6 +225,7 @@ At `WARN`, requests still succeed with the cached keys for `keys_valid_seconds`.
 - `mcp.access` records each request.
 - `auth.key_refresh_failed` reports a failed key refresh. [HTTP authentication](#http-authentication)
 - `mcp.metrics_listening`, `mcp.metrics_off` and `mcp.metrics_failed` report the metrics listener. [Remote MCP metrics](deployment.md#remote-mcp-metrics)
+- `llm.api_key.plaintext` warns at startup that an API key goes to an `http://` address. [Model provider settings](configuration.md#model-provider-settings)
 - `server.failed` names a setting that stopped startup.
 
 An access record holds the request ID, HTTP method, route (`/mcp`, `metadata` or `unmatched`), status, duration and client IP. Once the token is verified and the operation is recognized, it also holds `rpc_method` and, for a tool call, `tool`. Requests then denied for scope or quota hold these fields too, so read `status` to see the outcome. It never holds tokens, issuer, tenant or caller values.
