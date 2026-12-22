@@ -8,25 +8,29 @@
 [![Latest Release](https://img.shields.io/github/v/release/Victoroide/axiom-engine)](https://github.com/Victoroide/axiom-engine/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-AxiomEngine is a Go microservice that generates personalized, prerequisite-ordered adaptive study plans from student assessment deficits. It combines an in-memory curriculum knowledge graph with inference executed through a configurable model provider (defaulting to Amazon Bedrock, with support for OpenAI, Anthropic, Google AI, Ollama, and generic OpenAI-compatible endpoints) via a generated BAML client. The service exposes HTTP endpoints for study plan generation, real-time Server-Sent Events (SSE) streaming, cognitive shadow graph visualization, curriculum topic queries, and system health probes, as well as a Model Context Protocol (MCP) server over standard input and output (`axiom-server mcp`) and, with `axiom-server mcp-http`, to authenticated remote callers, exposing reasoning and curriculum tools.
+AxiomEngine is a Go microservice that generates personalized, prerequisite-ordered adaptive study plans from student assessment deficits. It combines an in-memory curriculum knowledge graph with model inference through a generated BAML client.
+
+The model provider is configurable: Amazon Bedrock by default, or OpenAI, Anthropic, Google AI, Ollama or a generic OpenAI-compatible endpoint.
+
+The service exposes HTTP endpoints for study plan generation, real-time Server-Sent Events (SSE) streaming, cognitive shadow graph visualization, curriculum topic queries and health probes. It also runs as a Model Context Protocol (MCP) server with reasoning and curriculum tools: `axiom-server mcp` serves local clients over standard input and output, and `axiom-server mcp-http` serves authenticated remote callers.
 
 ## Features
 
-- **Knowledge-graph guided reasoning**: Extracts prerequisite chains and local subgraphs using depth-first and breadth-first search over an immutable graph.
-- **Configurable model providers**: Routes reasoning prompts through Amazon Bedrock (`aws-bedrock`, default), OpenAI (`openai`), Anthropic (`anthropic`), Google AI (`google-ai`), Ollama (`ollama`), or OpenAI-compatible endpoints (`openai-generic`) via BAML.
-- **VARK-aligned resource mapping**: Generates study recommendations tailored to visual, auditory, read-write, or kinesthetic learning modalities.
-- **Concurrent bounded fan-out**: Dispatches parallel per-topic model calls bounded per request and by a process-wide concurrency limit, protected by circuit breaking.
-- **Adaptive plan streaming**: Streams concept generation progress and completed plans in real time over Server-Sent Events (SSE), cancelling downstream reasoning if the client disconnects.
-- **Idempotent plan generation**: Replays stored responses for repeated requests carrying an `Idempotency-Key` header without repeating model inference.
-- **Shared Redis storage**: Shares sliding-window rate limit budgets and plan idempotency records across service replicas when `REDIS_URL` is configured.
-- **Curriculum topic listing**: Exposes endpoints to inspect curriculum topics and retrieve full study-ordered prerequisite chains without model provider calls.
-- **Learner mastery filtering**: Incorporates known mastered concepts into requests to omit mastered prerequisites from recommendations while preserving complete prerequisite chains.
-- **Cognitive shadow graphs**: Computes graph neighborhoods classifying concepts into failed, learning, mastered, and unassessed states for frontend visualization.
-- **Model Context Protocol (MCP)**: Runs as an MCP server over standard input and output (`axiom-server mcp`) and, with `axiom-server mcp-http`, to authenticated remote callers, exposing reasoning and curriculum tools to MCP-compatible clients.
-- **Distributed tracing**: Exports OpenTelemetry traces over OTLP/HTTP to generic collectors or LangSmith, supporting span hierarchy correlation. Prompt and completion content is sent only to receivers named in `TRACING_CONTENT_DESTINATIONS`.
-- **Hallucination validation**: Verifies model outputs against known graph nodes, dropping unrecognized concepts and concepts outside the requested topics and their prerequisites before assigning priorities.
-- **HTTP token authentication**. Choose a shared token with rotation support or signed access tokens with route scopes and caller-isolated replay.
-- **Optional resource link validation**: Verifies recommended resource URLs with outbound HEAD and GET checks and SSRF protections when enabled (`RESOURCE_LINK_CHECK=true`), dropping unreachable links.
+- **Knowledge-graph reasoning**: prerequisite chains (depth-first search) and local subgraphs (breadth-first search) over an immutable in-memory graph.
+- **Configurable model providers**: `aws-bedrock` (default), `openai`, `anthropic`, `google-ai`, `ollama` or `openai-generic`, called through BAML. See [model provider settings](docs/configuration.md#model-provider-settings).
+- **VARK-aligned resources**: study recommendations for visual, auditory, read-write or kinesthetic learners.
+- **Bounded fan-out**: parallel per-topic model calls, bounded per request and by a process-wide concurrency limit, behind a circuit breaker.
+- **Plan streaming**: concept progress and the completed plan over SSE. A failed write to the client cancels the request.
+- **Idempotent plans**: a repeated request with the same `Idempotency-Key` header replays the stored response without repeating model inference.
+- **Shared Redis storage**: with `REDIS_URL`, replicas share sliding-window rate limit budgets and plan idempotency records.
+- **Curriculum queries**: topic lists and study-ordered prerequisite chains, without model provider calls.
+- **Mastery filtering**: concepts a learner has mastered are left out of the recommendations, and the prerequisite chains stay complete.
+- **Cognitive shadow graphs**: graph neighborhoods that classify each concept as failed, learning, mastered or unassessed.
+- **MCP**: reasoning and curriculum tools over stdio and, for authenticated remote callers, over TLS.
+- **Distributed tracing**: OpenTelemetry traces over OTLP/HTTP to generic collectors or LangSmith, with correlated span hierarchies. Prompt and completion content goes only to receivers named in `TRACING_CONTENT_DESTINATIONS`.
+- **Hallucination validation**: concepts that are not in the graph, or that lie outside the requested topics and their prerequisites, are dropped before priorities are assigned.
+- **HTTP token authentication**: a shared token with rotation support, or signed access tokens with route scopes and caller-isolated replay.
+- **Resource link validation**: with `RESOURCE_LINK_CHECK=true`, outbound `HEAD` and `GET` checks with SSRF protections drop unreachable links.
 
 ## Request Path
 
@@ -37,30 +41,29 @@ AxiomEngine is a Go microservice that generates personalized, prerequisite-order
 
 ## Installation
 
-The examples use version 0.2.0. Replace it with the release you install.
+The examples use version 0.2.0. Replace it with the release you install. In the `cosign` identity expression, write each dot of the version as `[.]`.
 
 ### Container Image
 
-Multi-architecture container images (`linux/amd64` and `linux/arm64`) are published to GitHub Packages at `ghcr.io/victoroide/axiom-engine`.
+Multi-architecture container images (`linux/amd64` and `linux/arm64`) are published to GitHub Packages at `ghcr.io/victoroide/axiom-engine`. Published releases include these tag formats:
 
-Published releases include the following tag formats:
 - Full release tag: `ghcr.io/victoroide/axiom-engine:v0.2.0`
 - Semantic version tag: `ghcr.io/victoroide/axiom-engine:0.2.0`
 - Minor version tag: `ghcr.io/victoroide/axiom-engine:0.2`
 
-Pull an image using Docker:
+Pull an image:
 
 ```sh
 docker pull ghcr.io/victoroide/axiom-engine:v0.2.0
 ```
 
-Verify SLSA build provenance using the GitHub CLI:
+Verify the SLSA build provenance with the GitHub CLI:
 
 ```sh
 gh attestation verify oci://ghcr.io/victoroide/axiom-engine:v0.2.0 --repo Victoroide/axiom-engine
 ```
 
-Verify the Cosign signature against the release workflow identity:
+Verify the Cosign signature against the release workflow identity. [Verifying images](docs/deployment.md#verifying-images) names the cosign version to use:
 
 ```sh
 cosign verify ghcr.io/victoroide/axiom-engine:v0.2.0 \
@@ -70,53 +73,13 @@ cosign verify ghcr.io/victoroide/axiom-engine:v0.2.0 \
 
 ### Release Archives
 
-Standalone native executable archives are attached to GitHub releases for `linux/amd64`, `linux/arm64`, and `darwin/arm64`. Each archive contains the `axiom-server-launch` launcher, the stripped `axiom-server` binary, the verified native BAML CFFI shared library, `LICENSE`, and `README.md`.
+Each GitHub release attaches standalone native executable archives for `linux/amd64`, `linux/arm64` and `darwin/arm64`. An archive contains the `axiom-server-launch` launcher, the stripped `axiom-server` binary, the verified native BAML CFFI shared library, `LICENSE` and `README.md`.
 
-Each release attaches:
-- `axiom-engine_<version>_<os>_<arch>.tar.gz` (where `<version>` omits the leading `v`, for example `axiom-engine_0.2.0_linux_amd64.tar.gz`)
-- `checksums.txt` (SHA-256 digests of all platform archives)
-- `checksums.txt.sigstore.json` (Cosign keyless signature bundle verifying `checksums.txt`)
-- `axiom-engine_<version>.sigstore.json` (Sigstore bundle containing SLSA build provenance)
-- `axiom-engine_<version>.intoto.jsonl` (DSSE provenance envelope)
-
-Download release assets using the GitHub CLI:
-
-```sh
-gh release download v0.2.0 --repo Victoroide/axiom-engine \
-  --pattern 'axiom-engine_*.tar.gz' \
-  --pattern 'checksums.txt*' \
-  --pattern 'axiom-engine_0.2.0.sigstore.json'
-```
-
-Verify the archive checksums:
-
-```sh
-sha256sum -c checksums.txt
-```
-
-On macOS, verify checksums with `shasum -a 256 -c checksums.txt`.
-
-Verify the signature of `checksums.txt` using Cosign:
-
-```sh
-cosign verify-blob \
-  --bundle checksums.txt.sigstore.json \
-  --certificate-identity-regexp '^https://github[.]com/Victoroide/axiom-engine/[.]github/workflows/release[.]yml@refs/tags/v0[.]2[.]0$' \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  checksums.txt
-```
-
-Verify archive build provenance using the GitHub CLI:
-
-```sh
-gh attestation verify axiom-engine_0.2.0_linux_amd64.tar.gz --repo Victoroide/axiom-engine
-```
-
-For Cosign provenance verification instructions, see [docs/deployment.md](docs/deployment.md#release-archives).
+[Verify a release](docs/deployment.md#verify-a-release) lists the attached assets and the checksum, signature and provenance checks. Run them before you extract an archive. An archive does not contain the `docs/` directory. If you read this file from an extracted archive, open its links in the GitHub repository, at the tag of your release.
 
 #### Run an extracted archive
 
-Verify the archive, extract it, and change to the extracted directory. Select the bundled native library and disable runtime library downloads.
+Verify the archive, extract it and change to the extracted directory. Then select the bundled native library and disable runtime library downloads:
 
 ```sh
 case "$(uname -s)/$(uname -m)" in
@@ -129,39 +92,41 @@ export BAML_LIBRARY_PATH="$PWD/$library"
 export BAML_LIBRARY_DISABLE_DOWNLOAD=true
 ```
 
-For shared-mode HTTP, set `AXIOM_INTERNAL_TOKEN` to a secret of at least 32 visible ASCII characters. For verified HTTP, configure the issuer and resource audience. Configure your provider and start the server. [Verified HTTP authentication](docs/configuration.md#verified-http-authentication)
+Set up authentication. For shared-mode HTTP, set `AXIOM_INTERNAL_TOKEN` to a secret of at least 32 visible ASCII characters. For verified HTTP, configure the issuer and the resource audience. See [Verified HTTP authentication](docs/configuration.md#verified-http-authentication).
+
+**Warning:** On the raw `axiom-server` binary with the bundled native library, an unset `BAML_LOG` or `warning` activates INFO logging, and native logging can expose full prompts and responses on failed calls even at `warn`. Start the server through the launcher.
+
+The launcher accepts an unset `BAML_LOG` or `off`, `error`, `warn` or `warning`, in any case, and fails startup for other values. Before native initialization it starts with `BAML_LOG=off` and `BAML_INTERNAL_LOG=off` and clears `BAML_TRACE_FILE`, `BOUNDARY_API_KEY` and `BOUNDARY_SECRET`. See [Native logging](docs/configuration.md#native-logging).
+
+Configure your provider and start the server:
 
 ```sh
 ./axiom-server-launch
 ```
 
-The launcher accepts an unset `BAML_LOG` or `off`, `error`, `warn`, or `warning`, regardless of case. It starts with `BAML_LOG=off` and `BAML_INTERNAL_LOG=off` and clears `BAML_TRACE_FILE`, `BOUNDARY_API_KEY`, and `BOUNDARY_SECRET` before native initialization. Other `BAML_LOG` values fail startup. With the bundled native library, an unset `BAML_LOG` or `warning` on the raw binary activates INFO logging. Native logging can expose full prompts and responses on failed calls even at `warn`.
-
 ### Building from Source
 
-Build requirements: Go 1.27.5, a C compiler toolchain (`gcc` or `clang`) with CGO enabled.
+Build requirements: the Go version in `go.mod` and a C compiler (`gcc` or `clang`) with CGO enabled.
 
-1. Clone the repository and download Go dependencies:
+1. Clone the repository and download the Go dependencies:
 
-```sh
-git clone https://github.com/Victoroide/axiom-engine.git
-cd axiom-engine
-go mod download
-```
+   ```sh
+   git clone https://github.com/Victoroide/axiom-engine.git
+   cd axiom-engine
+   go mod download
+   ```
 
 2. Download and verify the native BAML CFFI library for your platform:
 
-```sh
-make native-baml
-```
+   ```sh
+   make native-baml
+   ```
 
-3. Compile the service binary:
+3. Compile the service binary. The binary is written to `bin/axiom-server`:
 
-```sh
-make build
-```
-
-The compiled binary is written to `bin/axiom-server`.
+   ```sh
+   make build
+   ```
 
 ## Quick Start
 
@@ -169,23 +134,23 @@ The compiled binary is written to `bin/axiom-server`.
 
 1. Copy the example environment file:
 
-```sh
-cp .env.example .env
-```
+   ```sh
+   cp .env.example .env
+   ```
 
-In `.env`, uncomment `AXIOM_INTERNAL_TOKEN` and set it to a new value:
+2. In `.env`, uncomment `AXIOM_INTERNAL_TOKEN` and set it to a new value:
 
-```sh
-openssl rand -hex 32
-```
+   ```sh
+   openssl rand -hex 32
+   ```
 
-Configure credentials for your selected model provider in `.env`. For the default `aws-bedrock` provider, set `AWS_REGION`, `AWS_ACCESS_KEY_ID`, and `AWS_SECRET_ACCESS_KEY`. For other providers, set `LLM_PROVIDER`, `LLM_MODEL`, and the corresponding provider API key (such as `OPENAI_API_KEY`).
+3. In `.env`, uncomment and set the credentials for your model provider. For the default `aws-bedrock` provider, set `AWS_REGION`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. For other providers, set `LLM_PROVIDER`, `LLM_MODEL` and the matching API key, such as `OPENAI_API_KEY`.
 
-2. Build and start the container with Docker Compose:
+4. Build and start the container:
 
-```sh
-docker compose up --build
-```
+   ```sh
+   docker compose up --build
+   ```
 
 The container runs as non-root UID/GID `65532:65532` and binds port 8080 to loopback (`http://127.0.0.1:8080`).
 
@@ -193,70 +158,76 @@ The container runs as non-root UID/GID `65532:65532` and binds port 8080 to loop
 
 Prerequisites: Go 1.27.5, a C compiler, `curl`, `shasum`, `openssl` and provider credentials. The first `make run` downloads the native library.
 
-1. Set the required provider credentials and service token:
+1. Set the provider credentials and the service token:
 
-```sh
-export AXIOM_INTERNAL_TOKEN="$(openssl rand -hex 32)"
-export AWS_REGION=us-east-1
-export AWS_ACCESS_KEY_ID="your-access-key-id"
-export AWS_SECRET_ACCESS_KEY="your-secret-access-key"
-```
+   ```sh
+   export AXIOM_INTERNAL_TOKEN="$(openssl rand -hex 32)"
+   export AWS_REGION=us-east-1
+   export AWS_ACCESS_KEY_ID="your-access-key-id"
+   export AWS_SECRET_ACCESS_KEY="your-secret-access-key"
+   ```
 
 2. Start the service:
 
-```sh
-make run
-```
+   ```sh
+   make run
+   ```
 
 Running `./bin/axiom-server` directly requires `BAML_LIBRARY_PATH` and `BAML_LIBRARY_DISABLE_DOWNLOAD=true`. Prefer `make run`.
 
-The server listens on `:8080` (`http://0.0.0.0:8080`). When `SWAGGER_ENABLED=true` (the default), interactive documentation is available at `http://127.0.0.1:8080/swagger/index.html`.
+The server listens on `:8080` on all interfaces (`http://0.0.0.0:8080`). With `SWAGGER_ENABLED=true` (the default), interactive documentation is at `http://127.0.0.1:8080/swagger/index.html`.
+
+### Without a Model Account
+
+The topic, path and cognitive graph routes read only the in-memory graph, so they work without a model account. Set only `AXIOM_INTERNAL_TOKEN`, start the service, and call the [curriculum topic](#curriculum-topics) and [cognitive shadow graph](#cognitive-shadow-graph) routes. The plan routes call the model provider and need its credentials.
 
 ## Configuration Summary
 
-The service is configured using environment variables. The table below lists the most important variables and their default values:
+The service reads environment variables. The table lists the most important ones with their defaults. [Environment variables](docs/configuration.md#environment-variables) lists every variable with its bounds, and [AWS credential resolution](docs/configuration.md#aws-credential-resolution) describes the credential sources. HTTP and MCP adaptive plans apply the [curriculum prompt budget](docs/configuration.md#curriculum-prompt-budget) before they dispatch topic calls.
 
-| Variable | Default | Description |
+| Variable | Default | Meaning |
 |---|---|---|
-| `PORT` | `8080` | TCP port on which the HTTP server listens. |
-| `AXIOM_AUTH_MODE` | `""` (unset) | Use `shared` for internal tokens or `verified` for [issuer-signed access tokens](docs/configuration.md#verified-http-authentication). An unset mode defaults to shared token authentication. |
+| `AXIOM_AUTH_DISABLED` | `false` | `true` disables API authentication. Leave `AXIOM_AUTH_MODE`, both shared tokens and all verified-mode settings unset. |
+| `AXIOM_AUTH_MODE` | `""` (unset) | `shared` for internal tokens, or `verified` for [issuer-signed access tokens](docs/configuration.md#verified-http-authentication). Unset means shared. |
 | `AXIOM_INTERNAL_TOKEN` | `""` (unset) | Required in shared mode. Send it in `X-Internal-Token` or `Authorization: Bearer` on API routes. |
 | `AXIOM_INTERNAL_TOKEN_PREVIOUS` | `""` (unset) | Previous secret accepted during zero-downtime token rotation. |
-| `AXIOM_AUTH_DISABLED` | `false` | Set `true` to disable API authentication. Leave `AXIOM_AUTH_MODE` and both shared tokens unset. |
-| `LLM_PROVIDER` | `aws-bedrock` | Model provider: `aws-bedrock`, `openai`, `anthropic`, `google-ai`, `ollama`, or `openai-generic`. |
-| `LLM_MODEL` | `amazon.nova-micro-v1:0` (`aws-bedrock`) | Model identifier passed to the provider. Required for providers other than `aws-bedrock`. |
-| `LLM_BASE_URL` | `""` (`http://localhost:11434/v1` for `ollama`) | Custom API base URL for `openai`, `ollama`, or `openai-generic`. Required for `openai-generic`. |
-| `BEDROCK_REQUIRE_EXPLICIT_REGION` | `false` | Require a valid `AWS_REGION` at HTTP and MCP startup when using Bedrock. |
-| `REQUEST_TIMEOUT` | `20s` | Maximum deadline for servicing incoming HTTP reasoning requests. |
-| `HTTP_LISTENER` | `fiber` | Set to `net-http` to propagate HTTP/1 disconnects and HTTP/2 stream resets to reasoning and graph reads. |
-| `LLM_TIMEOUT` | `15s` | Maximum wait for an individual planner result after dispatch. |
+| `AXIOM_TENANT_QUOTA_ENABLED` | `false` | With verified authentication and Redis, enables a shared tenant admission budget. See [tenant quota settings](docs/configuration.md#shared-tenant-quotas). |
+| `BEDROCK_REQUIRE_EXPLICIT_REGION` | `false` | Requires a valid `AWS_REGION` at HTTP and MCP startup when using Bedrock. |
+| `GRAPH_FILE` | `""` (unset) | Path to a custom curriculum JSON file. Unset uses the embedded seed graph. |
+| `GRAPH_RELOAD_ENABLED` | `false` | Enables `SIGHUP` reloads of a local `GRAPH_FILE` on Linux or macOS. |
+| `HTTP_LISTENER` | `fiber` | `net-http` propagates HTTP/1 disconnects and HTTP/2 stream resets to reasoning and graph reads. |
+| `IDEMPOTENCY_TTL` | `24h` | How long idempotent study plan replay responses are kept. `0s` disables replay. |
+| `LANGSMITH_TRACING` | `false` | `true` exports model traces to LangSmith and requires `LANGSMITH_API_KEY`. |
+| `LLM_BASE_URL` | `""` (`http://localhost:11434/v1` for `ollama`) | Custom API base URL for `openai`, `ollama` or `openai-generic`. Required for `openai-generic`. |
 | `LLM_MAX_CONCURRENCY` | `16` | Maximum simultaneous in-flight provider calls across the process. |
-| `RATE_LIMIT_MAX` | `50` | Maximum requests allowed from a client IP within `RATE_LIMIT_WINDOW`. |
-| `RATE_LIMIT_WINDOW` | `1m` | Sliding window duration for IP rate limiting. |
-| `REDIS_URL` | `""` (unset) | Optional Redis URL for shared rate limiting and plan idempotency across replicas. |
-| `AXIOM_TENANT_QUOTA_ENABLED` | `false` | With verified authentication and Redis, enable a shared tenant admission budget. [Tenant quota settings](docs/configuration.md#shared-tenant-quotas) |
-| `IDEMPOTENCY_TTL` | `24h` | Retention duration for idempotent study plan replay responses (`0s` disables). |
-| `RESOURCE_LINK_CHECK` | `false` | When `true`, verifies recommended resource URLs with outbound HTTP checks before returning plans. |
-| `PRESERVE_DISPLAY_JOINS` | `false` | When `true`, preserves contextual joiners and truncates study text at whole grapheme clusters in HTTP and MCP responses. |
-| `TRACING_ENABLED` | `false` | When `true`, exports OpenTelemetry traces over OTLP/HTTP to an external collector. |
-| `LANGSMITH_TRACING` | `false` | When `true`, exports model traces to LangSmith (requires `LANGSMITH_API_KEY`). |
-| `TRACING_CONTENT_DESTINATIONS` | `""` (none) | Enabled receivers allowed to receive prompt, completion and input/output content: `langsmith`, `otlp` or `langsmith,otlp`. Unset sends structure only. |
+| `LLM_MODEL` | `amazon.nova-micro-v1:0` (`aws-bedrock`) | Model identifier passed to the provider. Required for providers other than `aws-bedrock`. |
+| `LLM_PROVIDER` | `aws-bedrock` | `aws-bedrock`, `openai`, `anthropic`, `google-ai`, `ollama` or `openai-generic`. |
+| `LLM_TIMEOUT` | `15s` | Maximum wait for an individual planner result after dispatch. |
+| `LOG_LEVEL` | `info` | Minimum level of the structured JSON log: `debug`, `info`, `warn` or `error`. |
+| `METRICS_ENABLED` | `false` | `true` serves Prometheus metrics at `GET /metrics` without authentication. |
+| `PORT` | `8080` | TCP port on which the HTTP server listens. |
+| `PRESERVE_DISPLAY_JOINS` | `false` | `true` keeps contextual joiners and truncates resource titles and explanations at whole grapheme clusters in HTTP and MCP responses. |
+| `RATE_LIMIT_MAX` | `50` | Maximum requests from a client IP within `RATE_LIMIT_WINDOW`. |
+| `RATE_LIMIT_WINDOW` | `1m` | Sliding window of the IP rate limit. |
+| `REDIS_URL` | `""` (unset) | Redis URL for rate limits and plan idempotency shared across replicas. |
+| `REQUEST_TIMEOUT` | `20s` | Maximum deadline for servicing an incoming HTTP reasoning request. |
+| `RESOURCE_LINK_CHECK` | `false` | `true` verifies recommended resource URLs with outbound HTTP checks before plans are returned. |
+| `SWAGGER_ENABLED` | `true` | `true` serves Swagger UI and OpenAPI documentation at `/swagger/*`. |
 | `TRACING_CAPTURE_CONTENT` | unset | `false` removes content from every receiver. Unset or `true` grants nothing without `TRACING_CONTENT_DESTINATIONS`. |
-| `METRICS_ENABLED` | `false` | When `true`, serves Prometheus metrics at `GET /metrics` without authentication. |
-| `SWAGGER_ENABLED` | `true` | When `true`, serves Swagger UI and OpenAPI documentation at `/swagger/*`. |
-| `LOG_LEVEL` | `info` | Minimum log level for structured JSON logging (`debug`, `info`, `warn`, `error`). |
-| `GRAPH_FILE` | `""` (unset) | Path to custom curriculum JSON file; defaults to embedded seed graph. |
-| `GRAPH_RELOAD_ENABLED` | `false` | Enable `SIGHUP` reloads of a local `GRAPH_FILE` on Linux or macOS. |
-
-For the complete list of environment variables, format constraints, and credential resolution details, see [docs/configuration.md](docs/configuration.md).
-
-HTTP and MCP adaptive plans apply a [curriculum prompt budget](docs/configuration.md#curriculum-prompt-budget) before dispatching topic calls.
+| `TRACING_CONTENT_DESTINATIONS` | `""` (none) | Enabled receivers that may receive prompt, completion and input/output content: `langsmith`, `otlp` or `langsmith,otlp`. Unset sends structure only. |
+| `TRACING_ENABLED` | `false` | `true` exports OpenTelemetry traces over OTLP/HTTP to an external collector. |
 
 ## Usage
 
+The examples send the token from the shell variable `AXIOM_INTERNAL_TOKEN`. In each terminal where you run them, set the variable to the value that the service uses. With Docker Compose, that is the value in `.env`:
+
+```sh
+export AXIOM_INTERNAL_TOKEN="your-internal-token"
+```
+
 ### Health Check
 
-The health endpoint is unauthenticated and reports process liveness.
+`/health` and `/livez` report process liveness and `/readyz` reports traffic readiness. The three probes need no authentication.
 
 ```sh
 curl -i http://localhost:8080/health
@@ -268,11 +239,9 @@ Response:
 {"status":"ok"}
 ```
 
-The service also exposes `/livez` for process liveness and `/readyz` for traffic readiness.
-
 ### Cognitive Shadow Graph
 
-Inspect concept mastery and prerequisite states for a learner.
+Inspect concept mastery and prerequisite states for a learner:
 
 ```sh
 curl -i "http://localhost:8080/api/v1/tutor/student/student-42/cognitive-graph?topics=Polymorphism,Recursion" \
@@ -310,7 +279,7 @@ Response:
 
 ### Adaptive Study Plan
 
-Generate a personalized study plan for failed concepts. Supplying an `Idempotency-Key` header allows safe retries; subsequent requests with the same key and payload replay the cached response (`Idempotent-Replayed: true`) without repeating model inference.
+Generate a personalized study plan for failed concepts. Send an `Idempotency-Key` header to retry safely. A later request with the same key and payload replays the cached response, with `Idempotent-Replayed: true`, without repeating model inference.
 
 ```sh
 curl -i -X POST http://localhost:8080/api/v1/adaptive-plan \
@@ -382,7 +351,7 @@ Response:
 
 ### Adaptive Study Plan Streaming
 
-Stream plan generation progress in real time over Server-Sent Events (SSE). Emits `topic` events as each concept plan completes, followed by a final validated `plan` or `error` event:
+Stream plan generation progress over Server-Sent Events (SSE). The stream emits a `topic` event as each concept plan completes, then a final validated `plan` or `error` event:
 
 ```sh
 curl -N -i -X POST http://localhost:8080/api/v1/adaptive-plan/stream \
@@ -398,18 +367,18 @@ curl -N -i -X POST http://localhost:8080/api/v1/adaptive-plan/stream \
   }'
 ```
 
-The server sends `: keepalive` comments every 2 seconds. A failed write or flush cancels the request context. Each dispatched planner call holds its concurrency slot until it returns or unwinds after a panic. Work that continues after cancellation can still consume tokens.
+The server sends `: keepalive` comments every 2 seconds. A failed write or flush cancels the request context. Each dispatched planner call holds its concurrency slot until it returns or unwinds after a panic, and work that continues after cancellation can still consume tokens.
 
 ### Curriculum Topics
 
-List curriculum concepts with direct prerequisites and dependents:
+List curriculum concepts with their direct prerequisites and dependents:
 
 ```sh
 curl -i "http://localhost:8080/api/v1/topics?q=poly" \
   -H "X-Internal-Token: $AXIOM_INTERNAL_TOKEN"
 ```
 
-Inspect the study-ordered prerequisite chain for a specific concept:
+Inspect the study-ordered prerequisite chain for a concept:
 
 ```sh
 curl -i "http://localhost:8080/api/v1/topics/Polymorphism/path" \
@@ -424,9 +393,9 @@ From an extracted archive, load the bundled library using the [archive setup](#r
 ./axiom-server-launch mcp
 ```
 
-For a source build, copy `scripts/axiom-server-launch` beside the built `axiom-server`, configure the native library, and run the launcher from that directory.
+For a source build, copy `scripts/axiom-server-launch` beside the built `axiom-server` in `bin/`. Set `BAML_LIBRARY_PATH` to the full path of the library that `make native-baml` writes there (`libbaml_cffi.dylib` on macOS, `libbaml_cffi.so` on Linux) and `BAML_LIBRARY_DISABLE_DOWNLOAD=true`. Then run the launcher from that directory.
 
-Exposes `generate_study_plan`, `get_cognitive_graph`, `list_topics`, and `get_topic_path` tools over JSON-RPC.
+The server exposes the tools `generate_study_plan`, `get_cognitive_graph`, `list_topics` and `get_topic_path` over JSON-RPC.
 
 To enable OpenTelemetry tracing in MCP mode, set `TRACING_ENABLED=true` and configure the exporter endpoint:
 
@@ -443,7 +412,7 @@ export LANGSMITH_API_KEY="your-langsmith-key"
 export LANGSMITH_PROJECT="your-project" # optional
 ```
 
-Both exporters send structure only by default. Name the receivers that may receive prompt, completion and input/output content with `TRACING_CONTENT_DESTINATIONS` (`langsmith`, `otlp` or `langsmith,otlp`); `TRACING_CAPTURE_CONTENT=false` removes content from every receiver. To keep content in LangSmith while the generic collector keeps structure only:
+Both exporters send structure only by default. To keep prompt, completion and input/output content in LangSmith while the generic collector gets structure only, name LangSmith in `TRACING_CONTENT_DESTINATIONS`:
 
 ```sh
 export TRACING_ENABLED=true
@@ -451,44 +420,43 @@ export LANGSMITH_TRACING=true
 export TRACING_CONTENT_DESTINATIONS=langsmith
 ```
 
-Earlier releases captured content whenever LangSmith was enabled; add the setting before upgrading to keep it. See [docs/configuration.md](docs/configuration.md#content-capture).
+`TRACING_CAPTURE_CONTENT=false` removes content from every receiver. Releases before 0.2.0 captured content whenever LangSmith was enabled, unless `TRACING_CAPTURE_CONTENT=false`, so set `TRACING_CONTENT_DESTINATIONS` before you upgrade to keep it. See [Content Capture](docs/configuration.md#content-capture).
 
-For client configuration examples, tool schemas, and container execution details, see [docs/mcp.md](docs/mcp.md), [docs/configuration.md](docs/configuration.md), and [docs/operations.md](docs/operations.md).
+For client configuration examples and tool schemas, see [docs/mcp.md](docs/mcp.md). For container execution details, see [docs/configuration.md](docs/configuration.md) and [docs/operations.md](docs/operations.md).
 
 ## Limitations
 
-- **Rate limiting**. Without `REDIS_URL`, each replica keeps an IP budget in memory and groups IPv6 addresses by `/64`. Redis shares IP budgets and plan idempotency records across replicas. Verified HTTP deployments can also set a shared budget per tenant. [Shared tenant quotas](docs/configuration.md#shared-tenant-quotas)
-- **Client disconnects**. With the default Fiber listener, JSON reasoning continues after a peer closes the connection until work finishes or a deadline expires. SSE detects failed writes with two-second keepalives. Set `HTTP_LISTENER=net-http` to cancel reasoning on HTTP/1 connection close or HTTP/2 stream reset. On Linux and macOS, HTTP/1 cancellation also works with pipelined requests waiting. A client that closes only its write side may still receive the canceled request's HTTP 408 response. See the [listener configuration](docs/configuration.md#http-listener).
-- **HTTP authorization**. Shared tokens grant the same access to every holder. Verified tokens authorize route scopes and isolate replay by issuer, tenant and caller. The calling platform authorizes access to individual learners.
-- **Native Library Initialization**: The BAML CFFI dynamic library is loaded during package initialization before `main` executes; missing or mismatched libraries panic directly to `stderr` in plain text prior to structured JSON logger initialization.
-- **Bedrock region resolution**. Set `BEDROCK_REQUIRE_EXPLICIT_REGION=true` to validate `AWS_REGION` at startup and use it for every Bedrock call until the process restarts. In default mode, each Bedrock call resolves the region from the environment, the selected AWS profile or EC2 instance metadata, so a changed source can change the region for later calls. See [Region Resolution](docs/configuration.md#region-resolution).
-- **Resource Link Reachability**: Recommended resource URLs are not checked for network reachability by default. Setting `RESOURCE_LINK_CHECK=true` enables outbound HTTP reachability checks that verify URLs and drop non-resolving or refused resources before returning plans.
-- **Curriculum updates** follow the process lifecycle by default. For a local `GRAPH_FILE`, operators can opt into `SIGHUP` reloads and activate each replica separately. [Curriculum rollout](docs/operations.md#curriculum-rollout)
-- **MCP transport scope.** `axiom-server mcp` serves local clients over `stdio`. `axiom-server mcp-http` serves authenticated remote callers over TLS and requires verified tokens, a Redis tenant quota and its own resource audience. The ordinary HTTP server opens no MCP listener. See [Remote endpoint](docs/mcp.md#remote-endpoint).
-- **Scorecard Governance**: Repository OpenSSF Scorecard branch protection scores reflect a single-maintainer project with zero required external approvals.
+- **Rate limiting**: each replica keeps its own IP budget in memory unless `REDIS_URL` is set, and Redis shares IP budgets and plan idempotency records across replicas. IPv6 addresses share one budget per `/64` prefix in both modes. Verified HTTP deployments can also set a shared budget per tenant. See [shared tenant quotas](docs/configuration.md#shared-tenant-quotas).
+- **Client disconnects**: with the default Fiber listener, JSON reasoning continues after the client closes the connection, until the work finishes or a deadline expires. SSE detects failed writes through its two-second keepalives. `HTTP_LISTENER=net-http` cancels reasoning on an HTTP/1 connection close or an HTTP/2 stream reset. See the [listener configuration](docs/configuration.md#http-listener) for pipelined requests and half-closed connections.
+- **HTTP authorization**: shared tokens grant the same access to every holder. Verified tokens authorize route scopes and isolate replay by issuer, tenant and caller. The calling platform authorizes access to individual learners.
+- **Native library initialization**: the BAML CFFI library loads during package initialization, before `main`. A missing or mismatched library panics in plain text on `stderr`, before the structured JSON logger exists. See [native library failures](docs/operations.md#native-library-failures).
+- **Bedrock region resolution**: `BEDROCK_REQUIRE_EXPLICIT_REGION=true` validates `AWS_REGION` at startup and uses it for every Bedrock call until the process restarts. By default each call resolves the region from the environment, the selected AWS profile or EC2 instance metadata, so a changed source can change the region of later calls. See [Region Resolution](docs/configuration.md#region-resolution).
+- **Resource link reachability**: recommended resource URLs are not checked by default. `RESOURCE_LINK_CHECK=true` enables outbound HTTP reachability checks that drop non-resolving or refused resources before plans are returned.
+- **Curriculum updates**: the curriculum follows the process lifecycle by default. For a local `GRAPH_FILE`, operators can opt into `SIGHUP` reloads and activate each replica separately. See [curriculum rollout](docs/operations.md#curriculum-rollout).
+- **MCP transport scope**: `axiom-server mcp` serves local clients over `stdio`. `axiom-server mcp-http` serves authenticated remote callers over TLS and requires verified tokens, a Redis tenant quota and its own resource audience. The ordinary HTTP server opens no MCP listener. See [Remote endpoint](docs/mcp.md#remote-endpoint).
 
-For diagnostic procedures and operational troubleshooting, refer to the [Operations Runbook](docs/operations.md).
+For diagnostic procedures and troubleshooting, see the [Operations Runbook](docs/operations.md).
 
 ## Documentation
 
-| Document | Description |
+| Document | Contents |
 |---|---|
-| [Architecture](docs/architecture.md) | Package layout, component topology, sequence diagrams, resilience parameters, and design decisions |
-| [API Reference](docs/api.md) | Authentication schemes, common headers, error envelopes, and endpoint specifications |
-| [Configuration](docs/configuration.md) | Exhaustive environment variable table and AWS credential resolution mechanics |
-| [Knowledge Graph](docs/knowledge-graph.md) | Subject-Relation-Object data model, relation semantics, seed graph, file schemas, and shadow computation |
-| [Model Context Protocol](docs/mcp.md) | Stdio and remote MCP setup, client configuration, tool specifications, error handling, and testing |
-| [Deployment](docs/deployment.md) | Multi-stage Docker build, non-root execution, compose configuration, and operating instructions |
+| [API Reference](docs/api.md) | Authentication schemes, common headers, error envelopes and endpoint specifications |
+| [Architecture](docs/architecture.md) | Package layout, component topology, sequence diagrams, resilience parameters and design decisions |
+| [Configuration](docs/configuration.md) | Every environment variable and AWS credential resolution |
+| [Deployment](docs/deployment.md) | Multi-stage Docker build, non-root execution, compose configuration and operating instructions |
 | [Development](docs/development.md) | Prerequisites, make targets, BAML and Swagger generation, and test suite execution |
-| [Operations Runbook](docs/operations.md) | Diagnostic runbooks for open breakers, throttling, credential errors, native library panics, and production metrics |
+| [Knowledge Graph](docs/knowledge-graph.md) | Subject-Relation-Object data model, relation semantics, seed graph, file schemas and shadow computation |
+| [Model Context Protocol](docs/mcp.md) | Stdio and remote MCP setup, client configuration, tool specifications, error handling and testing |
+| [Operations Runbook](docs/operations.md) | Diagnostic runbooks for open breakers, throttling, credential errors, native library panics and production metrics |
 
 ## Contributing and Support
 
-For contribution guidelines and coding standards, refer to [CONTRIBUTING.md](CONTRIBUTING.md).
-For support requests, bug reports, and general questions, refer to [SUPPORT.md](SUPPORT.md).
-For security policy and vulnerability disclosures, refer to [SECURITY.md](SECURITY.md).
-For community standards, refer to [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md).
-For release history, see [CHANGELOG.md](CHANGELOG.md).
+- [CONTRIBUTING.md](CONTRIBUTING.md): contribution guidelines and coding standards.
+- [SUPPORT.md](SUPPORT.md): support requests, bug reports and general questions.
+- [SECURITY.md](SECURITY.md): security policy and vulnerability disclosures.
+- [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md): community standards.
+- [CHANGELOG.md](CHANGELOG.md): release history.
 
 ## Citation
 
@@ -497,6 +465,7 @@ To cite AxiomEngine in publications or research metadata, see [CITATION.cff](CIT
 ## Acknowledgements
 
 AxiomEngine is built on open-source libraries and systems:
+
 - [Fiber](https://gofiber.io/) (`github.com/gofiber/fiber/v3`) - HTTP framework
 - [BAML](https://github.com/boundaryml/baml) (`github.com/boundaryml/baml`) - structured generation runtime and client generator
 - [Model Context Protocol Go SDK](https://github.com/modelcontextprotocol/go-sdk) (`github.com/modelcontextprotocol/go-sdk`) - MCP server implementation
