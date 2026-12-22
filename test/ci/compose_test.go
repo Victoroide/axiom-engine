@@ -14,8 +14,11 @@ const (
 )
 
 type composeServiceSpec struct {
-	ExtraHosts []string `yaml:"extra_hosts"`
-	Ports      []string `yaml:"ports"`
+	ExtraHosts  []string `yaml:"extra_hosts"`
+	Ports       []string `yaml:"ports"`
+	ReadOnly    bool     `yaml:"read_only"`
+	CapDrop     []string `yaml:"cap_drop"`
+	SecurityOpt []string `yaml:"security_opt"`
 }
 
 type composeFile struct {
@@ -51,5 +54,18 @@ func TestComposePublishesOnlyOnLoopback(t *testing.T) {
 		if !strings.HasPrefix(port, "127.0.0.1:") {
 			t.Errorf("published port %q is not bound to 127.0.0.1", port)
 		}
+	}
+}
+
+func TestComposeRunsWithFewerRights(t *testing.T) {
+	service := loadCompose(t)
+	if !service.ReadOnly {
+		t.Error("read_only = false, want true")
+	}
+	if !slices.Contains(service.CapDrop, "ALL") {
+		t.Errorf("cap_drop = %v, want it to contain %q", service.CapDrop, "ALL")
+	}
+	if !slices.Contains(service.SecurityOpt, "no-new-privileges:true") {
+		t.Errorf("security_opt = %v, want it to contain %q", service.SecurityOpt, "no-new-privileges:true")
 	}
 }

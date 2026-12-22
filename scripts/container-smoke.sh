@@ -61,7 +61,7 @@ start_backend() {
 
 start_image() {
   name="$prefix-$1"
-  docker run -d --name "$name" --read-only --tmpfs /tmp \
+  docker run -d --name "$name" --read-only --cap-drop ALL --security-opt no-new-privileges:true \
     --add-host host.docker.internal:host-gateway -p 127.0.0.1::8080 \
     --health-interval=1s --health-start-period=1s \
     -e AWS_REGION=us-east-1 -e AWS_ACCESS_KEY_ID=dummy -e AWS_SECRET_ACCESS_KEY=dummy \
@@ -83,8 +83,8 @@ start_image() {
     fail 'a container process is not running as UID 65532'
   readonly=$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$name")
   [[ "$readonly" == true ]] || fail "read-only root filesystem is $readonly"
-  tmpfs=$(docker inspect --format '{{range $path, $_ := .HostConfig.Tmpfs}}{{$path}}{{"\n"}}{{end}}' "$name")
-  [[ "$tmpfs" == /tmp ]] || fail '/tmp is not a tmpfs mount'
+  rights=$(docker inspect --format '{{.HostConfig.CapDrop}} {{.HostConfig.SecurityOpt}}' "$name")
+  [[ "$rights" == '[ALL] [no-new-privileges:true]' ]] || fail "dropped capabilities and security options are $rights"
   base="http://$(docker port "$name" 8080/tcp)"
   curl --fail --silent --show-error --max-time 5 "$base/health" >/dev/null
   status=$(curl --silent --show-error --max-time 5 --output /dev/null \
@@ -385,7 +385,7 @@ create_network
 start_backend ok
 name="$prefix-mcp"
 docker run -d --name "$name" --network "$network" --ip "$mcp_ip" --no-healthcheck \
-  --read-only --tmpfs /tmp --add-host host.docker.internal:host-gateway \
+  --read-only --cap-drop ALL --security-opt no-new-privileges:true --add-host host.docker.internal:host-gateway \
   -p "127.0.0.1:$host_port:8443" -v "$fixture_dir:/fixture:ro" -e SSL_CERT_FILE=/fixture/ca.pem \
   -e AWS_REGION=us-east-1 -e AWS_ACCESS_KEY_ID=dummy -e AWS_SECRET_ACCESS_KEY=dummy \
   -e AWS_EC2_METADATA_DISABLED=true -e AWS_MAX_ATTEMPTS=1 -e AWS_RETRY_MODE=standard \

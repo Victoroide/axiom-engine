@@ -13,6 +13,11 @@ services:
       BAML_LOG: "${BAML_LOG:-off}"
     extra_hosts:
       - "host.docker.internal:host-gateway"
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
     restart: unless-stopped
     stop_grace_period: 30s
     healthcheck:

@@ -6,10 +6,12 @@ For contribution workflow, commit conventions, writing rules, and review procedu
 
 - **Go**: 1.27.5, matching `go.mod`.
 - **C compiler**: a standard C compiler toolchain (such as `gcc` or `clang`) with CGO enabled, required for BAML native CFFI bindings.
-- **Docker**: Docker with BuildKit for runtime image builds and container health checks, and Docker Compose with the long `env_file` form.
+- **Docker**: Docker with BuildKit for runtime image builds and container health checks, and Docker Compose 2.24.4 or later for the long `env_file` form and `!override`.
 - **Chrome or Chromium**: required for browser end-to-end tests; the test runner detects system installations or uses `ROD_BROWSER_BIN`.
 - **ShellCheck**: required by `make lint`; `actionlint` uses it to check workflow `run:` steps, matching CI runners.
 - **GNU tar**: required by `make release-archive` for deterministic archive packaging (`brew install gnu-tar` on macOS).
+- **`jq`**: required by `make lint` and by the tests under `test/ci`.
+- **`python3`**: required by `make container-smoke` and `make container-smoke-test`.
 
 <a id="pinned-tool-versions"></a>
 ## Tooling
@@ -483,9 +485,9 @@ For both variants, the script verifies the server entrypoint is PID 1, `/app` fi
 
 1. Compiles `test/fakebedrock/cmd/fakebedrock`.
 2. Starts the HTTP stub in `ok` mode on an ephemeral port serving Bedrock Converse routes.
-3. Launches the image with `--read-only`, `--tmpfs /tmp`, `--add-host host.docker.internal:host-gateway`, an ephemeral host port mapped to 8080, and dummy AWS credentials pointing `AWS_ENDPOINT_URL` at the stub.
+3. Launches the image with `--read-only`, `--cap-drop ALL`, `--security-opt no-new-privileges:true`, `--add-host host.docker.internal:host-gateway`, an ephemeral host port mapped to 8080, and dummy AWS credentials pointing `AWS_ENDPOINT_URL` at the stub.
 4. Waits for container health to report `healthy`.
-5. Confirms configured user `65532:65532`, every running process (including overlapping healthcheck probes, at least one process) has UID 65532, root filesystem is read-only, and `/tmp` is tmpfs.
+5. Confirms configured user `65532:65532`, every running process (including overlapping healthcheck probes, at least one process) has UID 65532, the root filesystem is read-only, and the capabilities and `no-new-privileges` are set as in `docker-compose.yml`.
 6. Calls `GET /health` and asserts HTTP 200.
 7. Calls unauthenticated `POST /api/v1/adaptive-plan` and asserts HTTP 401 Unauthorized.
 8. Calls authenticated `POST /api/v1/adaptive-plan` with valid learner input and asserts HTTP 200 with generated plan items.

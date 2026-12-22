@@ -8,6 +8,7 @@ Read [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) before participating. Report secur
 - A C compiler toolchain (such as `gcc` or `clang`) with CGO enabled, required for BAML native CFFI bindings.
 - Docker for container builds and local verification.
 - Google Chrome or Chromium for browser end-to-end tests.
+- ShellCheck for `make lint`, `jq` for `make lint` and `make test`, and `python3` for `make container-smoke` (see [development prerequisites](docs/development.md#prerequisites)).
 - Pinned toolchain and tooling dependencies listed in [docs/development.md](docs/development.md#tooling).
 
 ## Development tools

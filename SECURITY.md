@@ -45,7 +45,7 @@ Remediation timing depends on severity and operational considerations. Critical 
 - Keep authentication enabled for exposed deployments.
   - Shared mode: provision a high-entropy secret with `openssl rand -hex 32`.
   - Verified mode: provision issuer-signed access tokens with the API resource audience and the scopes each client needs.
-- Docker Compose publishes the HTTP service port only on loopback (`127.0.0.1:8080:8080`) by default.
+- Docker Compose runs the container with a read-only filesystem, all capabilities dropped, `no-new-privileges` enabled and the HTTP port published only on loopback (`127.0.0.1:8080:8080`) by default.
 
 ### Deployment assumptions
 

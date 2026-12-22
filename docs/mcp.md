@@ -269,6 +269,8 @@ A recovered planner panic emits a `planner.panic` record on stderr with `error_c
 
 ## Running in Docker
 
+For production, add the read-only and privilege-dropping flags shown in [Container image](deployment.md#container-image) to the commands below.
+
 Run the MCP server in the container image using standard I/O redirection without allocating a pseudoterminal:
 
 ```sh

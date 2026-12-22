@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Accept additional fields in every object of the MCP output schemas, so that a client can check results of a later version against the tool list it already has. Described fields, required fields and input schemas do not change. See [New fields after an upgrade](docs/mcp.md#new-fields-after-an-upgrade).
+- Run the `axiom-engine` service in [docker-compose.yml](docker-compose.yml) with `read_only: true`, `cap_drop: [ALL]` and `security_opt: [no-new-privileges:true]`, with no writable mount. Document that Compose fixes container port `8080`, ignores `PORT` in `.env` and replaces `ports` via an override file, and list `jq` and `python3` in the prerequisites.
 
 ### Fixed
 
