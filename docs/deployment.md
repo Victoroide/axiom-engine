@@ -562,7 +562,7 @@ The server handles the key set as follows:
 - It starts refresh attempts at least 30 seconds apart and waits at most two seconds per refresh.
 - It expires a cached set after ten minutes.
 
-To rotate a signing key, publish the new key with a distinct key ID before you issue tokens with it. Keep the existing public key available while clients still use tokens signed with that key.
+To rotate a signing key, publish the new key with a distinct key ID at least 30 seconds before you issue tokens with it. Keep the existing public key available while clients still use tokens signed with that key.
 
 Replay survives token rotation for the same issuer, tenant and caller when the new token retains `plan:generate`. The server checks the scopes in the token presented with each request. Previously issued tokens remain usable until expiration while their signing keys are accepted. Each authentication mode uses a separate replay namespace, including on deployments with shared Redis. [Configuration](configuration.md#verified-http-authentication) · [Route scopes](api.md#verified-mode)
 
