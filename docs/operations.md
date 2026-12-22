@@ -13,7 +13,7 @@ Each process has one in-memory circuit breaker (`gobreaker`) for its configured 
 - The breaker enters the `Open` state for 15 seconds.
 - Each topic acquires a concurrency permit before checking the breaker. If the breaker is still open at that point, it rejects the topic without dispatching the planner. The JSON plan route returns HTTP 503 `service_unavailable` with `Retry-After: 15`. If `LLM_QUEUE_TIMEOUT` expires first while the request is active, the route returns HTTP 503 `service_unavailable` with `Retry-After: 1` for [queue saturation](#queue-saturation).
 - The breaker records four errors as exclusions. They are cancellation (`context.Canceled`), unusable model output (`ErrInvalidOutput`), provider rejection (`ErrUpstreamRejected`), and a recovered planner panic received while the call context is active (`ErrPlannerPanic`). HTTP 408 and 429 from the provider count as failures. An excluded outcome in `Half-Open` frees a probe slot without advancing recovery.
-- When the 15-second open interval elapses, the breaker enters `Half-Open`, allowing two probe requests. If both probe requests succeed, the breaker returns to `Closed`. If either fails, the breaker trips to `Open` for another 15 seconds.
+- When the 15-second open interval elapses, the breaker enters `Half-Open`, allowing two probe requests. If both probe requests succeed, the breaker returns to `Closed`. If either fails, the breaker trips to `Open` for another 15 seconds. While the breaker is half-open and both probe slots are taken, the route returns `Retry-After: 1`.
 
 ### Telemetry Signals
 
@@ -323,7 +323,7 @@ When a receiver is allowed, it receives these values, each capped at 32 KiB on a
 
 #### Privacy Controls
 
-- **Nothing is built without consent**: When no receiver is allowed, prompts, completions, input/output JSON and topic text are never constructed, and the model call collector is not read.
+- **Nothing is built without consent**: see [Content Capture](configuration.md#content-capture).
 - **Independent copies**: Each exporter queues its own copy of every span. The copy is detached from the source span and queued without it. The copy for a receiver without consent has all content attributes and GenAI message events removed, including content-named attributes on the resource and instrumentation scope (for example one set through `OTEL_RESOURCE_ATTRIBUTES`), so a receiver cannot see content approved for another. Structural service, scope, parent, timing and status data stay. Spans are not written to disk.
 - **Learner identification exclusion**: Student identifiers (`student_id`) and course identifiers (`course_id`), credentials and principal claims are never added to span attributes, `input.value`, or `output.value`.
 - **Sensitive header isolation**: HTTP authorization headers, internal tokens, and provider API keys are never captured in span attributes or logged.
