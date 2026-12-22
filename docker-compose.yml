@@ -11,6 +11,8 @@ services:
     environment:
       PORT: "8080"
       BAML_LOG: "${BAML_LOG:-off}"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     restart: unless-stopped
     stop_grace_period: 30s
     healthcheck:
