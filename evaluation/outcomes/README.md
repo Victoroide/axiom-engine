@@ -46,7 +46,7 @@ Close recruitment at its target or at the preregistered deadline. Analyze once a
 
 ## Synthetic worked example
 
-These values are illustrative assumptions agreed with the project owner. The owner and teaching partner must confirm and freeze the study parameters before recruiting.
+These values are illustrative assumptions. The study owner and teaching partner must confirm and freeze them before recruiting.
 
 Use a 5-point meaningful margin, a 10-point planning effect and a common within-arm standard deviation of 15 points. Target 80% power for the lower endpoint of the two-sided 95% interval to exceed 5 points under equal allocation. With `z(p)` the standard normal quantile at probability `p`, the scored target per arm is
 
