@@ -76,7 +76,7 @@ func newServer(cfg config.Config, curriculum *graph.Curriculum, planner service.
 	reasoning := service.NewReasoningServiceWithCurriculum(curriculum, planner, service.Options{Metrics: recorder, ResourceLinks: resourceLinks, PromptBudget: cfg.PromptBudget, PreserveDisplayJoins: cfg.PreserveDisplayJoins, MaxMasteredTopics: cfg.Mastery.MaxTopics, LLMTimeout: cfg.LLMTimeout, MaxFailedTopics: cfg.MaxFailedTopics, MaxConcurrency: cfg.LLMMaxConcurrency, QueueTimeout: cfg.LLMQueueTimeout, Logger: logger})
 	plan := newTool("generate_study_plan", "Generate study plan", "Generate a prerequisite-ordered study plan for curriculum topics a learner failed. Calls a language model and can take many seconds.", mcp.ToolAnnotations{DestructiveHint: boolHint(false), OpenWorldHint: boolHint(true)})
 	plan.InputSchema = planInputSchema()
-	mcp.AddTool(s, plan, func(ctx context.Context, _ *mcp.CallToolRequest, in PlanInput) (*mcp.CallToolResult, domain.PlanResponse, error) {
+	addTool(s, plan, func(ctx context.Context, _ *mcp.CallToolRequest, in PlanInput) (*mcp.CallToolResult, domain.PlanResponse, error) {
 		ctx, cancel := context.WithTimeout(ctx, cfg.RequestTimeout)
 		defer cancel()
 		telemetry.CaptureJSON(ctx, "input.value", struct {
@@ -89,19 +89,19 @@ func newServer(cfg config.Config, curriculum *graph.Curriculum, planner service.
 		}
 		return nil, out, toolError(ctx, err)
 	})
-	mcp.AddTool(s, readOnlyTool("get_cognitive_graph", "Get cognitive graph", "Show failed topics with their neighbors in the curriculum and a state for each: failed, learning, mastered or unassessed"), func(ctx context.Context, _ *mcp.CallToolRequest, in CognitiveGraphInput) (*mcp.CallToolResult, domain.CognitiveGraphResponse, error) {
+	addTool(s, readOnlyTool("get_cognitive_graph", "Get cognitive graph", "Show failed topics with their neighbors in the curriculum and a state for each: failed, learning, mastered or unassessed"), func(ctx context.Context, _ *mcp.CallToolRequest, in CognitiveGraphInput) (*mcp.CallToolResult, domain.CognitiveGraphResponse, error) {
 		out, err := service.CognitiveGraphContext(ctx, in.Topics, []string{in.TargetTopic}, in.Mastered, cfg.MaxFailedTopics, cfg.Mastery.MaxTopics, curriculum.Current().Graph())
 		return nil, out, toolError(ctx, err)
 	})
-	mcp.AddTool(s, readOnlyTool("list_topics", "List topics", "List curriculum topics with their direct prerequisites and dependents. The other tools accept these names."), func(ctx context.Context, _ *mcp.CallToolRequest, in ListTopicsInput) (*mcp.CallToolResult, domain.TopicsResponse, error) {
+	addTool(s, readOnlyTool("list_topics", "List topics", "List curriculum topics with their direct prerequisites and dependents. The other tools accept these names."), func(ctx context.Context, _ *mcp.CallToolRequest, in ListTopicsInput) (*mcp.CallToolResult, domain.TopicsResponse, error) {
 		topics, err := curriculum.Current().Graph().TopicsContext(ctx, in.Q)
 		return nil, domain.TopicsResponse{Topics: topics}, toolError(ctx, err)
 	})
-	mcp.AddTool(s, readOnlyTool("get_topic_path", "Get topic path", "Get a topic's prerequisite chain in study order"), func(ctx context.Context, _ *mcp.CallToolRequest, in TopicPathInput) (*mcp.CallToolResult, domain.TopicPathResponse, error) {
+	addTool(s, readOnlyTool("get_topic_path", "Get topic path", "Get a topic's prerequisite chain in study order"), func(ctx context.Context, _ *mcp.CallToolRequest, in TopicPathInput) (*mcp.CallToolResult, domain.TopicPathResponse, error) {
 		out, err := service.TopicPathContext(ctx, in.Topic, curriculum.Current().Graph())
 		return nil, out, toolError(ctx, err)
 	})
-	mcp.AddTool(s, readOnlyTool("get_next_topics", "Get next topics", "List topics that are not mastered and whose direct prerequisites are all mastered"), func(ctx context.Context, _ *mcp.CallToolRequest, in NextTopicsInput) (*mcp.CallToolResult, domain.NextTopicsResponse, error) {
+	addTool(s, readOnlyTool("get_next_topics", "Get next topics", "List topics that are not mastered and whose direct prerequisites are all mastered"), func(ctx context.Context, _ *mcp.CallToolRequest, in NextTopicsInput) (*mcp.CallToolResult, domain.NextTopicsResponse, error) {
 		out, err := service.NextTopicsContext(ctx, domain.NextTopicsRequest{MasteredTopics: in.MasteredTopics, TargetTopics: in.TargetTopics, Limit: in.Limit}, cfg.MaxFailedTopics, cfg.Mastery.MaxTopics, curriculum.Current().Graph())
 		return nil, out, toolError(ctx, err)
 	})

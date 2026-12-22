@@ -225,6 +225,8 @@ go test ./internal/mcpserver -run TestToolsListRecord -update
 
 A schema mismatch in the stdio run logs the current schema as canonical JSON, because the record stores only its digest. To see the schema before your change, run the command with `-v` added at the base commit, in a separate checkout, and compare the logged schemas. Commit the rewritten record with the change.
 
+Give a new output field `omitempty`. Otherwise its schema requires it, and a client with the new tool list refuses answers of a replica that still runs the old version.
+
 ## Access token verifier
 
 `internal/auth` verifies signed bearer access tokens. Verified HTTP mode builds one `auth.Verifier` at configuration load and reuses it across requests with the operator's exact issuer, resource audience, HTTPS JWKS URL, and signing algorithm allowlist. Stdio MCP uses its launching process as the trust boundary. See [Verified HTTP authentication](configuration.md#verified-http-authentication).
