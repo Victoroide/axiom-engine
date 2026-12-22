@@ -207,15 +207,22 @@ func TestVerifyReturnsAtRefreshDeadline(t *testing.T) {
 	})
 }
 
-func TestRefreshCancelsWhenLastWaiterLeaves(t *testing.T) {
+func TestRefreshSurvivesWhenLastWaiterLeaves(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
-		started, stopped := make(chan struct{}), make(chan struct{})
-		verifier, token, _ := refreshTimingFixture(t, func(_ string) refreshTransport {
+		started, release := make(chan struct{}), make(chan struct{})
+		var requests atomic.Int32
+		verifier, token, _ := refreshTimingFixture(t, func(material string) refreshTransport {
 			return func(req *http.Request) (*http.Response, error) {
+				if requests.Add(1) != 1 {
+					return keyResponse(http.StatusServiceUnavailable, ""), nil
+				}
 				close(started)
-				<-req.Context().Done()
-				close(stopped)
-				return nil, req.Context().Err()
+				select {
+				case <-release:
+					return keyResponse(http.StatusOK, material), nil
+				case <-req.Context().Done():
+					return nil, req.Context().Err()
+				}
 			}
 		})
 		ctx, cancel := context.WithCancel(t.Context())
@@ -224,12 +231,79 @@ func TestRefreshCancelsWhenLastWaiterLeaves(t *testing.T) {
 		<-started
 		cancel()
 		synctest.Wait()
+		// The caller that left receives its own cancellation at once.
 		assertRefreshResult(t, result, context.Canceled)
+		// The shared refresh keeps running; its result reaches the cache.
+		close(release)
+		synctest.Wait()
+		// A valid caller arriving after the first one left is served by that
+		// same refresh, and the issuer was asked exactly once.
+		if _, err := verifier.Verify(t.Context(), token); err != nil {
+			t.Fatalf("valid token after the first caller left: %v", err)
+		}
+		assertRequests(t, &requests, 1)
+	})
+}
+
+func TestFailedRefreshHoldsBackForInterval(t *testing.T) {
+	var requests atomic.Int32
+	verifier, token, setTime := refreshTimingFixture(t, func(_ string) refreshTransport {
+		return func(*http.Request) (*http.Response, error) {
+			requests.Add(1)
+			return keyResponse(http.StatusServiceUnavailable, ""), nil
+		}
+	})
+	// The interval runs from the start of a refresh, also when the refresh fails.
+	assertRejected(t, verifier, token, ErrInvalidToken)
+	assertRequests(t, &requests, 1)
+	// Within the refresh interval the issuer is not asked again.
+	setTime(testTime.Add(29 * time.Second))
+	assertRejected(t, verifier, token, ErrInvalidToken)
+	assertRequests(t, &requests, 1)
+	// After the interval a new refresh is allowed.
+	setTime(testTime.Add(30 * time.Second))
+	assertRejected(t, verifier, token, ErrInvalidToken)
+	assertRequests(t, &requests, 2)
+}
+
+func TestRefreshGoroutineEndsAtTimeoutAfterCallerLeaves(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		started, stopped := make(chan struct{}), make(chan struct{})
+		var requests atomic.Int32
+		verifier, token, _ := refreshTimingFixture(t, func(_ string) refreshTransport {
+			return func(req *http.Request) (*http.Response, error) {
+				if requests.Add(1) != 1 {
+					return keyResponse(http.StatusServiceUnavailable, ""), nil
+				}
+				close(started)
+				<-req.Context().Done() // the issuer never answers
+				close(stopped)
+				return nil, req.Context().Err()
+			}
+		})
+		ctx, cancel := context.WithCancel(t.Context())
+		defer cancel()
+		start := time.Now()
+		result := verifyAsync(ctx, verifier, token)
+		<-started
+		cancel()
+		synctest.Wait()
+		assertRefreshResult(t, result, context.Canceled)
+		// The fetch is not abandoned with its last waiter.
 		select {
 		case <-stopped:
+			t.Fatal("refresh stopped as soon as its last waiter left")
 		default:
-			t.Error("refresh still running after its last waiter left")
 		}
+		// It ends only when its own deadline elapses, then stops cleanly.
+		<-stopped
+		if elapsed := time.Since(start); elapsed != 20*time.Millisecond {
+			t.Errorf("refresh ran for %s, want the 20ms refresh deadline", elapsed)
+		}
+		synctest.Wait()
+		// The interval still holds back the next request to the issuer.
+		assertRejected(t, verifier, token, ErrInvalidToken)
+		assertRequests(t, &requests, 1)
 	})
 }
 
