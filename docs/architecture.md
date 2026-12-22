@@ -253,10 +253,10 @@ BAML Go returns runtime failures as unclassified string messages (`BamlError`). 
 
 - `service.ErrThrottled`: upstream rate limiting or capacity exhaustion (HTTP status code 429, `ThrottlingException` or `ModelNotReadyException`).
 - `service.ErrUpstreamUnavailable`: server-side failures (HTTP 5xx status codes), dispatch or transport drop errors (`DispatchFailure`, connection reset, connection refused), native credential-resolution failures reported as code 2, or timeouts (`TimeoutError`, HTTP 408).
-- `service.ErrUpstreamRejected`: upstream client-side rejections other than throttling. They include provider HTTP 401 authentication rejections, HTTP 403 access denials, and SDK exceptions such as `AccessDeniedException`, `ValidationException` or `ServiceQuotaExceededException`. The breaker excludes these outcomes. BAML formats upstream HTTP 400 errors as `InvalidAuthentication (401)`.
+- `service.ErrUpstreamRejected`: upstream client-side rejections other than throttling. They include provider HTTP 401 authentication rejections, HTTP 403 access denials, and SDK exceptions such as `AccessDeniedException`, `ValidationException` or `ServiceQuotaExceededException`. The breaker excludes these outcomes. BAML formats Bedrock HTTP 400 errors as `InvalidAuthentication (401)`; OpenAI-compatible servers report 400.
 - `service.ErrInvalidOutput`: unusable output, including malformed 2xx payloads, Anthropic responses without text, parsing errors, token-limit finish reasons (`length`, `max_tokens`, or `MAX_TOKENS`), and missing study items for requested topics.
 
-Classified errors wrap `service.ErrUpstream` through `fmt.Errorf("%w: %w", class, err)`. This preserves the underlying error for inspection with `errors.Is`, so downstream logic and tests can tell the categories apart while the HTTP status mapping stays the same. Unrecognized provider failures use the generic upstream error envelope and the `error` trace outcome.
+Classified errors return `*service.UpstreamError`, which wraps the class sentinel and the original error for `errors.Is` while carrying safe log fields (`Reason`, `Exception`, or `Status`). Unrecognized provider failures use the generic upstream error envelope and the `error` trace outcome.
 
 The adapter removes native trace export credentials from planner calls. Application trace settings govern trace export for those calls.
 

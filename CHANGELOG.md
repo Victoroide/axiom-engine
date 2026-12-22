@@ -15,6 +15,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Add `MCP_METRICS_ADDR`, which opens a second, plaintext listener for `GET /metrics` with `axiom-server mcp-http`. It is off by default and requires `METRICS_ENABLED=true`. It has no authentication, so bind it to loopback or to a private address. With `METRICS_ENABLED=true` and no address, the command starts as before and logs `mcp.metrics_off`. See [Remote MCP metrics](docs/deployment.md#remote-mcp-metrics).
 - Add example Prometheus alert rules in [examples/prometheus/axiom-engine.rules.yml](examples/prometheus/axiom-engine.rules.yml) covering target availability, HTTP 5xx share, model call failures, circuit breaker state, throttling, queue timeouts, calls outliving canceled requests, and curriculum reload failures for both the HTTP API and remote MCP jobs. Thresholds are starting points; see [Alert rules](docs/operations.md#alert-rules).
 - Describe every parameter of the MCP tools in `tools/list`, say that topic names come from `list_topics`, and list the accepted values of `vark_profile`. No input that was valid before is refused.
+- Write one `WARN` log record, `planner.failed`, for each dispatched model call that fails over HTTP or MCP. It records `outcome`, `request_id`, `topic`, `duration_ms`, and the provider `status`, Bedrock `exception` name, or fixed `reason` (`connection`, `credentials`, `token_limit`, or `unreadable_reply`), without logging any text from the provider. See [Circuit Breaker Trips](docs/operations.md#circuit-breaker-trips) and [Log format](docs/deployment.md#log-format).
+
+### Changed
+
+- Log `request.failed` at `ERROR` only for HTTP 500, 502 and 504, at `WARN` for HTTP 503, and at `INFO` below 500 (such as 408 canceled requests and 422 `curriculum_context_too_large`). Log filters or alerts matching `level=ERROR` on `request.failed` no longer receive 4xx or 503 records.
 
 ### Fixed
 
