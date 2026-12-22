@@ -126,7 +126,7 @@ sequenceDiagram
 1. **Request binding and validation**: The handler decodes the JSON body, and `internal/service/validation.go` applies the [validation rules](api.md#validation-rules). They cover the topic counts against `MAX_FAILED_TOPICS` and `MAX_MASTERED_TOPICS`, the `vark_profile` values (`visual`, `auditory`, `read_write`, `kinesthetic`) and the identifier format. A topic in both `failed_topics` and `mastered_topics` rejects the request with HTTP 400 `validation_error`.
 2. **Topic existence verification**: The service checks every topic in `failed_topics` and `mastered_topics` against the in-memory graph (`internal/service/validation.go`). If a topic is absent, execution stops and the response is HTTP 422 `validation_error` with the list of unknown topics.
 3. **Curriculum preparation**: The service extracts one depth-two bidirectional neighborhood for all failed topics, including edges that touch depth-two nodes. It computes each topic's full prerequisite chain in post-order and removes mastered entries from the order sent upstream. Before it starts any call, it checks the [curriculum prompt budget](configuration.md#curriculum-prompt-budget) across all prepared topic inputs.
-4. **Parallel topic fan-out**: An `errgroup.Group` starts one goroutine for each failed topic (`internal/service/reasoning.go`). Each goroutine runs these steps in order:
+4. **Parallel topic fan-out**: An `errgroup.Group` starts one goroutine for each failed topic, at most `LLM_MAX_CONCURRENCY` at once (`internal/service/reasoning.go`). Until the [circuit breaker](#circuit-breaker-settings) is closed, the topics run one after the other instead. Each topic runs these steps in order:
    1. Acquire a permit from the process-wide weighted semaphore (`LLM_MAX_CONCURRENCY`) within `LLM_QUEUE_TIMEOUT`. If the wait expires, the JSON plan route returns HTTP 503 `service_unavailable` with `Retry-After: 1`, and a started SSE stream sends an `error` event with status 503.
    2. Check the shared circuit breaker before dispatch.
    3. Invoke the configured model provider through the BAML adapter (`internal/llm/baml.go`) with a `TopicRequest` (see [Prompt Inputs](#prompt-inputs)). The generated BAML function returns study items. `LLM_TIMEOUT` bounds the wait for the planner result (see [Timeouts](#timeouts)).
@@ -230,15 +230,16 @@ Each process has one circuit breaker for its configured backend. The `"llm"` bre
 
 - **Consecutive failures threshold (`ReadyToTrip`)**: Trips to the Open state after 3 consecutive failures (`c.ConsecutiveFailures >= 3`).
 - **Open duration (`Timeout`)**: Stays Open for `15s` before it moves to Half-Open.
-- **Half-Open concurrency (`MaxRequests`)**: Permits 2 trial requests in the Half-Open state.
+- **Half-Open concurrency (`MaxRequests`)**: Permits 2 trial requests in the Half-Open state. A plan sends its topics one at a time until the breaker closes, then the rest in parallel.
 - **Closed interval (`Interval`)**: Clears the internal counters every `30s` in the Closed state.
 - **Exclusion predicate (`IsExcluded`)**: Uses `errors.Is` to match direct or wrapped errors that the breaker records as exclusions. An exclusion leaves the success and failure counts unchanged. The matched errors are:
   - `context.Canceled` (request or sibling cancellation),
   - `ErrInvalidOutput` (unusable output),
   - `ErrUpstreamRejected` (provider rejection),
-  - `ErrPlannerPanic` (a recovered planner panic received while the call context is active).
+  - `ErrPlannerPanic` (a recovered planner panic received while the call context is active),
+  - `errLateTopicCut` (`REQUEST_TIMEOUT` ended the call of a later topic before `LLM_TIMEOUT`; a later topic is one that starts only after others of its plan have finished). The request still returns HTTP 504 and the call keeps the outcome `deadline`.
 - In the Half-Open state, an exclusion frees a probe slot without advancing recovery.
-- `ErrThrottled` (including HTTP 429), `ErrUpstreamUnavailable` (including HTTP 408, HTTP 5xx, and transport errors), and `context.DeadlineExceeded` count as failures.
+- `ErrThrottled` (including HTTP 429), `ErrUpstreamUnavailable` (including HTTP 408, HTTP 5xx, and transport errors), and every other `context.DeadlineExceeded` count as failures.
 
 ### Upstream Retries
 
