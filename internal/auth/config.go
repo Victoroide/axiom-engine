@@ -11,6 +11,24 @@ import (
 	jose "github.com/go-jose/go-jose/v4"
 )
 
+// Configuration errors returned by New.
+var (
+	// ErrIssuer reports an invalid token issuer URL.
+	ErrIssuer = errors.New("auth: invalid issuer")
+	// ErrAudience reports an invalid token audience.
+	ErrAudience = errors.New("auth: invalid audience")
+	// ErrKeyURL reports an invalid key set URL.
+	ErrKeyURL = errors.New("auth: invalid key endpoint")
+	// ErrAlgorithms reports an invalid signing algorithm list.
+	ErrAlgorithms = errors.New("auth: invalid signing algorithms")
+	// ErrClaims reports an invalid or overlapping claim mapping.
+	ErrClaims = errors.New("auth: invalid claim mapping")
+	// ErrClientPair reports a client ID claim without registered clients, or vice versa.
+	ErrClientPair = errors.New("auth: invalid registered client mapping")
+	// ErrClients reports an invalid registered client list.
+	ErrClients = errors.New("auth: invalid registered clients")
+)
+
 // ClaimMapping selects the issuer's tenant, scope and caller claims. With no
 // ClientID mapping, sub identifies the caller. Client mappings require an
 // explicit list of registered IDs and a matching sub if the issuer includes it.
@@ -42,8 +60,14 @@ type Config struct {
 // New configures a verifier. The first verification that needs a key starts
 // the first fetch.
 func New(config Config) (*Verifier, error) {
-	if !httpsURL(config.Issuer, false) || !httpsURL(config.JWKSURL, true) || !identifier(config.Audience, maxAudienceBytes) {
-		return nil, errors.New("auth: invalid issuer, audience or key endpoint")
+	if !httpsURL(config.Issuer, false) {
+		return nil, ErrIssuer
+	}
+	if !identifier(config.Audience, maxAudienceBytes) {
+		return nil, ErrAudience
+	}
+	if !httpsURL(config.JWKSURL, true) {
+		return nil, ErrKeyURL
 	}
 	algorithms, err := signingAlgorithms(config.Algorithms)
 	if err != nil {
@@ -101,16 +125,16 @@ func httpsURL(raw string, allowQuery bool) bool {
 
 func signingAlgorithms(values []string) ([]jose.SignatureAlgorithm, error) {
 	if len(values) == 0 || len(values) > 2 {
-		return nil, errors.New("auth: configure one or two signing algorithms")
+		return nil, ErrAlgorithms
 	}
 	algorithms := make([]jose.SignatureAlgorithm, 0, len(values))
 	for _, value := range values {
 		algorithm := jose.SignatureAlgorithm(value)
 		if algorithm != jose.RS256 && algorithm != jose.ES256 {
-			return nil, errors.New("auth: unsupported signing algorithm")
+			return nil, ErrAlgorithms
 		}
 		if len(algorithms) > 0 && algorithm == algorithms[0] {
-			return nil, errors.New("auth: duplicate signing algorithm")
+			return nil, ErrAlgorithms
 		}
 		algorithms = append(algorithms, algorithm)
 	}
@@ -128,15 +152,18 @@ func mapClaims(mapping ClaimMapping) (claimMapping, error) {
 	}
 	if !claimName(mapping.Tenant) || !claimName(mapping.Scope) || mapping.Tenant == mapping.Scope ||
 		(mapping.ClientID != "" && (!claimName(mapping.ClientID) || mapping.ClientID == mapping.Tenant || mapping.ClientID == mapping.Scope)) {
-		return claimMapping{}, errors.New("auth: invalid or overlapping claim mapping")
+		return claimMapping{}, ErrClaims
 	}
-	if (mapping.ClientID == "") != (len(mapping.RegisteredClients) == 0) || len(mapping.RegisteredClients) > 256 {
-		return claimMapping{}, errors.New("auth: invalid registered client mapping")
+	if (mapping.ClientID == "") != (len(mapping.RegisteredClients) == 0) {
+		return claimMapping{}, ErrClientPair
+	}
+	if len(mapping.RegisteredClients) > 256 {
+		return claimMapping{}, ErrClients
 	}
 	clients := make(map[string]struct{}, len(mapping.RegisteredClients))
 	for _, client := range mapping.RegisteredClients {
 		if _, exists := clients[client]; !identifier(client, maxIdentityBytes) || exists {
-			return claimMapping{}, errors.New("auth: invalid registered client")
+			return claimMapping{}, ErrClients
 		}
 		clients[client] = struct{}{}
 	}
