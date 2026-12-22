@@ -49,7 +49,7 @@ export MCP_TLS_CERT_FILE=/etc/axiom/tls.crt MCP_TLS_KEY_FILE=/etc/axiom/tls.key
 
 #### Resource and audience
 
-`MCP_PUBLIC_URL` is both the resource identifier and the only accepted token audience. It must be an absolute `https` URL with a lowercase host, no credentials, query, or fragment, and the fixed path `/mcp`. `AXIOM_AUTH_AUDIENCE` stays the HTTP API audience and must differ, so a token issued for one cannot authorize the other. Issuer, key set, algorithms, and claim mappings are shared with the HTTP API.
+`MCP_PUBLIC_URL` is both the resource identifier and the only accepted token audience. It must be an absolute `https` URL with a lowercase host, no credentials, query, or fragment, and the fixed path `/mcp`. `AXIOM_AUTH_AUDIENCE` stays the HTTP API audience and must differ, so a token issued only for one cannot authorize the other. Issuer, key set, algorithms, and claim mappings are shared with the HTTP API.
 
 #### Discovery and authentication
 

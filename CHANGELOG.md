@@ -11,6 +11,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Add `MCP_METRICS_ADDR`, which opens a second, plaintext listener for `GET /metrics` with `axiom-server mcp-http`. It is off by default and requires `METRICS_ENABLED=true`. It has no authentication, so bind it to loopback or to a private address. With `METRICS_ENABLED=true` and no address, the command starts as before and logs `mcp.metrics_off`. See [Remote MCP metrics](docs/deployment.md#remote-mcp-metrics).
 - Add example Prometheus alert rules in [examples/prometheus/axiom-engine.rules.yml](examples/prometheus/axiom-engine.rules.yml) covering target availability, HTTP 5xx share, model call failures, circuit breaker state, throttling, queue timeouts, calls outliving canceled requests, and curriculum reload failures for both the HTTP API and remote MCP jobs. Thresholds are starting points; see [Alert rules](docs/operations.md#alert-rules).
 
+### Fixed
+
+- Accept about 8 KiB of request headers over HTTP/2 with `HTTP_LISTENER=net-http`. The limit was about 4 KiB, about half of the HTTP/1.1 limit, so a request with a larger valid access token received HTTP 431 or a closed connection. The HTTP/1.1 limit of this listener rises from about 8 to about 12 KiB. The configuration guide now states the limits.
+- Correct the security guide: `RESOURCE_LINK_CHECK=true` also makes `axiom-server mcp-http` send requests to resource links.
+
 ## [0.3.2] - 2026-12-22
 
 **Upgrade considerations:**

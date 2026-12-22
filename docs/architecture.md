@@ -135,7 +135,7 @@ sequenceDiagram
 
    With `service.WithProgress`, the service calls the progress callback concurrently as each topic completes. It delivers `domain.TopicProgress` with the topic name, request index, and generated item count, and it leaks no state across calls.
 5. **Merge and deduplication**: `mergeAndDeduplicate` in `internal/service/pipeline.go` walks the per-topic results in request order. It tracks visited topic names in a map and drops duplicate concept recommendations.
-6. **Output policy enforcement**: `sanitizeOutput` in `internal/service/output.go` enforces the URL, text, length, and VARK resource policies before graph validation. See the [response contract](api.md#response-contract). With `RESOURCE_LINK_CHECK=true`, both HTTP plan routes and the stdio MCP `generate_study_plan` tool then check links, as described in [Resource link checks](#resource-link-checks).
+6. **Output policy enforcement**: `sanitizeOutput` in `internal/service/output.go` enforces the URL, text, length, and VARK resource policies before graph validation. See the [response contract](api.md#response-contract). With `RESOURCE_LINK_CHECK=true`, both HTTP plan routes and the MCP `generate_study_plan` tool, over stdio and in `mcp-http`, then check links, as described in [Resource link checks](#resource-link-checks).
 7. **Prerequisite ordering and hallucination validation**: `validateAgainstGraph` in `internal/service/pipeline.go` verifies every study item against the knowledge graph.
    - It keeps only requested canonical topics and their transitive prerequisites (`GetPrerequisiteChain`). It drops non-existent topics, items outside this closure, and items that match mastered topics.
    - When items are dropped, the service logs a `stage.validation` warning with `request_id` and `items_dropped`.
@@ -197,7 +197,7 @@ Defaults and bounds of each setting are in [Configuration](configuration.md#envi
 | Rate limiting | `RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW`, `REDIS_URL` | Sliding-window IP limiter on `/api/v1`, after authentication. Exceeding it returns 429 `rate_limit_exceeded`. See [Rate Limiting](api.md#rate-limiting). |
 | Request body limit | fixed, 64 KiB (65,536 bytes) | Fiber application body limit. Exceeding it returns 413 `payload_too_large`. |
 | Request timeout | `REQUEST_TIMEOUT` | Bounds total HTTP request processing in the reasoning pipeline. Exceeding it returns 504 `gateway_timeout`. |
-| Resource link check | `RESOURCE_LINK_CHECK` | Enables outbound HTTP reachability checks in HTTP and stdio MCP plan generation. |
+| Resource link check | `RESOURCE_LINK_CHECK` | Enables outbound HTTP reachability checks in HTTP, stdio MCP and `mcp-http` plan generation. |
 | Resource link timeout | `RESOURCE_LINK_TIMEOUT` | Per-link budget for queue wait and outbound checks, bounded by `REQUEST_TIMEOUT`. |
 | Shutdown timeout | `SHUTDOWN_TIMEOUT` | Maximum time to drain connections on SIGINT or SIGTERM. See [Shutdown timing](configuration.md#shutdown-timing). |
 | Tenant admission | [Tenant quota settings](configuration.md#shared-tenant-quotas) | After scope and IP admission, charges one unit per protected action before dispatch or replay. See the notes below. |
