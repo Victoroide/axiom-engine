@@ -122,8 +122,8 @@ The release workflow performs the following steps:
 4. **Provenance attestation**: generates and signs SLSA build provenance attestations for the merged index digest using `actions/attest-build-provenance`.
 5. **Cosign signing**: signs the merged index digest using keyless signing with Sigstore Cosign and GitHub Actions OIDC identity.
 6. **Release**: creates the GitHub release corresponding to the tag and generates release notes.
-7. **Release archives**: signs `checksums.txt` with Cosign and uploads platform archives (`axiom-engine_<version>_<os>_<arch>.tar.gz`), `checksums.txt`, and the signature bundle to the release.
-8. **Provenance**: generates SLSA build provenance for the archives using `actions/attest-build-provenance` and attaches the Sigstore bundle (`axiom-engine_<version>.sigstore.json`) and DSSE envelope (`axiom-engine_<version>.intoto.jsonl`) to the release.
+7. **Release archives**: signs `checksums.txt` with Cosign and uploads the platform archives, `checksums.txt` and its signature bundle to the release (see [Release archives](#release-archives)).
+8. **Provenance**: generates SLSA build provenance for the archives using `actions/attest-build-provenance` and attaches the Sigstore bundle and DSSE envelope to the release.
 
 Publishing jobs target the protected `release` environment, ensuring registry credentials and OIDC signing permissions are restricted to verified tag references.
 
