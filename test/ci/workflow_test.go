@@ -192,6 +192,19 @@ func TestChecksRunOnPullRequestsAndMain(t *testing.T) {
 	}
 }
 
+// GitHub does not start workflows on pull_request_target in public repositories by default, so a required check on that event never reports.
+func TestTitleCheckRunsOnPullRequest(t *testing.T) {
+	on := loadWorkflow(t, "pr-title.yml").On
+	if _, ok := on["pull_request"]; !ok || len(on) != 1 {
+		t.Fatalf("triggers = %v, want pull_request only", on)
+	}
+	for _, event := range []string{"opened", "edited", "synchronize", "reopened"} {
+		if !strings.Contains(fmt.Sprint(on["pull_request"]), event) {
+			t.Errorf("pull_request types = %v, want %q", on["pull_request"], event)
+		}
+	}
+}
+
 func TestSetupGoDoesNotSaveCaches(t *testing.T) {
 	ci := loadWorkflow(t, "ci.yml")
 	for id, j := range ci.Jobs {
