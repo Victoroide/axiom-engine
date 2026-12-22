@@ -151,7 +151,7 @@ These rules apply when `RESOURCE_LINK_CHECK=true`, after output sanitization:
 
 - Each server's checker shares eight permits across plan requests and checks each distinct sanitized URL once per request.
 - The budget (`RESOURCE_LINK_TIMEOUT`) includes time in the queue, hostname resolution, `HEAD`, a fallback `GET` with `Range: bytes=0-0` on 405 or 501, and up to three redirects across both methods. A status that arrives after the budget expires counts as a timeout.
-- A permit stays occupied until hostname resolution, dialing, and socket cleanup finish. The caller can return on cancellation while the system resolver completes its lookup, and a canceled check skips connection attempts after resolution returns.
+- A permit stays occupied until hostname resolution, dialing, and socket cleanup finish, but for resolution at most until the check's budget expires. The resolver can end its last queries after that. The caller can return on cancellation before the permit is free, and a canceled check skips connection attempts after resolution returns.
 - Checks use no environment proxy, cookies, or credentials, identify as `User-Agent: axiom-engine`, and allow `http` and `https` on ports 80 and 443.
 - The dialer validates resolved socket addresses at each connection and redirect, and refuses non-public IPv4, IPv6, mapped IPv4, and special-purpose or translation addresses.
 - Each removed occurrence increments `_meta.resources_unreachable`.
