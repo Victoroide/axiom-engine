@@ -28,6 +28,9 @@ type schemaProperty struct {
 	Enum     []string `json:"enum"`
 	MinItems *int     `json:"minItems"`
 	MaxItems *int     `json:"maxItems"`
+	Minimum  *int     `json:"minimum"`
+	Maximum  *int     `json:"maximum"`
+	Default  *int     `json:"default"`
 }
 
 func loadDefinitions(t *testing.T) map[string]schemaDefinition {
@@ -110,15 +113,41 @@ func TestSchemaRequestRequiredFields(t *testing.T) {
 	}
 }
 
+func TestSchemaNextTopicsRequest(t *testing.T) {
+	request, ok := loadDefinitions(t)[definitionName(reflect.TypeFor[domain.NextTopicsRequest]())]
+	if !ok {
+		t.Fatal("next topics request definition is missing")
+	}
+	if len(request.Required) != 0 {
+		t.Errorf("required=%v, every field is optional", request.Required)
+	}
+	for _, name := range []string{"mastered_topics", "target_topics", "limit"} {
+		if _, ok := request.Properties[name]; !ok {
+			t.Errorf("property %q is missing", name)
+		}
+	}
+	for _, name := range []string{"mastered_topics", "target_topics"} {
+		if property := request.Properties[name]; property.MaxItems != nil {
+			t.Errorf("%s maxItems=%d, the limit is configurable and must not be published", name, *property.MaxItems)
+		}
+	}
+	limit := request.Properties["limit"]
+	if limit.Minimum == nil || *limit.Minimum != 1 || limit.Maximum == nil || *limit.Maximum != service.MaxNextTopicsLimit || limit.Default == nil || *limit.Default != service.DefaultNextTopicsLimit {
+		t.Errorf("limit schema=%+v, want minimum 1, maximum %d and default %d", limit, service.MaxNextTopicsLimit, service.DefaultNextTopicsLimit)
+	}
+}
+
 func TestSchemaResponseRequiredFields(t *testing.T) {
 	defs := loadDefinitions(t)
 	covered := map[string]bool{}
 	walkStructs(reflect.TypeFor[domain.AdaptivePlanRequest](), func(t reflect.Type) { covered[definitionName(t)] = true })
+	covered[definitionName(reflect.TypeFor[domain.NextTopicsRequest]())] = true
 	roots := []reflect.Type{
 		reflect.TypeFor[domain.PlanResponse](),
 		reflect.TypeFor[domain.CognitiveGraphResponse](),
 		reflect.TypeFor[domain.TopicsResponse](),
 		reflect.TypeFor[domain.TopicPathResponse](),
+		reflect.TypeFor[domain.NextTopicsResponse](),
 		reflect.TypeFor[domain.ErrorResponse](),
 		reflect.TypeFor[domain.HealthResponse](),
 	}

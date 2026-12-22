@@ -46,6 +46,7 @@ func (h *Handler) RegisterRoutes(app *fiber.App, replay fiber.Handler) {
 	v1.Post("/adaptive-plan", plan[0], plan[1:]...).Name("plan:generate/json")
 	v1.Get("/topics", h.handleTopics).Name("graph:read/topics")
 	v1.Get("/topics/:topic/path", h.handleTopicPath).Name("graph:read/path")
+	v1.Post("/topics/next", h.handleNextTopics).Name("graph:read/next-topics")
 	v1.Post("/adaptive-plan/stream", h.handlePlanStream).Name("plan:generate/stream")
 	v1.Get("/tutor/student/:student_id/cognitive-graph", h.handleCognitiveGraph).Name("graph:read/cognitive-graph")
 }
@@ -87,7 +88,7 @@ func (h *Handler) RegisterRoutes(app *fiber.App, replay fiber.Handler) {
 // @Header 429 {integer} Retry-After "Seconds to wait before retrying"
 // @Router /api/v1/adaptive-plan [post]
 func (h *Handler) handleAdaptivePlan(c fiber.Ctx) error {
-	req, accepted, err := readPlanRequest(c)
+	req, accepted, err := readJSONRequest[domain.AdaptivePlanRequest](c)
 	if !accepted {
 		return err
 	}
@@ -210,15 +211,17 @@ func (h *Handler) handleCognitiveGraph(c fiber.Ctx) error {
 	return c.JSON(result)
 }
 
-func readPlanRequest(c fiber.Ctx) (domain.AdaptivePlanRequest, bool, error) {
+// readJSONRequest checks the media type and decodes the body into T. When it
+// reports false, the error response has been written and the caller returns err.
+func readJSONRequest[T any](c fiber.Ctx) (T, bool, error) {
+	var req T
 	mediaType, params, err := mime.ParseMediaType(c.Get("Content-Type"))
 	charset, hasCharset := params["charset"]
 	if err != nil || mediaType != "application/json" || (hasCharset && !strings.EqualFold(charset, "utf-8")) {
-		return domain.AdaptivePlanRequest{}, false, c.Status(fiber.StatusUnsupportedMediaType).JSON(domain.ErrorResponse{Error: "unsupported_media_type", Details: "Content-Type must be application/json"})
+		return req, false, c.Status(fiber.StatusUnsupportedMediaType).JSON(domain.ErrorResponse{Error: "unsupported_media_type", Details: "Content-Type must be application/json"})
 	}
-	var req domain.AdaptivePlanRequest
 	if err := decodeStrictJSON(c.Body(), &req); err != nil {
-		return domain.AdaptivePlanRequest{}, false, c.Status(fiber.StatusBadRequest).JSON(domain.ErrorResponse{Error: "invalid_request_body", Details: err.Error()})
+		return req, false, c.Status(fiber.StatusBadRequest).JSON(domain.ErrorResponse{Error: "invalid_request_body", Details: err.Error()})
 	}
 	return req, true, nil
 }

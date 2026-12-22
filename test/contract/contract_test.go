@@ -36,6 +36,8 @@ import (
 const (
 	planPath  = "/api/v1/adaptive-plan"
 	graphPath = "/api/v1/tutor/student/student-42/cognitive-graph?topics=Recursion"
+	nextPath  = "/api/v1/topics/next"
+	nextBody  = `{"mastered_topics":["Variables","Objects","Classes"],"target_topics":["Design Patterns"]}`
 	validBody = `{"student_id":"student-42","course_id":"cs101","failed_topics":["Recursion"],"vark_profile":"visual"}`
 )
 
@@ -225,6 +227,14 @@ func TestSwaggerResponses(t *testing.T) {
 		{name: "topic path unauthorized", method: http.MethodGet, path: "/api/v1/topics/Recursion/path", status: 401, code: "unauthorized", prepare: func(r *http.Request) { r.Header.Del("X-Internal-Token") }},
 		{name: "topic path rate limited", method: http.MethodGet, path: "/api/v1/topics/Recursion/path", status: 429, code: "rate_limit_exceeded", configure: func(c *config.Config) { c.RateLimitMax = 1 }, prime: true},
 		{name: "topic path unknown", method: http.MethodGet, path: "/api/v1/topics/Unknown/path", status: 422, code: "validation_error"},
+		{name: "next topics success", method: http.MethodPost, path: nextPath, body: nextBody, status: 200},
+		{name: "next topics empty result", method: http.MethodPost, path: nextPath, body: `{"mastered_topics":["Variables"],"target_topics":["Variables"]}`, status: 200},
+		{name: "next topics invalid body", method: http.MethodPost, path: nextPath, body: `{`, status: 400, code: "invalid_request_body"},
+		{name: "next topics invalid limit", method: http.MethodPost, path: nextPath, body: `{"limit":101}`, status: 400, code: "validation_error"},
+		{name: "next topics unauthorized", method: http.MethodPost, path: nextPath, body: nextBody, status: 401, code: "unauthorized", prepare: func(r *http.Request) { r.Header.Del("X-Internal-Token") }},
+		{name: "next topics unsupported media", method: http.MethodPost, path: nextPath, body: nextBody, status: 415, code: "unsupported_media_type", prepare: func(r *http.Request) { r.Header.Set("Content-Type", "text/plain") }},
+		{name: "next topics unknown topic", method: http.MethodPost, path: nextPath, body: `{"mastered_topics":["Unknown"]}`, status: 422, code: "validation_error"},
+		{name: "next topics rate limited", method: http.MethodPost, path: nextPath, body: nextBody, status: 429, code: "rate_limit_exceeded", configure: func(c *config.Config) { c.RateLimitMax = 1 }, prime: true},
 		{name: "health", method: http.MethodGet, path: "/health", status: 200},
 		{name: "liveness", method: http.MethodGet, path: "/livez", status: 200},
 		{name: "readiness", method: http.MethodGet, path: "/readyz", status: 200},
@@ -328,6 +338,7 @@ func TestSwaggerPathErrors(t *testing.T) {
 	}{
 		{http.MethodGet, "/missing", 404, "not_found"},
 		{http.MethodGet, planPath, 405, "method_not_allowed"},
+		{http.MethodGet, nextPath, 405, "method_not_allowed"},
 		{"PROPFIND", "/health", 501, "not_implemented"},
 	} {
 		t.Run(tc.code, func(t *testing.T) {
@@ -361,6 +372,9 @@ func TestSwaggerParserErrors(t *testing.T) {
 		{name: "topics body", method: http.MethodGet, path: "/api/v1/topics", status: 413, rawHeaders: oversizedBody, code: "payload_too_large"},
 		{name: "topics headers", method: http.MethodGet, path: "/api/v1/topics", status: 431, code: "request_header_fields_too_large"},
 		{name: "topics timeout", method: http.MethodGet, path: "/api/v1/topics", status: 408, code: "request_timeout", rawHeaders: "Content-Length: 1\r\n\r\n", readTimeout: 200 * time.Millisecond},
+		{name: "next topics body", method: http.MethodPost, path: nextPath, status: 413, rawHeaders: oversizedBody, code: "payload_too_large"},
+		{name: "next topics headers", method: http.MethodPost, path: nextPath, body: nextBody, status: 431, code: "request_header_fields_too_large"},
+		{name: "next topics timeout", method: http.MethodPost, path: nextPath, status: 408, code: "request_timeout", rawHeaders: "Content-Length: 1\r\n\r\n", readTimeout: 200 * time.Millisecond},
 		{name: "topic path body", method: http.MethodGet, path: "/api/v1/topics/Recursion/path", status: 413, rawHeaders: oversizedBody, code: "payload_too_large"},
 		{name: "topic path headers", method: http.MethodGet, path: "/api/v1/topics/Recursion/path", status: 431, code: "request_header_fields_too_large"},
 		{name: "topic path timeout", method: http.MethodGet, path: "/api/v1/topics/Recursion/path", status: 408, code: "request_timeout", rawHeaders: "Content-Length: 1\r\n\r\n", readTimeout: 200 * time.Millisecond},
@@ -442,6 +456,7 @@ func TestSwaggerRecoveredPanic(t *testing.T) {
 	_, router := loadContract(t)
 	for _, tc := range []struct{ method, path string }{
 		{http.MethodPost, planPath},
+		{http.MethodPost, nextPath},
 		{http.MethodGet, graphPath},
 		{http.MethodGet, "/api/v1/topics"},
 		{http.MethodGet, "/api/v1/topics/Recursion/path"},

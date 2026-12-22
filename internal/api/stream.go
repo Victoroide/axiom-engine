@@ -55,7 +55,7 @@ type planEvent struct {
 // @Failure 401 {object} domain.ErrorResponse "Missing or invalid credentials before streaming"
 // @Failure 403 {object} domain.ErrorResponse "Verified access token lacks plan:generate"
 // @Header 401,403 {string} WWW-Authenticate "Bearer challenge in verified mode"
-// @Failure 408 {object} domain.ErrorResponse
+// @Failure 408 {object} domain.ErrorResponse "Request not read within the 10 s read timeout, or canceled by the client"
 // @Failure 413 {object} domain.ErrorResponse
 // @Failure 415 {object} domain.ErrorResponse
 // @Failure 422 {object} domain.ErrorResponse "Unknown curriculum topic or curriculum_context_too_large before streaming"
@@ -72,7 +72,7 @@ type planEvent struct {
 // @x-events {"topic":{"description":"Completed topic call","payload":{"topic":"Recursion","index":0,"items_generated":1}},"plan":{"schema":{"$ref":"#/definitions/domain.PlanResponse"}},"error":{"description":"Usual error envelope plus equivalent HTTP status","payload":{"error":"bad_gateway","details":"upstream reasoning failed","status":502}}}
 // @Router /api/v1/adaptive-plan/stream [post]
 func (h *Handler) handlePlanStream(c fiber.Ctx) error {
-	req, accepted, err := readPlanRequest(c)
+	req, accepted, err := readJSONRequest[domain.AdaptivePlanRequest](c)
 	if !accepted {
 		return err
 	}

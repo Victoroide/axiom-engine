@@ -8,11 +8,11 @@ import (
 	"io"
 	"reflect"
 	"strings"
-
-	"github.com/Victoroide/axiom-engine/internal/domain"
 )
 
-func decodeStrictJSON(body []byte, req *domain.AdaptivePlanRequest) error {
+// decodeStrictJSON decodes one JSON object into req and rejects unknown,
+// duplicate and null-element fields. T is a struct request type.
+func decodeStrictJSON[T any](body []byte, req *T) error {
 	body = bytes.TrimSpace(body)
 	if len(body) == 0 {
 		return errors.New("request body must be valid JSON")
@@ -22,7 +22,7 @@ func decodeStrictJSON(body []byte, req *domain.AdaptivePlanRequest) error {
 	}
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.UseNumber()
-	if err := scanJSONValue(dec, reflect.TypeFor[domain.AdaptivePlanRequest](), "", false); err != nil {
+	if err := scanJSONValue(dec, reflect.TypeFor[T](), "", false); err != nil {
 		return err
 	}
 	if _, err := dec.Token(); err != io.EOF {

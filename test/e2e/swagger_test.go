@@ -185,7 +185,7 @@ func testSwaggerTryItOut(t *testing.T, cfg config.Config, scheme, credential str
 	if !strings.Contains(title, "AxiomEngine API") {
 		t.Fatal(title)
 	}
-	paths := []string{"/health", "/livez", "/readyz", "/api/v1/adaptive-plan", "/api/v1/adaptive-plan/stream", "/api/v1/tutor/student/{student_id}/cognitive-graph", "/api/v1/topics", "/api/v1/topics/{topic}/path"}
+	paths := []string{"/health", "/livez", "/readyz", "/api/v1/adaptive-plan", "/api/v1/adaptive-plan/stream", "/api/v1/tutor/student/{student_id}/cognitive-graph", "/api/v1/topics", "/api/v1/topics/next", "/api/v1/topics/{topic}/path"}
 	for _, path := range paths {
 		page.MustElement(`.opblock .opblock-summary-path[data-path="` + path + `"]`).MustWaitVisible()
 	}
@@ -249,6 +249,11 @@ func testSwaggerTryItOut(t *testing.T, cfg config.Config, scheme, credential str
 	cognitive.MustElement(`tr[data-param-name="topics"] input`).MustSelectAllText().MustInput("Recursion,Polymorphism")
 	cognitive.MustElement(`tr[data-param-name="target_topic"] input`).MustSelectAllText().MustInput("Recursion")
 	execute(cognitive, "200", `"nodes"`, `"Recursion"`, `"edges"`)
+	t.Log("next topics Try it out")
+	next := operation("/api/v1/topics/next")
+	expand(next)
+	next.MustElement("textarea.body-param__text").MustSelectAllText().MustInput(`{"mastered_topics":["Variables","Objects","Classes"],"target_topics":["Design Patterns"]}`)
+	execute(next, "200", `"Abstract Classes"`, `"Inheritance"`, `"total": 2`)
 }
 
 func saveFailureArtifacts(t *testing.T, page *rod.Page) {
