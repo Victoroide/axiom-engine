@@ -421,9 +421,9 @@ With `METRICS_ENABLED=true`, `/metrics` exposes the series listed in [Observabil
 - `axiom_auth_previous_token_total`: callers still using the previous token during a rotation.
 - `axiom_resource_links_checked_total{result="ok|status|timeout|refused|invalid"}` counts one outcome per distinct sanitized URL in each plan request when `RESOURCE_LINK_CHECK=true`. The setting also enables checks for the MCP `generate_study_plan` tool, over stdio and in `mcp-http`.
   - The checker shares eight permits across requests.
-  - `RESOURCE_LINK_TIMEOUT` includes time spent waiting for a permit, within the overall `REQUEST_TIMEOUT`.
+  - `RESOURCE_LINK_TIMEOUT` includes time spent waiting for a permit. Checks end at the latest 500 ms before `REQUEST_TIMEOUT`.
+  - A link without a result by then counts as `timeout`, also if it was not checked, and the plan is returned without it. Many timeouts with a slow model mean that too little of `REQUEST_TIMEOUT` is left for the checks.
   - Each occurrence of a failed URL increments `_meta.resources_unreachable`.
-  - If link checking exhausts the request deadline, HTTP reports `gateway_timeout` and MCP returns a tool error.
 
 ### Alert rules
 

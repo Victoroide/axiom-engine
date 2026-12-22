@@ -20,6 +20,12 @@ import (
 
 const resourceLinkConcurrency = 8
 
+// resourceLinkReserve is the end of the request time that link checks leave
+// free. The finished plan still has to be validated and encoded before the
+// request deadline. Both take a few milliseconds, so half a second is enough on
+// a busy host too and costs the checks little of their time.
+const resourceLinkReserve = 500 * time.Millisecond
+
 var (
 	errResourceLinkInvalid   = errors.New("resource link is not an allowed HTTP URL")
 	errResourceLinkRefused   = errors.New("resource link connection refused")
@@ -261,8 +267,13 @@ func (c *ResourceLinkChecker) filterResources(ctx context.Context, items []domai
 	if len(urls) == 0 {
 		return items, 0
 	}
-	// All distinct URLs enter the queue together and retain that deadline.
-	ctx, cancel := context.WithTimeout(ctx, c.timeout)
+	// All distinct URLs enter the queue together and retain that deadline. With
+	// no time left before the reserve, every check ends before it sends anything.
+	budget := c.timeout
+	if deadline, ok := ctx.Deadline(); ok {
+		budget = min(budget, time.Until(deadline)-resourceLinkReserve)
+	}
+	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	passed := make([]bool, len(urls))
 	jobs := make(chan int)
