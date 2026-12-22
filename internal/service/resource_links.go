@@ -96,13 +96,27 @@ func bindResourceLinkDial(ctx context.Context, work *resourceLinkWork) resourceL
 		if err := work.startDial(ctx); err != nil {
 			return nil, err
 		}
-		conn, err := dialResourceLink(ctx, dialer, network, address)
+		conn, err := dialRecovered(ctx, dialer, network, address)
 		if err != nil {
 			work.finishDial()
 			return nil, err
 		}
 		return work.trackSocket(ctx, conn), nil
 	}
+}
+
+// resourceLinkPanic carries a panic from the dial goroutine of net/http to the check.
+type resourceLinkPanic struct{ value any }
+
+func (*resourceLinkPanic) Error() string { return "resource link dial panicked" }
+
+func dialRecovered(ctx context.Context, dialer *net.Dialer, network, address string) (_ net.Conn, err error) {
+	defer func() {
+		if recovered := recover(); recovered != nil {
+			err = &resourceLinkPanic{recovered}
+		}
+	}()
+	return dialResourceLink(ctx, dialer, network, address)
 }
 
 // ResourceLinkChecker checks bounded HTTP responses without cookies or credentials.
@@ -200,6 +214,10 @@ func (c *ResourceLinkChecker) check(ctx context.Context, rawURL string) (result 
 	if err == nil && (status == http.StatusMethodNotAllowed || status == http.StatusNotImplemented) {
 		status, err = c.request(ctx, http.MethodGet, u.String())
 	}
+	var dialPanic *resourceLinkPanic
+	if errors.As(err, &dialPanic) {
+		panic(dialPanic.value)
+	}
 	if resourceLinkContextErr(ctx) != nil {
 		return "timeout"
 	}
@@ -278,8 +296,18 @@ func (c *ResourceLinkChecker) filterResources(ctx context.Context, items []domai
 	passed := make([]bool, len(urls))
 	jobs := make(chan int)
 	var workers sync.WaitGroup
+	panics := make(chan any, resourceLinkConcurrency)
 	for range min(resourceLinkConcurrency, len(urls)) {
 		workers.Go(func() {
+			defer func() {
+				if recovered := recover(); recovered != nil {
+					panics <- recovered
+					cancel()
+					for range jobs {
+						// Drain the queue so that its sender does not wait forever.
+					}
+				}
+			}()
 			for i := range jobs {
 				passed[i] = c.check(ctx, urls[i]) == "ok"
 			}
@@ -290,6 +318,10 @@ func (c *ResourceLinkChecker) filterResources(ctx context.Context, items []domai
 	}
 	close(jobs)
 	workers.Wait()
+	// Continue a panic on the goroutine of the request, which recovers it.
+	if len(panics) > 0 {
+		panic(<-panics)
+	}
 	out := make([]domain.PlanItem, len(items))
 	dropped := 0
 	for i, item := range items {

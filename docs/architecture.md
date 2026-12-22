@@ -348,6 +348,7 @@ AxiomEngine instruments distributed tracing with OpenTelemetry (`internal/teleme
   - The first error that any topic returns determines the plan response and cancels the sibling topic contexts.
   - A late panic from a canceled planner still produces a correlated `planner.panic` record and releases its permit as the call unwinds.
   - If `ErrPlannerPanic` determines the plan failure, the JSON route returns HTTP 500 `internal_error`. A connected SSE stream sends a terminal `error` event with `internal_error` and the equivalent status `500`, and stdio MCP returns an `internal_error` tool error.
+  - The rest of a topic's work and its link checks recover separately and log `panic.recovered`. A panic there releases the permit and the breaker's probe slot, and the breaker does not count it.
   - The process keeps serving after recovery. See [Planner Panics](operations.md#planner-panics) and the [deployment logging](deployment.md#log-format).
 - **Native library load failure**: A BAML native library load or version failure during package initialization aborts the process before `main`, with a panic on stderr. See [Native Library Failures](operations.md#native-library-failures).
 - **Server-enforced prerequisite ordering**: Included study prerequisites come before their dependents in knowledge graph topological order, regardless of request or planner order. Independent topics keep a deterministic traversal order. `prerequisite_chain` comes from `graph.GetPrerequisiteChain`, not from the planner.

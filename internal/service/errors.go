@@ -43,7 +43,7 @@ func (e *UpstreamError) Error() string { return fmt.Sprintf("%v: %v", e.Class, e
 // Unwrap keeps the class and the original error available.
 func (e *UpstreamError) Unwrap() []error { return []error{e.Class, e.Err} }
 
-// ErrPlannerPanic indicates that the planner panicked. The request fails with an
+// ErrPlannerPanic indicates a panic in the planner or around its call. The request fails with an
 // internal error; the panic does not stop the process or count against the circuit.
 var ErrPlannerPanic = errors.New("planner panicked")
 
