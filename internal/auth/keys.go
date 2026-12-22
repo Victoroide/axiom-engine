@@ -38,9 +38,7 @@ type keyCache struct {
 }
 
 type keyRefresh struct {
-	done    <-chan struct{}
-	cancel  context.CancelFunc
-	waiters int
+	done <-chan struct{}
 }
 
 func (c *keyCache) lookup(ctx context.Context, now func() time.Time, id, algorithm string) (crypto.PublicKey, error) {
@@ -62,23 +60,19 @@ func (c *keyCache) lookup(ctx context.Context, now func() time.Time, id, algorit
 		}
 		refresh = c.startRefresh(start, now) //nolint:contextcheck // The shared refresh must discard caller values and deadlines.
 	}
-	refresh.waiters++
 	c.mu.Unlock()
 
 	select {
 	case <-ctx.Done():
+		return nil, ctx.Err()
 	case <-refresh.done:
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, err
 	}
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	refresh.waiters--
-	if err := ctx.Err(); err != nil {
-		if refresh.waiters == 0 {
-			refresh.cancel()
-		}
-		return nil, err
-	}
 	key := c.cachedKey(now(), id, algorithm)
 	if key == nil {
 		return nil, ErrInvalidToken
@@ -97,11 +91,12 @@ func (c *keyCache) cachedKey(now time.Time, id, algorithm string) crypto.PublicK
 
 // The caller holds c.mu.
 func (c *keyCache) startRefresh(start time.Time, now func() time.Time) *keyRefresh {
-	// The refresh is shared. Its context carries no particular caller's values
-	// and is canceled when the last waiting caller leaves.
+	// The refresh is shared. Its context carries no particular caller's values,
+	// and only its own deadline ends it early, because later callers need the
+	// keys even if every current caller leaves.
 	ctx, cancel := context.WithTimeout(context.Background(), c.timeout)
 	// Waiters observe the deadline even while the transport is cleaning up.
-	refresh := &keyRefresh{done: ctx.Done(), cancel: cancel}
+	refresh := &keyRefresh{done: ctx.Done()}
 	c.inFlight = refresh
 	c.nextRefresh = start.Add(c.minInterval)
 	go func() {
