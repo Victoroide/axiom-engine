@@ -91,7 +91,7 @@ func mcpHTTPSettings(redisAddr, bindAddr string, files mcpHTTPFiles) map[string]
 		"AXIOM_TENANT_QUOTA_ENABLED": "true", "REDIS_URL": "redis://" + redisAddr,
 		"MCP_PUBLIC_URL": "https://mcp.example.test/mcp", "MCP_BIND_ADDR": bindAddr,
 		"MCP_TLS_CERT_FILE": files.cert, "MCP_TLS_KEY_FILE": files.key,
-		"AWS_MAX_ATTEMPTS": "3", "AWS_RETRY_MODE": "standard", "BAML_LOG": "off", "GRAPH_FILE": "",
+		"AWS_MAX_ATTEMPTS": "3", "AWS_RETRY_MODE": "standard", "BAML_LOG": "off", "GRAPH_FILE": "", "METRICS_ENABLED": "",
 	}
 }
 
@@ -134,6 +134,9 @@ func TestMCPHTTPRefusesMisconfigurationBeforeBinding(t *testing.T) {
 		{"no certificate", "MCP_TLS_CERT_FILE", "", "plaintext"},
 		{"unreadable key", "MCP_TLS_KEY_FILE", "/nonexistent/tls.key", "MCP_TLS_KEY_FILE"},
 		{"wildcard origin", "MCP_ALLOWED_ORIGINS", "*", "MCP_ALLOWED_ORIGINS"},
+		{"wildcard metrics address", "MCP_METRICS_ADDR", "0.0.0.0:" + freePort(t), "MCP_METRICS_ADDR must be a concrete IP address"},
+		{"metrics on the endpoint address", "MCP_METRICS_ADDR", held.Addr().String(), "MCP_METRICS_ADDR must differ from MCP_BIND_ADDR"},
+		{"metrics address without metrics", "MCP_METRICS_ADDR", "127.0.0.1:" + freePort(t), "MCP_METRICS_ADDR requires METRICS_ENABLED=true"},
 		{"unreachable Redis", "REDIS_URL", "redis://127.0.0.1:" + freePort(t), "redis startup ping failed"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -287,6 +290,83 @@ func TestMCPHTTPProcessServesMetadataAndStops(t *testing.T) {
 	}
 }
 
+func TestMCPHTTPProcessServesMetricsOnTheirOwnAddress(t *testing.T) {
+	if os.Getenv(mcpHTTPChild) != "" {
+		if err := run([]string{"mcp-http"}, os.Stdout); err != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	redis := miniredis.RunT(t)
+	files := writeMCPHTTPFiles(t)
+	curriculum := filepath.Join(t.TempDir(), "curriculum.json")
+	if err := os.WriteFile(curriculum, []byte(`[{"subject":"Second","relation":"depends_on","object":"First"}]`), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	start := func(t *testing.T, bindAddr, metricsAddr, reload string) (*exec.Cmd, <-chan map[string]any) {
+		t.Helper()
+		settings := mcpHTTPSettings(redis.Addr(), bindAddr, files)
+		settings["METRICS_ENABLED"], settings["MCP_METRICS_ADDR"] = "true", metricsAddr
+		settings["GRAPH_FILE"], settings["GRAPH_RELOAD_ENABLED"], settings["SHUTDOWN_TIMEOUT"] = curriculum, reload, "15s"
+		env := clearedEnv()
+		for key, value := range settings {
+			env = append(env, key+"="+value)
+		}
+		return startChild(t, "metrics", env, nil)
+	}
+	for _, reload := range []string{"true", "false"} {
+		t.Run("reload="+reload, func(t *testing.T) {
+			bindAddr, metricsAddr := "127.0.0.1:"+freePort(t), "127.0.0.1:"+freePort(t)
+			cmd, records := start(t, bindAddr, metricsAddr, reload)
+			if record := waitForRecord(t, records, "mcp.metrics_listening"); record["address"] != metricsAddr {
+				t.Fatalf("record = %v", record)
+			}
+			waitForRecord(t, records, "mcp.listening")
+			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+metricsAddr+"/metrics", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			resp, err := (&http.Client{Timeout: 5 * time.Second}).Do(req)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = resp.Body.Close() }()
+			body, err := io.ReadAll(resp.Body)
+			if err != nil || resp.StatusCode != http.StatusOK {
+				t.Fatalf("scrape status=%d err=%v", resp.StatusCode, err)
+			}
+			for _, name := range []string{"axiom_graph_reload_success_total", "axiom_graph_reload_failure_total"} {
+				if got := strings.Contains(string(body), "\n"+name+" 0\n"); got != (reload == "true") {
+					t.Errorf("%s present = %t", name, got)
+				}
+			}
+			if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+				t.Fatal(err)
+			}
+			waitForRecord(t, records, "server.shutdown_started")
+			if err := cmd.Wait(); err != nil {
+				t.Fatalf("exit after SIGTERM: %v", err)
+			}
+		})
+	}
+	t.Run("address taken", func(t *testing.T) {
+		held, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = held.Close() }()
+		cmd, records := start(t, "127.0.0.1:"+freePort(t), held.Addr().String(), "false")
+		failed := waitForRecord(t, records, "server.failed")
+		if text, _ := failed["error"].(string); !strings.HasPrefix(text, "metrics listen: ") {
+			t.Fatalf("record = %v", failed)
+		}
+		_ = cmd.Wait()
+		if code := cmd.ProcessState.ExitCode(); code != 1 {
+			t.Fatalf("exit code = %d", code)
+		}
+	})
+}
+
 func TestOrdinaryCommandsOpenNoRemoteMCPPort(t *testing.T) {
 	if mode := os.Getenv(mcpHTTPChild); mode != "" {
 		switch mode {
@@ -312,7 +392,7 @@ func TestOrdinaryCommandsOpenNoRemoteMCPPort(t *testing.T) {
 			for key, value := range settings {
 				env = append(env, key+"="+value)
 			}
-			env = append(env, "PORT="+restPort, "AXIOM_AUTH_MODE=", "AXIOM_AUTH_DISABLED=true")
+			env = append(env, "PORT="+restPort, "AXIOM_AUTH_MODE=", "AXIOM_AUTH_DISABLED=true", "MCP_METRICS_ADDR=invalid")
 			env = slices.DeleteFunc(env, func(entry string) bool {
 				return strings.HasPrefix(entry, "AXIOM_AUTH_ISSUER=") || strings.HasPrefix(entry, "AXIOM_AUTH_AUDIENCE=") || strings.HasPrefix(entry, "AXIOM_AUTH_JWKS_URL=") ||
 					strings.HasPrefix(entry, "AXIOM_TENANT_") || strings.HasPrefix(entry, "REDIS_URL=")
