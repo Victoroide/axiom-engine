@@ -7,11 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Fixed
+## [0.2.0] - 2026-12-22
 
-- Return a `Retry-After` value in the shared Redis rate limiter that reflects the earliest whole second a retry can be admitted, combining the IP and tenant waits on tenant refusals while keeping `X-RateLimit-Reset` as the time left in the current window.
-- Share eight outbound resource checks across concurrent plan requests. Check each sanitized URL once per request, include queue time in the link timeout, and count every removed occurrence in `_meta.resources_unreachable`.
-- Smoke-test inventory-enabled release images with the expected native inventory file in dry runs and before publication.
+**Upgrade considerations:**
+
+- **Trace content is off until a receiver is named:** Prompts, completions, topic names and input/output values are sent to no trace receiver unless `TRACING_CONTENT_DESTINATIONS` lists it. Earlier releases captured content whenever `LANGSMITH_TRACING=true` unless `TRACING_CAPTURE_CONTENT=false`, and sent it to every enabled exporter when `TRACING_CAPTURE_CONTENT=true`. To keep content in LangSmith only, set `TRACING_CONTENT_DESTINATIONS=langsmith`. See [Content Capture](docs/configuration.md#content-capture).
+- **Redis-backed replicas move together:** Keyed plan replays now store only `items` and `_meta` in Redis, and 0.1.1 replays a stored body unchanged, so a retry served by 0.1.1 lacks `student_id` and `course_id`. Upgrade all replicas that share a Redis database together. Before rolling back, let the new records expire after `IDEMPOTENCY_TTL` or remove them. See [Replicas and shared storage](docs/deployment.md#replicas-and-shared-storage).
 
 ### Added
 
@@ -21,30 +22,27 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Add opt-in `AXIOM_AUTH_MODE=verified` for signed HTTP access tokens, route scopes, and JSON response replay isolated by issuer, tenant and caller.
 - Add opt-in Redis quotas for verified tenants, shared across replicas and applied after the IP limit.
 - Add an opt-in CycloneDX inventory for the pinned BAML native library in release archives and images.
-**Upgrade considerations:**
-
-- **Trace content is off until a receiver is named:** Prompts, completions, topic names and input/output values are sent to no trace receiver unless `TRACING_CONTENT_DESTINATIONS` lists it. Earlier releases captured content whenever `LANGSMITH_TRACING=true` and sent it to every enabled exporter when `TRACING_CAPTURE_CONTENT=true`. To keep content in LangSmith only, set `TRACING_CONTENT_DESTINATIONS=langsmith`. See [Content Capture](docs/configuration.md#content-capture).
-
-### Added
-
 - Add `TRACING_CONTENT_DESTINATIONS` (`langsmith`, `otlp` or `langsmith,otlp`) to name the enabled trace receivers allowed to receive prompt, completion and input/output content. Startup rejects unknown or repeated names, empty entries and receivers whose exporter is disabled. Each exporter now receives its own copy of every span, so content approved for one receiver is removed from the other's copy. Document seven-day receiver retention for approved content.
+- Add the opt-in `axiom-server mcp-http` command, which serves the four MCP tools over TLS with verified tokens for its own resource audience (`MCP_PUBLIC_URL`), protected resource metadata, exact allowed origins, per-tool scopes, and the shared IP and tenant quotas. The ordinary HTTP server and `axiom-server mcp` open no remote listener and behave as before.
 
 ### Changed
 
+- Send structure only by default from both trace exporters. An unset or empty list sends no content, `TRACING_CAPTURE_CONTENT=true` alone grants nothing, and `TRACING_CAPTURE_CONTENT=false` removes content from every receiver. Without an allowed receiver the service no longer builds prompts, completions, input/output JSON or topic names for spans, and no longer reads prompts or completions from the model call collector.
+- Build and smoke-test the default amd64 image once in release dry runs with native inventories disabled.
+- Update root, tooling, and GitHub Actions dependencies, including Fiber v3.8.0, `fasthttp` v1.83.0, the MCP Go SDK v1.9.1, `go-redis` v9.24.1, and OpenTelemetry v1.48.0.
+
+### Fixed
+
 - Report HTTP 429 `Retry-After` from the in-memory limiter as the first second at which a retry can be admitted, up to twice `RATE_LIMIT_WINDOW`.
-- Send structure only by default from both trace exporters. An unset or empty list sends no content, `TRACING_CAPTURE_CONTENT=true` alone grants nothing, and `TRACING_CAPTURE_CONTENT=false` removes content from every receiver. Without an allowed receiver the service no longer builds prompts, completions, input/output JSON or topic names for spans, and no longer reads the model call collector.
+- Return a `Retry-After` value in the shared Redis rate limiter that reflects the earliest whole second a retry can be admitted, combining the IP and tenant waits on tenant refusals while keeping `X-RateLimit-Reset` as the time left in the current window.
+- Share eight outbound resource checks across concurrent plan requests. Check each sanitized URL once per request, include queue time in the link timeout, and count every removed occurrence in `_meta.resources_unreachable`.
+- Smoke-test inventory-enabled release images with the expected native inventory file in dry runs and before publication.
 
 ### Security
 
 - Update the Debian runtime image to ship `libc6` 2.41-12+deb13u6 and `libssl3t64` 3.5.10-1~deb13u1 on amd64 and arm64 to resolve the reported glibc and OpenSSL vulnerabilities.
 - Build the service and development tools with Go 1.27.5 and update `golang.org/x/net` to v0.65.0 in both modules to resolve GO-2026-7037, GO-2026-7038, GO-2026-7039, GO-2026-7049, GO-2026-7051, and GO-2026-7052.
 - Update the runtime image to Debian's `libzstd1` 1.5.7+dfsg-1+deb13u1 on amd64 and arm64 to fix CVE-2026-124851.
-- Update `github.com/klauspost/compress` to v1.20.2 in the developer tools module to fix GO-2026-6865.
-- Add the opt-in `axiom-server mcp-http` command, which serves the four MCP tools over TLS with verified tokens for its own resource audience (`MCP_PUBLIC_URL`), protected resource metadata, exact allowed origins, per-tool scopes, and the shared IP and tenant quotas. The ordinary HTTP server and `axiom-server mcp` open no remote listener and behave as before.
-
-### Changed
-
-- Build and smoke-test the default amd64 image once in release dry runs with native inventories disabled.
 
 ## [0.1.1] - 2026-11-24
 
@@ -199,6 +197,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Require `golang.org/x/crypto v0.58.1-0.20261009181718-2f1f834330b2`, removing the module-version finding for GO-2026-5932; the affected OpenPGP package is not imported by the service.
 - Pin the distroless runtime base to a digest that ships zlib1g 1:1.3.dfsg+really1.3.1-1+deb13u1, fixing CVE-2026-76844, CVE-2026-85091 and CVE-2026-27171.
 
-[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/Victoroide/axiom-engine/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/Victoroide/axiom-engine/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/Victoroide/axiom-engine/releases/tag/v0.1.0
