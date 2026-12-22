@@ -18,6 +18,31 @@ var ErrUpstreamRejected = fmt.Errorf("upstream rejected request: %w", ErrUpstrea
 // ErrInvalidOutput indicates an unusable upstream response.
 var ErrInvalidOutput = fmt.Errorf("invalid upstream output: %w", ErrUpstream)
 
+// Reasons of an UpstreamError.
+const (
+	ReasonConnection      = "connection"
+	ReasonCredentials     = "credentials"
+	ReasonTokenLimit      = "token_limit"
+	ReasonUnreadableReply = "unreadable_reply"
+)
+
+// UpstreamError adds to an upstream error what the provider or its client
+// reported. Reason, Exception and Status hold values from fixed sets or a
+// number and are safe to log. Err can contain prompts and replies and is not.
+type UpstreamError struct {
+	Class     error
+	Reason    string
+	Exception string
+	Status    int
+	Err       error
+}
+
+// Error returns the class and the original message.
+func (e *UpstreamError) Error() string { return fmt.Sprintf("%v: %v", e.Class, e.Err) }
+
+// Unwrap keeps the class and the original error available.
+func (e *UpstreamError) Unwrap() []error { return []error{e.Class, e.Err} }
+
 // ErrPlannerPanic indicates that the planner panicked. The request fails with an
 // internal error; the panic does not stop the process or count against the circuit.
 var ErrPlannerPanic = errors.New("planner panicked")

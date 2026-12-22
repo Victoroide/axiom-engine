@@ -73,3 +73,51 @@ func TestClassifyBAMLMessages(t *testing.T) {
 		}
 	}
 }
+
+func TestClassifyUpstreamErrorDetails(t *testing.T) {
+	tests := []struct {
+		name, message, reason, exception string
+		wantClass                        error
+		status                           int
+	}{
+		{"internal server exception", "failed with status code: ServerError (500)\nMessage: ServiceError(\n    source: InternalServerException(SECRET)\n)", "", "InternalServerException", service.ErrUpstreamUnavailable, 0},
+		{"model error exception", "failed with status code: Unspecified error code: 424\nMessage: ServiceError(\n    source: ModelErrorException(SECRET)\n)", "", "ModelErrorException", service.ErrUpstreamRejected, 0},
+		{"model not ready exception", "failed with status code: Unspecified error code: 429\nMessage: ServiceError(\n    source: ModelNotReadyException(SECRET)\n)", "", "ModelNotReadyException", service.ErrThrottled, 0},
+		{"model timeout exception", "failed with status code: Unspecified error code: 408\nMessage: ServiceError(\n    source: ModelTimeoutException(SECRET)\n)", "", "ModelTimeoutException", service.ErrUpstreamUnavailable, 0},
+		{"resource not found exception", "failed with status code: Unspecified error code: 404\nMessage: ServiceError(\n    source: ResourceNotFoundException(SECRET)\n)", "", "ResourceNotFoundException", service.ErrUpstreamRejected, 0},
+		{"service quota exception", "failed with status code: Unspecified error code: 402\nMessage: ServiceError(\n    source: ServiceQuotaExceededException(SECRET)\n)", "", "ServiceQuotaExceededException", service.ErrUpstreamRejected, 0},
+		{"service unavailable exception", "failed with status code: ServiceUnavailable (503)\nMessage: ServiceError(\n    source: ServiceUnavailableException(SECRET)\n)", "", "ServiceUnavailableException", service.ErrUpstreamUnavailable, 0},
+		{"bad response synthetic code", "failed with status code: BadResponse 2", service.ReasonUnreadableReply, "", service.ErrInvalidOutput, 0},
+		{"anthropic no text", "failed with status code: Unspecified error code: 2\nMessage: Anthropic response contains no text", service.ReasonUnreadableReply, "", service.ErrInvalidOutput, 0},
+		{"synthetic code 2 without native detail", "failed with status code: Unspecified error code: 2 Message: DispatchFailure", "", "", service.ErrUpstreamUnavailable, 0},
+		{"unknown serviceerror ignores body source", "failed with status code: InvalidAuthentication (401)\nMessage: ServiceError(\n    source: Unhandled(\n    source: AccessDeniedException(\n))", "", "", service.ErrUpstreamRejected, 401},
+		{"provider text mentions finish reason error", "failed with status code: ServerError (500)\nMessage: provider reply\nFinish reason error: length", "", "", service.ErrUpstreamUnavailable, 500},
+		{"provider text mentions credentialsnotloaded", "failed with status code: ServerError (500)\nMessage: provider reply\n    source: CredentialsNotLoaded(SECRET)", "", "", service.ErrUpstreamUnavailable, 500},
+		{"provider text mentions exception name", "failed with status code: InvalidAuthentication (401)\nMessage: provider reply\n    source: AccessDeniedException(SECRET)", "", "", service.ErrUpstreamRejected, 401},
+		{"provider text mentions dispatchfailure", "failed with status code: ServerError (500)\nMessage: provider reply\nMessage: DispatchFailure(", "", "", service.ErrUpstreamUnavailable, 500},
+		{"missing aws profile", "LLM client \"Planner\" failed with status code: Unspecified error code: 2\nMessage: DispatchFailure(\n    DispatchFailure {\n        source: ConnectorError {\n            kind: Other(\n                None,\n            ),\n            source: InvalidConfiguration(\n                InvalidConfiguration {\n                    message: \"profile was not found\",\n                },\n            ),\n            connection: Unknown,\n        },\n    },\n)", service.ReasonCredentials, "", service.ErrUpstreamUnavailable, 0},
+		{"failed aws credential provider", "LLM client \"Planner\" failed with status code: Unspecified error code: 2\nMessage: DispatchFailure(\n    DispatchFailure {\n        source: ConnectorError {\n            kind: Other(\n                None,\n            ),\n            source: ProviderError(\n                ProviderError {\n                    source: Os {\n                        code: 2,\n                        kind: NotFound,\n                        message: \"No such file or directory\",\n                    },\n                },\n            ),\n            connection: Unknown,\n        },\n    },\n)", service.ReasonCredentials, "", service.ErrUpstreamUnavailable, 0},
+		{"slow aws credential process", "LLM client \"Planner\" failed with status code: Unspecified error code: 2\nMessage: DispatchFailure(\n    DispatchFailure {\n        source: ConnectorError {\n            kind: Other(\n                None,\n            ),\n            source: TimedOutError(\n                5s,\n            ),\n            connection: Unknown,\n        },\n    },\n)", service.ReasonCredentials, "", service.ErrUpstreamUnavailable, 0},
+		{"refused bedrock stays connection", "LLM client \"Planner\" failed with status code: ServiceUnavailable (503)\nMessage: DispatchFailure(\n    DispatchFailure {\n        source: ConnectorError {\n            kind: Io,\n            source: CallError {\n                kind: Io,\n                message: \"an i/o error occurred\",\n                source: Some(\n                    reqwest::Error {\n                        kind: Request,\n                    },\n                ),\n            },\n            connection: Unknown,\n        },\n    },\n)", service.ReasonConnection, "", service.ErrUpstreamUnavailable, 0},
+		{"native client connect timeout", `LLM client "Planner" timed out: Request timed out`, service.ReasonConnection, "", service.ErrUpstreamUnavailable, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			original := errors.New(tt.message)
+			err := classify(original)
+			var upstream *service.UpstreamError
+			if !errors.As(err, &upstream) {
+				t.Fatalf("classify returned %T, want *service.UpstreamError", err)
+			}
+			if !errors.Is(err, tt.wantClass) || !errors.Is(err, service.ErrUpstream) || !errors.Is(err, original) {
+				t.Fatalf("errors.Is broken for %v", err)
+			}
+			if want := tt.wantClass.Error() + ": " + original.Error(); err.Error() != want {
+				t.Fatalf("Error() = %q, want %q", err.Error(), want)
+			}
+			if upstream.Reason != tt.reason || upstream.Exception != tt.exception || upstream.Status != tt.status {
+				t.Fatalf("got reason=%q exception=%q status=%d; want %q %q %d", upstream.Reason, upstream.Exception, upstream.Status, tt.reason, tt.exception, tt.status)
+			}
+		})
+	}
+}
