@@ -59,7 +59,7 @@ export MCP_TLS_CERT_FILE=/etc/axiom/tls.crt MCP_TLS_KEY_FILE=/etc/axiom/tls.key
 
 **Resource and audience.** `MCP_PUBLIC_URL` is both the resource identifier and the only accepted token audience. It is an absolute `https` URL with a lowercase host, no credentials, query or fragment, and the fixed path `/mcp`. `AXIOM_AUTH_AUDIENCE` stays the audience of the HTTP API and must differ, so a token issued for one cannot authorize the other. Issuer, key set, algorithms and claim mappings are the HTTP API's.
 
-**Discovery.** `GET /.well-known/oauth-protected-resource/mcp` serves public RFC 9728 metadata with the exact `resource`, the configured issuer in `authorization_servers`, `scopes_supported` (`graph:read`, `plan:generate`) and `bearer_methods_supported` of `header`. A request with no credentials or one unsupported authentication scheme receives HTTP 401 with `WWW-Authenticate: Bearer resource_metadata="<metadata URL>"`. A Bearer token that fails verification receives the same challenge with `error="invalid_token"`. A malformed authorization header receives HTTP 400 with `invalid_request`. A client reads the metadata, requests a token for `resource` from the listed issuer and retries. [RFC 6750 §3.1](https://www.rfc-editor.org/rfc/rfc6750#section-3.1) · [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728)
+**Discovery.** `GET` and `HEAD` `/.well-known/oauth-protected-resource/mcp` serve public RFC 9728 metadata with the exact `resource`, the configured issuer in `authorization_servers`, `scopes_supported` (`graph:read`, `plan:generate`) and `bearer_methods_supported` of `header`. A request with no credentials or one unsupported authentication scheme receives HTTP 401 with `WWW-Authenticate: Bearer resource_metadata="<metadata URL>"`. A Bearer token that fails verification receives the same challenge with `error="invalid_token"`. A malformed authorization header receives HTTP 400 with `invalid_request`. A client reads the metadata, requests a token for `resource` from the listed issuer and retries. [RFC 6750 §3.1](https://www.rfc-editor.org/rfc/rfc6750#section-3.1) · [RFC 9728](https://www.rfc-editor.org/rfc/rfc9728)
 
 **Scopes.** Authentication comes first. The server then decodes the request, checks the `Mcp-*` headers against the body and requires a scope for the decoded operation:
 
@@ -69,7 +69,7 @@ export MCP_TLS_CERT_FILE=/etc/axiom/tls.crt MCP_TLS_KEY_FILE=/etc/axiom/tls.key
 | `tools/call` for `list_topics`, `get_topic_path`, `get_cognitive_graph` | `graph:read` |
 | `tools/call` for `generate_study_plan` | `plan:generate` |
 
-A caller without a sufficient scope receives HTTP 403 with `WWW-Authenticate: Bearer error="insufficient_scope", scope="<needed scope>", resource_metadata="<metadata URL>"`. Discovery and listing challenges ask for `graph:read`. Any other method or tool name, including `subscriptions/listen`, is refused with a JSON-RPC error before any work or quota use. Only POST is served at `/mcp`. Other methods return HTTP 405.
+A caller without a sufficient scope receives HTTP 403 with `WWW-Authenticate: Bearer error="insufficient_scope", scope="<needed scope>", resource_metadata="<metadata URL>"`. Discovery and listing challenges ask for `graph:read`. Any other method or tool name, including `subscriptions/listen`, is refused with a JSON-RPC error before any work or quota use. Only `POST` is served at `/mcp`, besides CORS preflight `OPTIONS` from an allowed origin. Other methods return HTTP 405.
 
 **Origin and host.** A request without an `Origin` header, as a native client sends, is allowed. A supplied `Origin` must be a single value equal to an entry of `MCP_ALLOWED_ORIGINS` (default: the origin of `MCP_PUBLIC_URL`), or the request receives HTTP 403 before authentication, including requests for metadata. The listener, the protocol handler and the SDK check the same list, and allowed origins receive CORS response headers. A CORS preflight (`OPTIONS` with `Access-Control-Request-Method`) from an allowed origin returns HTTP 204 with the permitted method and headers and cannot invoke a tool. The `Host` header must name the public authority. Forwarded host, scheme and identity headers are ignored. A TLS-terminating proxy can relay to the TLS listener when it sends the expected `Host`.
 
@@ -197,7 +197,7 @@ Error classifications mirror the HTTP API status codes:
 - `curriculum_context_too_large` indicates the full curriculum input exceeds the prompt budget. The tool returns `isError: true` with `{"error":"curriculum_context_too_large","details":"curriculum context exceeds the prompt budget"}` in structured and text content.
 - `service_unavailable`: Concurrency limit reached, circuit breaker open, upstream throttling, or new tool calls rejected during shutdown.
 - `gateway_timeout`: Model reasoning exceeded deadline (`REQUEST_TIMEOUT` or `LLM_TIMEOUT`).
-- `bad_gateway`: Upstream model reasoning failure or unparseable response.
+- `bad_gateway`: The model provider failed, its reply could not be parsed, or no usable item was returned for a requested topic.
 - `request_timeout`: Request was canceled.
 - `internal_error`: Unexpected server error or a recovered planner panic that determines the plan failure.
 
