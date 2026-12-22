@@ -137,6 +137,9 @@ func toolError(err error) error {
 	return fmt.Errorf("%s", data)
 }
 
+// classifyToolErrors gives every tool error the envelope of the HTTP API as its
+// only text. The result has no structured content: that must match the output
+// schema of the tool, and a client can refuse a whole result that does not.
 func classifyToolErrors(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 		result, err := next(ctx, method, req)
@@ -147,18 +150,26 @@ func classifyToolErrors(next mcp.MethodHandler) mcp.MethodHandler {
 		if !ok || !call.IsError {
 			return result, nil
 		}
-		failure := domain.ErrorResponse{Error: "validation_error", Details: "invalid tool arguments"}
-		if len(call.Content) == 1 {
-			if content, ok := call.Content[0].(*mcp.TextContent); ok {
-				var classified domain.ErrorResponse
-				if json.Unmarshal([]byte(content.Text), &classified) == nil && classified.Error != "" {
-					failure = classified
-				}
+		return toolFailure(envelope(call)), nil
+	}
+}
+
+// toolFailure builds the result of a failed tool call.
+func toolFailure(failure domain.ErrorResponse) *mcp.CallToolResult {
+	data, _ := json.Marshal(failure)
+	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: string(data)}}}
+}
+
+// envelope reads the failure of a tool error from its text. Any other text
+// comes from the SDK, which refused the arguments before the tool ran.
+func envelope(call *mcp.CallToolResult) domain.ErrorResponse {
+	if len(call.Content) == 1 {
+		if content, ok := call.Content[0].(*mcp.TextContent); ok {
+			var failure domain.ErrorResponse
+			if json.Unmarshal([]byte(content.Text), &failure) == nil && failure.Error != "" {
+				return failure
 			}
 		}
-		data, _ := json.Marshal(failure)
-		call.Content = []mcp.Content{&mcp.TextContent{Text: string(data)}}
-		call.StructuredContent = failure
-		return call, nil
 	}
+	return domain.ErrorResponse{Error: "validation_error", Details: "invalid tool arguments"}
 }

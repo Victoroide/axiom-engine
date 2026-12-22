@@ -11,7 +11,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/Victoroide/axiom-engine/internal/config"
-	"github.com/Victoroide/axiom-engine/internal/domain"
 	"github.com/Victoroide/axiom-engine/internal/telemetry"
 )
 
@@ -39,10 +38,7 @@ func traceTools(cfg config.Config, logger *slog.Logger) mcp.Middleware {
 			if err != nil {
 				class = "protocol_error"
 			} else if call, ok := result.(*mcp.CallToolResult); ok && call.IsError {
-				class = "validation_error"
-				if failure, ok := call.StructuredContent.(domain.ErrorResponse); ok && failure.Error != "" {
-					class = failure.Error
-				}
+				class = envelope(call).Error
 			}
 			if class != "ok" {
 				telemetry.Fail(span, class)

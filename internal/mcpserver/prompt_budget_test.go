@@ -2,7 +2,6 @@ package mcpserver
 
 import (
 	"context"
-	"encoding/json"
 	"net/http/httptest"
 	"sync/atomic"
 	"testing"
@@ -44,16 +43,8 @@ func TestPromptBudgetRejectsBeforeMCPDispatch(t *testing.T) {
 				t.Fatal(err)
 			}
 			const want = `{"error":"curriculum_context_too_large","details":"curriculum context exceeds the prompt budget"}`
-			structured, err := json.Marshal(result.StructuredContent)
-			if err != nil {
-				t.Fatal(err)
-			}
-			var failure domain.ErrorResponse
-			if err := json.Unmarshal(structured, &failure); err != nil {
-				t.Fatal(err)
-			}
-			if !result.IsError || failure.Error != "curriculum_context_too_large" || failure.Details != "curriculum context exceeds the prompt budget" || len(result.Content) != 1 {
-				t.Fatalf("result = %+v, structured = %s, error = %v", result, structured, err)
+			if failure := failureOf(t, result); failure.Error != "curriculum_context_too_large" || failure.Details != "curriculum context exceeds the prompt budget" {
+				t.Fatalf("failure = %+v", failure)
 			}
 			if content, ok := result.Content[0].(*mcp.TextContent); !ok || content.Text != want {
 				t.Fatalf("content = %+v", result.Content)

@@ -98,16 +98,8 @@ func TestPlannerPanicPrivacyOverMCPStdio(t *testing.T) {
 		if content, ok := result.Content[0].(*mcp.TextContent); !ok || content.Text != envelope {
 			t.Fatalf("unexpected tool error: %v", result.Content)
 		}
-		var failure domain.ErrorResponse
-		structured, err := json.Marshal(result.StructuredContent)
-		if err != nil {
-			t.Fatal(err)
-		}
-		if err := json.Unmarshal(structured, &failure); err != nil {
-			t.Fatal(err)
-		}
-		if failure != (domain.ErrorResponse{Error: "internal_error", Details: "reasoning failed"}) {
-			t.Fatalf("unexpected structured tool error: %s", structured)
+		if failure := failureOf(t, result); failure != (domain.ErrorResponse{Error: "internal_error", Details: "reasoning failed"}) {
+			t.Fatalf("unexpected tool failure: %+v", failure)
 		}
 	}
 	if next, err := cs.CallTool(ctx, &mcp.CallToolParams{Name: "list_topics", Arguments: ListTopicsInput{Q: "Recursion"}}); err != nil || next.IsError {

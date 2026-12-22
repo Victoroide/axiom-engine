@@ -75,9 +75,7 @@ func TestStreamableHTTPConcurrentCalls(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var failure domain.ErrorResponse
-	decodeStreamableContent(t, busy, &failure)
-	if !busy.IsError || failure.Error != "service_unavailable" {
+	if failure := failureOf(t, busy); failure.Error != "service_unavailable" {
 		t.Fatalf("shared capacity result = %+v", busy)
 	}
 	select {
@@ -294,9 +292,7 @@ func TestStreamableHTTPGraphWorkCancels(t *testing.T) {
 				t.Fatalf("caller error = %v", err)
 			}
 			result := awaitStreamable(t, completed)
-			var failure domain.ErrorResponse
-			decodeStreamableContent(t, result, &failure)
-			if !result.IsError || failure.Error != "request_timeout" {
+			if failure := failureOf(t, result); failure.Error != "request_timeout" {
 				t.Fatalf("canceled tool result = %+v", result)
 			}
 		})

@@ -151,13 +151,8 @@ func TestMasteredToolValidation(t *testing.T) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				data, _ := json.Marshal(result.StructuredContent)
-				var failure domain.ErrorResponse
-				if err := json.Unmarshal(data, &failure); err != nil {
-					t.Fatal(err)
-				}
-				if !result.IsError || failure.Error != "validation_error" || !strings.Contains(failure.Details, tc.details) {
-					t.Fatalf("error=%s", data)
+				if failure := failureOf(t, result); failure.Error != "validation_error" || !strings.Contains(failure.Details, tc.details) {
+					t.Fatalf("error=%+v", failure)
 				}
 			})
 		}

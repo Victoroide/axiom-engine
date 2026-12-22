@@ -93,20 +93,16 @@ func TestNextTopicsToolErrors(t *testing.T) {
 		{"blank target", map[string]any{"target_topics": []string{" "}}, "target_topics must contain at least one topic"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			result, data := callNextTopics(t, cs, tc.input)
-			var failure domain.ErrorResponse
-			if err := json.Unmarshal(data, &failure); err != nil {
-				t.Fatal(err)
-			}
-			if !result.IsError || failure.Error != "validation_error" || failure.Details != tc.details {
-				t.Fatalf("error=%s, want validation_error %q", data, tc.details)
+			result, _ := callNextTopics(t, cs, tc.input)
+			if failure := failureOf(t, result); failure.Error != "validation_error" || failure.Details != tc.details {
+				t.Fatalf("error=%+v, want validation_error %q", failure, tc.details)
 			}
 		})
 	}
 	for _, input := range []map[string]any{{"limit": "five"}, {"mastered_topics": "Variables"}, {"surprise": true}} {
-		result, data := callNextTopics(t, cs, input)
-		if !result.IsError || !strings.Contains(string(data), `"validation_error"`) {
-			t.Fatalf("input %v: result=%s", input, data)
+		result, _ := callNextTopics(t, cs, input)
+		if failure := failureOf(t, result); failure.Error != "validation_error" {
+			t.Fatalf("input %v: error=%+v", input, failure)
 		}
 	}
 }

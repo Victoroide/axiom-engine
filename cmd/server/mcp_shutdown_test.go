@@ -178,9 +178,12 @@ func TestMCPShutdownProcess(t *testing.T) {
 				if !ok || result["isError"] != true {
 					t.Fatalf("new call accepted during drain: %v", response)
 				}
-				failure, ok := result["structuredContent"].(map[string]any)
-				if !ok || failure["error"] != "service_unavailable" {
-					t.Fatalf("rejection=%v", response)
+				if _, structured := result["structuredContent"]; structured {
+					t.Fatalf("rejection has structured content: %v", response)
+				}
+				content, _ := json.Marshal(result["content"])
+				if want := `[{"text":"{\"error\":\"service_unavailable\",\"details\":\"server shutting down\"}","type":"text"}]`; string(content) != want {
+					t.Fatalf("rejection=%s, want %s", content, want)
 				}
 				release()
 				response = receive(2)

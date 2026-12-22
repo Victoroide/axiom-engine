@@ -2,7 +2,6 @@ package mcpserver
 
 import (
 	"context"
-	"encoding/json"
 	"sync"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -51,9 +50,7 @@ func (l *Lifecycle) Middleware(next mcp.MethodHandler) mcp.MethodHandler {
 		l.mu.Lock()
 		if l.stopping {
 			l.mu.Unlock()
-			failure := service.ClassifyError(context.Canceled, true).Response
-			data, _ := json.Marshal(failure)
-			return &mcp.CallToolResult{IsError: true, StructuredContent: failure, Content: []mcp.Content{&mcp.TextContent{Text: string(data)}}}, nil
+			return toolFailure(service.ClassifyError(context.Canceled, true).Response), nil
 		}
 		l.active++
 		l.mu.Unlock()

@@ -134,14 +134,14 @@ func TestAdapterProviderPublicTimeout(t *testing.T) {
 	}
 }
 
-// The structured MCP result must be checked separately from its text copy.
-func TestAdapterProviderPublicTimeoutChecksStructuredFailure(t *testing.T) {
+// The timeout check must notice a changed failure in the text of an MCP result.
+func TestAdapterProviderPublicTimeoutChecksFailureText(t *testing.T) {
 	changeDeadlineDetail := func(next mcp.MethodHandler) mcp.MethodHandler {
 		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 			result, err := next(ctx, method, req)
 			if call, ok := result.(*mcp.CallToolResult); ok && err == nil && call.IsError {
-				if structured, ok := call.StructuredContent.(map[string]any); ok && structured["details"] == "reasoning exceeded deadline" {
-					structured["details"] = "changed deadline detail"
+				if text, ok := call.Content[0].(*mcp.TextContent); ok {
+					text.Text = strings.Replace(text.Text, "reasoning exceeded deadline", "changed deadline detail", 1)
 				}
 			}
 			return result, err
@@ -149,7 +149,7 @@ func TestAdapterProviderPublicTimeoutChecksStructuredFailure(t *testing.T) {
 	}
 	err := exerciseProviderTimeout(t, nativeProviders[0], "MCP", changeDeadlineDetail)
 	if err == nil || !strings.Contains(err.Error(), "changed deadline detail") {
-		t.Fatalf("changed structured timeout detail was accepted: %v", err)
+		t.Fatalf("changed timeout detail was accepted: %v", err)
 	}
 }
 
@@ -266,7 +266,10 @@ func callProviderMCP(t *testing.T, cs *mcp.ClientSession, tc providerFailure) []
 		if !ok {
 			t.Fatalf("%s: MCP error content has type %T, want text", tc.mode, result.Content[0])
 		}
-		assertPublicProviderFailure(t, tc, []byte(text.Text))
+		if result.StructuredContent != nil {
+			t.Fatalf("%s: MCP error has structured content: %v", tc.mode, result.StructuredContent)
+		}
+		return []byte(text.Text)
 	}
 	data, err := json.Marshal(result.StructuredContent)
 	if err != nil {
