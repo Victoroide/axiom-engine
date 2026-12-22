@@ -2,6 +2,7 @@ package llm
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
@@ -36,6 +37,7 @@ type providerFixture struct {
 	requests                []providerRequest
 	mode                    string
 	beforeStartNotification func()
+	editReply               func(map[string]any)
 }
 
 type providerRequest struct{ body, headers, target string }
@@ -82,6 +84,13 @@ func (f *providerFixture) setMode(mode string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.mode = mode
+}
+
+// setEditReply changes the decoded JSON of each later completion before it is sent.
+func (f *providerFixture) setEditReply(edit func(map[string]any)) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.editReply = edit
 }
 
 func (f *providerFixture) count() int {
@@ -131,7 +140,7 @@ func (f *providerFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Req
 	_ = r.Header.Write(&headers)
 	f.mu.Lock()
 	f.requests = append(f.requests, providerRequest{body: string(body), headers: headers.String(), target: r.URL.RequestURI()})
-	mode, beforeStartNotification := f.mode, f.beforeStartNotification
+	mode, beforeStartNotification, editReply := f.mode, f.beforeStartNotification, f.editReply
 	f.mu.Unlock()
 	switch mode {
 	case "hang":
@@ -169,6 +178,25 @@ func (f *providerFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Req
 		_, _ = io.WriteString(w, `{"message":"`+providerText+`"}`)
 		return
 	}
+	if editReply != nil {
+		original := httptest.NewRecorder()
+		f.reply(original, r, mode, body)
+		var reply map[string]any
+		if err := json.Unmarshal(original.Body.Bytes(), &reply); err != nil {
+			t.Errorf("decode provider reply: %v", err)
+		}
+		editReply(reply)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(original.Code)
+		if err := json.NewEncoder(w).Encode(reply); err != nil {
+			t.Errorf("write provider reply: %v", err)
+		}
+		return
+	}
+	f.reply(w, r, mode, body)
+}
+
+func (f *providerFixture) reply(w http.ResponseWriter, r *http.Request, mode string, body []byte) {
 	if f.settings.Provider == "aws-bedrock" {
 		r.Body = io.NopCloser(strings.NewReader(string(body)))
 		fakebedrock.NewHandler(mode).ServeHTTP(w, r)

@@ -50,7 +50,7 @@ func TestAdapterOmitsCredentialsAtNativeCall(t *testing.T) {
 			}
 		}
 		return types.AdaptiveStudyPlan{}, nil
-	})
+	}, baml.NewCollector)
 	if _, err := adapter.GenerateTopic(t.Context(), topicRequest()); err != nil || !called {
 		t.Fatalf("native call reached = %t, error = %v", called, err)
 	}

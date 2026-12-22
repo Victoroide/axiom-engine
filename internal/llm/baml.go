@@ -8,6 +8,7 @@ import (
 
 	runtime "github.com/boundaryml/baml/engine/language_client_go/pkg"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 
 	baml "github.com/Victoroide/axiom-engine/baml_client"
 	"github.com/Victoroide/axiom-engine/baml_client/types"
@@ -20,6 +21,8 @@ import (
 type generateFunc func(context.Context, []types.GraphTuple, string, []string, string) (types.AdaptiveStudyPlan, error)
 type nativeGenerateFunc func(context.Context, []types.GraphTuple, string, []string, string, ...baml.CallOptionFunc) (types.AdaptiveStudyPlan, error)
 
+type newCollectorFunc func(name string) (runtime.Collector, error)
+
 // BAML generates per-topic plans using the configured provider.
 type BAML struct{ generate generateFunc }
 
@@ -29,10 +32,10 @@ func New(settings ...config.LLM) *BAML {
 	if len(settings) > 0 {
 		cfg = settings[0]
 	}
-	return newBAML(cfg, baml.GenerateTopicPlan)
+	return newBAML(cfg, baml.GenerateTopicPlan, baml.NewCollector)
 }
 
-func newBAML(cfg config.LLM, generate nativeGenerateFunc) *BAML {
+func newBAML(cfg config.LLM, generate nativeGenerateFunc, newCollector newCollectorFunc) *BAML {
 	registry := &runtime.ClientRegistry{}
 	registry.AddLlmClient("Planner", cfg.Provider, clientOptions(cfg))
 	registry.SetPrimaryClient("Planner")
@@ -42,27 +45,24 @@ func newBAML(cfg config.LLM, generate nativeGenerateFunc) *BAML {
 		telemetry.Annotate(ctx, span, "llm", "chat "+cfg.Model)
 		defer span.End()
 		opts := []baml.CallOptionFunc{baml.WithClientRegistry(registry), baml.WithEnv(nativeTraceOverrides())}
-		if span.IsRecording() {
-			collector, err := baml.NewCollector("planner")
-			if err != nil {
+		tracing := span.IsRecording()
+		if tracing || service.RecordsTokenUsage(ctx) {
+			collector, err := newCollector("planner")
+			if err != nil && tracing {
 				telemetry.Fail(span, "error")
 				return types.AdaptiveStudyPlan{}, err
 			}
-			defer func() { _, _ = collector.Clear() }()
-			opts = append(opts, baml.WithCollector(collector))
-			defer func() {
-				captureCollector(ctx, span, collector, cfg.Provider)
-				usage, err := collector.Usage()
-				if err != nil || usage == nil {
-					return
-				}
-				if n, err := usage.InputTokens(); err == nil {
-					span.SetAttributes(attribute.Int64("gen_ai.usage.input_tokens", n))
-				}
-				if n, err := usage.OutputTokens(); err == nil {
-					span.SetAttributes(attribute.Int64("gen_ai.usage.output_tokens", n))
-				}
-			}()
+			// A counter alone does not justify failing the call.
+			if err == nil {
+				defer func() { _, _ = collector.Clear() }()
+				opts = append(opts, baml.WithCollector(collector))
+				defer func() {
+					if tracing {
+						captureCollector(ctx, span, collector, cfg.Provider)
+					}
+					reportUsage(ctx, span, collector)
+				}()
+			}
 		}
 		if err := ctx.Err(); err != nil {
 			telemetry.Fail(span, service.LLMOutcome(err))
@@ -78,6 +78,24 @@ func newBAML(cfg config.LLM, generate nativeGenerateFunc) *BAML {
 		}
 		return plan, err
 	}}
+}
+
+// reportUsage reads the usage once, so the span and the token counters agree.
+func reportUsage(ctx context.Context, span trace.Span, collector runtime.Collector) {
+	usage, err := collector.Usage()
+	if err != nil || usage == nil {
+		return
+	}
+	input, inputErr := usage.InputTokens()
+	if inputErr == nil {
+		span.SetAttributes(attribute.Int64("gen_ai.usage.input_tokens", input))
+	}
+	output, outputErr := usage.OutputTokens()
+	if outputErr == nil {
+		span.SetAttributes(attribute.Int64("gen_ai.usage.output_tokens", output))
+	}
+	// A count that could not be read is 0 and adds nothing.
+	service.RecordTokenUsage(ctx, input, output)
 }
 
 func nativeTraceOverrides() map[string]string {
