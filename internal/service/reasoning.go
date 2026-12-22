@@ -72,6 +72,7 @@ type ReasoningService struct {
 	maxFailedTopics      int
 	maxMasteredTopics    int
 	queueTimeout         time.Duration
+	maxConcurrency       int
 	slots                *semaphore.Weighted
 	breaker              *gobreaker.CircuitBreaker[[]domain.PlanItem]
 }
@@ -101,7 +102,7 @@ func NewReasoningServiceWithCurriculum(curriculum *graph.Curriculum, planner Pla
 	}
 	cb := gobreaker.NewCircuitBreaker[[]domain.PlanItem](breakerSettings(logger))
 	opts.Metrics.SetBreakerStateSource(func() int { return int(cb.State()) })
-	return &ReasoningService{resourceLinks: opts.ResourceLinks, promptBudget: opts.PromptBudget, preserveDisplayJoins: opts.PreserveDisplayJoins, metrics: opts.Metrics, logger: logger, curriculum: curriculum, planner: planner, llmTimeout: opts.LLMTimeout, maxFailedTopics: opts.MaxFailedTopics, maxMasteredTopics: opts.MaxMasteredTopics, breaker: cb, queueTimeout: opts.QueueTimeout, slots: semaphore.NewWeighted(int64(opts.MaxConcurrency))}
+	return &ReasoningService{resourceLinks: opts.ResourceLinks, promptBudget: opts.PromptBudget, preserveDisplayJoins: opts.PreserveDisplayJoins, metrics: opts.Metrics, logger: logger, curriculum: curriculum, planner: planner, llmTimeout: opts.LLMTimeout, maxFailedTopics: opts.MaxFailedTopics, maxMasteredTopics: opts.MaxMasteredTopics, breaker: cb, queueTimeout: opts.QueueTimeout, maxConcurrency: opts.MaxConcurrency, slots: semaphore.NewWeighted(int64(opts.MaxConcurrency))}
 }
 
 func breakerSettings(logger *slog.Logger) gobreaker.Settings {
@@ -150,9 +151,15 @@ func (p *PreparedPlan) Generate(ctx context.Context, options ...PlanOption) (dom
 		next++
 	}
 	eg, egCtx := errgroup.WithContext(ctx)
+	// Queue no more topics than the process has permits. Otherwise the plan's own
+	// calls would keep its last topics waiting until the queue timeout.
+	eg.SetLimit(s.maxConcurrency)
 	for i := next; i < len(p.topics); i++ {
 		eg.Go(func() error {
-			items, err := p.generateTopic(egCtx, p.topics[i], next > 0, opts)
+			// The first topics of a plan are those that start at once under the limit.
+			later := next > 0 || i >= s.maxConcurrency
+			// After a failure or a cancellation this returns before the planner call.
+			items, err := p.generateTopic(egCtx, p.topics[i], later, opts)
 			// Each goroutine owns one result index; completion order cannot change priorities.
 			plans[i] = items
 			return err

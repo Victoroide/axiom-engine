@@ -18,6 +18,7 @@ import (
 
 	"github.com/Victoroide/axiom-engine/internal/domain"
 	"github.com/Victoroide/axiom-engine/internal/graph"
+	"github.com/Victoroide/axiom-engine/internal/metrics"
 )
 
 var tenTopics = []string{"Variables", "Functions", "Recursion", "Arrays", "Hash Tables", "Objects", "Classes", "Inheritance", "Polymorphism", "Merge Sort"}
@@ -550,6 +551,182 @@ func TestCancellationWhileCircuitCloses(t *testing.T) {
 		}))
 		if !errors.Is(err, context.Canceled) || planner.calls() != 2 || svc.breaker.State() != gobreaker.StateClosed {
 			t.Fatalf("plan returned %v after %d calls, circuit %v", err, planner.calls(), svc.breaker.State())
+		}
+	})
+}
+
+// A plan with more topics than permits takes longer, but never waits for itself.
+func TestPlanAboveConcurrencyLimitSucceeds(t *testing.T) {
+	for _, tc := range []struct {
+		permits int
+		want    time.Duration
+	}{{1, 15 * time.Second}, {2, 9 * time.Second}, {4, 6 * time.Second}, {16, 3 * time.Second}} {
+		t.Run(strconv.Itoa(tc.permits)+" permits", func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				planner := &timedPlanner{callTime: 3 * time.Second}
+				svc := newTimedService(planner, Options{MaxConcurrency: tc.permits, QueueTimeout: 2 * time.Second})
+				succeeded := 0
+				var lastErr error
+				for range 20 {
+					start := time.Now()
+					if _, err := svc.GeneratePlan(t.Context(), request(tenTopics[:5]...)); err != nil {
+						lastErr = err
+						continue
+					}
+					succeeded++
+					if elapsed := time.Since(start); elapsed != tc.want {
+						t.Errorf("plan took %v, want %v", elapsed, tc.want)
+					}
+				}
+				if succeeded != 20 || planner.peak > tc.permits {
+					t.Errorf("%d of 20 plans succeeded, %d calls at once, last error %v: %v", succeeded, planner.peak, lastErr, errors.Unwrap(lastErr))
+				}
+			})
+		})
+	}
+}
+
+// The second group of topics starts late and is cut together. One such plan
+// must not open the circuit for every caller.
+func TestRequestDeadlineAboveConcurrencyLimitKeepsCircuitClosed(t *testing.T) {
+	for _, queueTimeout := range append(queueTimeouts, 14*time.Second) {
+		t.Run("queue timeout "+queueTimeout.String(), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				planner := &timedPlanner{callTime: 11 * time.Second}
+				svc := newTimedService(planner, Options{MaxConcurrency: 4, QueueTimeout: queueTimeout})
+				assertOutOfTime(t, planWithin(t.Context(), svc, requestTimeout, tenTopics...))
+				if counts := svc.breaker.Counts(); svc.breaker.State() != gobreaker.StateClosed || counts.TotalFailures != 0 || planner.calls() != 8 {
+					t.Fatalf("circuit is %v with %+v after %d calls", svc.breaker.State(), counts, planner.calls())
+				}
+				if err := planWithin(t.Context(), svc, requestTimeout, tenTopics[0]); err != nil {
+					t.Fatalf("next plan returned %v", err)
+				}
+			})
+		})
+	}
+}
+
+// The first topics of a plan count, also if they waited for a permit or if more
+// topics follow. None of them lost time to its own plan.
+func TestFirstTopicsOfHangingProviderCount(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		topics  int
+		wait    time.Duration // time until the permits are free
+		timeout time.Duration
+	}{
+		{"one topic after a wait", 1, 1500 * time.Millisecond, 16 * time.Second},
+		{"ten topics", 10, 0, 15*time.Second - time.Millisecond},
+		{"ten topics after a wait", 10, 1500 * time.Millisecond, 16 * time.Second},
+		{"ten topics, model timeout first", 10, 0, requestTimeout},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				const permits = 4
+				svc := newTimedService(&timedPlanner{callTime: time.Hour}, Options{MaxConcurrency: permits})
+				failures := 0
+				settings := breakerSettings(svc.logger)
+				settings.ReadyToTrip = func(c gobreaker.Counts) bool {
+					failures = int(c.TotalFailures)
+					return false
+				}
+				svc.breaker = gobreaker.NewCircuitBreaker[[]domain.PlanItem](settings)
+				if !svc.slots.TryAcquire(permits) {
+					t.Fatal("permits are in use")
+				}
+				time.AfterFunc(tc.wait, func() { svc.slots.Release(permits) })
+				synctest.Wait()
+				assertOutOfTime(t, planWithin(t.Context(), svc, tc.timeout, tenTopics[:tc.topics]...))
+				synctest.Wait()
+				// The model timeouts of a group end separately, and the first one cancels the rest.
+				want := 1
+				if tc.timeout < requestTimeout {
+					want = min(tc.topics, permits)
+				}
+				if failures < want {
+					t.Fatalf("%d calls counted as failures, want at least %d", failures, want)
+				}
+			})
+		})
+	}
+}
+
+// The end of a request must reach the topics that have not started yet.
+func TestPlanEndsBeforeRemainingTopicsStart(t *testing.T) {
+	stop := errors.New("backend unavailable")
+	for _, tc := range []struct {
+		name  string
+		end   func(cancel context.CancelFunc, planner *timedPlanner) PlanOption
+		want  error
+		after time.Duration
+	}{
+		{"canceled during a call", func(cancel context.CancelFunc, _ *timedPlanner) PlanOption {
+			time.AfterFunc(time.Second, cancel)
+			return func(*planOptions) {}
+		}, context.Canceled, time.Second},
+		{"canceled between two calls", func(cancel context.CancelFunc, _ *timedPlanner) PlanOption {
+			return WithProgress(func(domain.TopicProgress) { cancel() })
+		}, context.Canceled, 3 * time.Second},
+		{"failed call", func(_ context.CancelFunc, planner *timedPlanner) PlanOption {
+			planner.setFailure(stop)
+			return func(*planOptions) {}
+		}, stop, 3 * time.Second},
+	} {
+		for _, halfOpen := range []bool{false, true} {
+			name := tc.name + ", closed"
+			if halfOpen {
+				name = tc.name + ", half-open"
+			}
+			t.Run(name, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					planner := &timedPlanner{callTime: 3 * time.Second}
+					svc := newTimedService(planner, Options{MaxConcurrency: 1})
+					if halfOpen {
+						openCircuit(t, svc, planner)
+						passOpenPeriod()
+					}
+					ctx, cancel := context.WithCancel(t.Context())
+					defer cancel()
+					start := time.Now()
+					_, err := svc.GeneratePlan(ctx, request(tenTopics[:3]...), tc.end(cancel, planner))
+					if !errors.Is(err, tc.want) || time.Since(start) != tc.after {
+						t.Errorf("plan returned %v after %v, want %v after %v", err, time.Since(start), tc.want, tc.after)
+					}
+					synctest.Wait()
+					if planner.calls() != 1 || !svc.slots.TryAcquire(1) {
+						t.Errorf("%d calls started, want one and its permit back", planner.calls())
+					}
+				})
+			})
+		}
+	}
+}
+
+// Topics that never reach the planner still count in the queue metrics.
+func TestEveryTopicOfFailedPlanIsObserved(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		planner := &timedPlanner{callTime: 3 * time.Second, failure: ErrUpstreamUnavailable}
+		svc := newTimedService(planner, Options{MaxConcurrency: 1, QueueTimeout: 5 * time.Second, Metrics: metrics.New()})
+		if _, err := svc.GeneratePlan(t.Context(), request(tenTopics[:3]...)); !errors.Is(err, ErrUpstreamUnavailable) {
+			t.Fatalf("error = %v", err)
+		}
+		assertPlannerOccupancy(t, svc.metrics, 0, 0, "axiom_llm_queue_wait_seconds_count 3", "axiom_llm_queue_timeouts_total 0")
+	})
+}
+
+// A topic that waits for the calls of other plans keeps the queue timeout.
+func TestQueueTimeoutEndsPlanAboveConcurrencyLimit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		planner := &timedPlanner{callTime: time.Second}
+		svc := newTimedService(planner, Options{MaxConcurrency: 2, QueueTimeout: 2 * time.Second})
+		if !svc.slots.TryAcquire(2) {
+			t.Fatal("permits are in use")
+		}
+		start := time.Now()
+		_, err := svc.GeneratePlan(t.Context(), request(tenTopics[:5]...))
+		var unavailable *UnavailableError
+		if !errors.As(err, &unavailable) || unavailable.RetryAfter != time.Second || errors.Is(err, ErrCircuitOpen) || time.Since(start) != 2*time.Second || planner.calls() != 0 {
+			t.Fatalf("plan returned %v after %v with %d calls", err, time.Since(start), planner.calls())
 		}
 	})
 }
