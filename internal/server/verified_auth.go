@@ -89,14 +89,10 @@ func (a *verifiedAccess) admit(c fiber.Ctx, principal auth.Principal, parserErro
 		return c.Next()
 	}
 	decision.writeHeaders(c)
-	switch decision.Status {
-	case fiber.StatusTooManyRequests:
-		return c.Status(fiber.StatusTooManyRequests).JSON(domain.ErrorResponse{Error: "rate_limit_exceeded", Details: "too many requests"})
-	case fiber.StatusServiceUnavailable:
-		return unavailableAdmission(c)
-	default:
-		return c.Next()
+	if decision.Status != fiber.StatusOK {
+		return c.Status(decision.Status).JSON(decision.Refusal)
 	}
+	return c.Next()
 }
 
 func (a *verifiedAccess) rejectedOperation(c fiber.Ctx) *fiber.Route {

@@ -15,7 +15,6 @@ import (
 
 	"github.com/Victoroide/axiom-engine/internal/domain"
 	"github.com/Victoroide/axiom-engine/internal/idempotency"
-	"github.com/Victoroide/axiom-engine/internal/service"
 )
 
 const reservationTimeout = time.Second
@@ -170,7 +169,7 @@ func (plan *replayPlan) decode(body []byte) error {
 
 // WriteRequestCancellation writes the client-safe response for an ended request context.
 func WriteRequestCancellation(c fiber.Ctx, ctx context.Context) error {
-	failure := service.ClassifyError(ctx.Err(), shuttingDown(ctx))
+	failure := CancellationFailure(ctx)
 	if failure.RetryAfter > 0 {
 		c.Set("Retry-After", strconv.FormatInt(int64(failure.RetryAfter/time.Second), 10))
 	}

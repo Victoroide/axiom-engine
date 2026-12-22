@@ -12,18 +12,26 @@ import (
 
 	"github.com/Victoroide/axiom-engine/internal/auth"
 	"github.com/Victoroide/axiom-engine/internal/config"
+	"github.com/Victoroide/axiom-engine/internal/domain"
 )
 
 const tenantRatePrefix = "axiom:tenant-rate:v1:"
 
-// AdmissionDecision reports whether a request may proceed. The IP header
-// values are present if the IP admitted the request. Delays are in seconds.
+var (
+	rateLimitExceeded    = domain.ErrorResponse{Error: "rate_limit_exceeded", Details: "too many requests"}
+	admissionUnavailable = domain.ErrorResponse{Error: "service_unavailable", Details: "rate limit storage temporarily unavailable"}
+)
+
+// AdmissionDecision reports whether a request may proceed. Refusal is the
+// response body for every status other than 200. The IP header values are
+// present if the IP admitted the request. Delays are in seconds.
 type AdmissionDecision struct {
 	Status      int
 	IPLimit     int
 	IPRemaining int64
 	IPReset     int64
 	RetryAfter  int64
+	Refusal     domain.ErrorResponse
 }
 
 // RedisAdmission applies the same shared budgets across HTTP transports.
@@ -76,7 +84,7 @@ func (a *RedisAdmission) Admit(ctx context.Context, ip string, principal auth.Pr
 	var tenant rateBucket
 	if a.tenant != nil {
 		if principal.Issuer() == "" || principal.Tenant() == "" {
-			return AdmissionDecision{Status: http.StatusServiceUnavailable, RetryAfter: 1}
+			return AdmissionDecision{Status: http.StatusServiceUnavailable, RetryAfter: 1, Refusal: admissionUnavailable}
 		}
 		tenant = rateBucket{
 			key:     fmt.Sprintf("%s%x", tenantRatePrefix, identityDigest(principal.Issuer(), principal.Tenant())),

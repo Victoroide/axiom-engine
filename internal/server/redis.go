@@ -2,6 +2,7 @@ package server
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -13,8 +14,8 @@ import (
 	redisstorage "github.com/gofiber/storage/redis/v3"
 	"github.com/redis/go-redis/v9"
 
+	"github.com/Victoroide/axiom-engine/internal/api"
 	"github.com/Victoroide/axiom-engine/internal/config"
-	"github.com/Victoroide/axiom-engine/internal/domain"
 )
 
 func openRedis(cfg config.Redis) (*redisstorage.Storage, error) {
@@ -140,12 +141,12 @@ func (r redisWindow) New(cfg *limiter.Config) fiber.Handler {
 		decision := r.admit(c.Context(), ipRateBucket(cfg.KeyGenerator(c), cfg.Max, cfg.Expiration), rateBucket{})
 		decision.writeHeaders(c)
 		switch decision.Status {
+		case http.StatusOK:
+			return c.Next()
 		case http.StatusTooManyRequests:
 			return cfg.LimitReached(c)
-		case http.StatusServiceUnavailable:
-			return unavailableAdmission(c)
 		default:
-			return c.Next()
+			return c.Status(decision.Status).JSON(decision.Refusal)
 		}
 	}
 }
@@ -158,27 +159,39 @@ func (r redisWindow) admit(ctx context.Context, ip, tenant rateBucket) Admission
 	}
 	values, err := rateScript.Run(ctx, r.storage.Conn(), keys, args...).Int64Slice()
 	if err != nil || (len(values) != 2 && len(values) != 4) {
-		r.logger.ErrorContext(ctx, "storage.failed", "operation", "rate_limit.consume")
-		return AdmissionDecision{Status: http.StatusServiceUnavailable, RetryAfter: 1}
+		return r.undecided(ctx, "rate_limit.consume", err)
 	}
 	if values[0] < 0 {
-		return AdmissionDecision{Status: http.StatusTooManyRequests, RetryAfter: values[1]}
+		return AdmissionDecision{Status: http.StatusTooManyRequests, RetryAfter: values[1], Refusal: rateLimitExceeded}
 	}
 	decision := AdmissionDecision{Status: http.StatusOK, IPLimit: ip.maximum, IPRemaining: values[0], IPReset: values[1]}
 	if tenant.key != "" {
 		switch {
 		case len(values) != 4 || values[3] <= 0:
-			r.logger.ErrorContext(ctx, "storage.failed", "operation", "tenant_quota.consume")
-			decision.Status, decision.RetryAfter = http.StatusServiceUnavailable, 1
+			failed := r.undecided(ctx, "tenant_quota.consume", nil)
+			decision.Status, decision.RetryAfter, decision.Refusal = failed.Status, failed.RetryAfter, failed.Refusal
 		case values[2] < 0:
-			decision.Status, decision.RetryAfter = http.StatusTooManyRequests, values[3]
+			decision.Status, decision.RetryAfter, decision.Refusal = http.StatusTooManyRequests, values[3], rateLimitExceeded
 		}
 	}
 	return decision
 }
 
-func unavailableAdmission(c fiber.Ctx) error {
-	return c.Status(fiber.StatusServiceUnavailable).JSON(domain.ErrorResponse{Error: "service_unavailable", Details: "rate limit storage temporarily unavailable"})
+// undecided refuses a request that the script did not decide. If the request
+// has ended, the answer is the cancellation. The failure is recorded unless it
+// is just the ended context, which says nothing about Redis. A deadline error
+// alone does not prove that the request ended: Redis connection timeouts return
+// one too.
+func (r redisWindow) undecided(ctx context.Context, operation string, err error) AdmissionDecision {
+	ended := ctx.Err()
+	if ended == nil || !errors.Is(err, ended) {
+		r.logger.ErrorContext(ctx, "storage.failed", "operation", operation)
+	}
+	if ended == nil {
+		return AdmissionDecision{Status: http.StatusServiceUnavailable, RetryAfter: 1, Refusal: admissionUnavailable}
+	}
+	failure := api.CancellationFailure(ctx)
+	return AdmissionDecision{Status: failure.Status, RetryAfter: int64(failure.RetryAfter / time.Second), Refusal: failure.Response}
 }
 
 func (d AdmissionDecision) writeHeaders(c fiber.Ctx) {
