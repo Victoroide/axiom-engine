@@ -195,11 +195,17 @@ func (h *Handler) handleCognitiveGraph(c fiber.Ctx) error {
 			mastered = append(mastered, strings.Split(string(value), ",")...)
 		}
 	}
-	result, err := service.CognitiveGraph(requested, targets, mastered, h.maxTopics, h.maxMastered, h.curriculum.Current().Graph())
+	ctx := c.Context()
+	result, err := service.CognitiveGraphContext(ctx, requested, targets, mastered, h.maxTopics, h.maxMastered, h.curriculum.Current().Graph())
 	if err != nil {
+		if ctx.Err() != nil {
+			return WriteRequestCancellation(c, ctx)
+		}
 		var validation *service.ValidationError
-		errors.As(err, &validation)
-		return validationResponse(c, validation)
+		if errors.As(err, &validation) {
+			return validationResponse(c, validation)
+		}
+		return err
 	}
 	return c.JSON(result)
 }

@@ -1,6 +1,8 @@
 package api_test
 
 import (
+	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"log/slog"
@@ -8,9 +10,12 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"reflect"
+	"strings"
 	"testing"
 
+	"github.com/Victoroide/axiom-engine/internal/api"
 	"github.com/Victoroide/axiom-engine/internal/config"
+	"github.com/Victoroide/axiom-engine/internal/domain"
 	"github.com/Victoroide/axiom-engine/internal/graph"
 	"github.com/Victoroide/axiom-engine/internal/server"
 )
@@ -62,5 +67,54 @@ func TestTopicRoutes(t *testing.T) {
 				t.Fatalf("got=%v want=%v", got, want)
 			}
 		})
+	}
+}
+
+func TestTopicRoutesCancellation(t *testing.T) {
+	for _, route := range []struct{ name, path string }{
+		{"topics", "/api/v1/topics?q=Recursion"},
+		{"topic path", "/api/v1/topics/Recursion/path"},
+	} {
+		for _, tc := range []struct {
+			name, code, details, retryAfter string
+			cause                           error
+			status                          int
+		}{
+			{"peer", "request_timeout", "request canceled", "", context.Canceled, http.StatusRequestTimeout},
+			{"draining", "service_unavailable", "server shutting down", "1", api.ErrServerDraining, http.StatusServiceUnavailable},
+		} {
+			t.Run(route.name+"/"+tc.name, func(t *testing.T) {
+				cfg, err := config.Load(func(key string) string {
+					if key == "AXIOM_AUTH_DISABLED" {
+						return "true"
+					}
+					return ""
+				})
+				if err != nil {
+					t.Fatal(err)
+				}
+				var logs bytes.Buffer
+				app := server.New(cfg, server.Dependencies{Graph: graph.NewInMemoryGraph(), Logger: slog.New(slog.NewJSONHandler(&logs, nil))})
+				ctx, cancel := context.WithCancelCause(api.WithPeerCancellation(t.Context()))
+				cancel(tc.cause)
+				app.State().Set("requestContext", ctx)
+				resp, err := app.Test(httptest.NewRequestWithContext(ctx, http.MethodGet, route.path, nil))
+				if err != nil {
+					t.Fatal(err)
+				}
+				defer func() { _ = resp.Body.Close() }()
+				var got domain.ErrorResponse
+				if err := json.NewDecoder(resp.Body).Decode(&got); err != nil {
+					t.Fatal(err)
+				}
+				if resp.StatusCode != tc.status || got.Error != tc.code || got.Details != tc.details || resp.Header.Get("Retry-After") != tc.retryAfter {
+					t.Fatalf("status=%d retry-after=%q body=%+v; want status=%d retry-after=%q error=%q details=%q",
+						resp.StatusCode, resp.Header.Get("Retry-After"), got, tc.status, tc.retryAfter, tc.code, tc.details)
+				}
+				if strings.Contains(logs.String(), "panic.recovered") {
+					t.Fatalf("unexpected panic log: %s", logs.String())
+				}
+			})
+		}
 	}
 }
