@@ -34,11 +34,13 @@ func newHTTPServer(app *fiber.App, drain context.Context) *http.Server {
 	base := api.WithPeerCancellation(drain)
 	bridge := &httpBridge{dispatch: fiberServer.Handler, reject: fiberServer.ErrorHandler, limit: int64(cfg.BodyLimit), logger: fiberServer.Logger}
 	return &http.Server{
-		Handler:                      bridge,
-		ReadTimeout:                  cfg.ReadTimeout,
-		WriteTimeout:                 cfg.WriteTimeout,
-		IdleTimeout:                  cfg.IdleTimeout,
-		MaxHeaderBytes:               4 * 1024,
+		Handler:      bridge,
+		ReadTimeout:  cfg.ReadTimeout,
+		WriteTimeout: cfg.WriteTimeout,
+		IdleTimeout:  cfg.IdleTimeout,
+		// net/http adds 4 KiB to this value for HTTP/1.1, but only 320 bytes for
+		// HTTP/2, where each header field also counts 32 bytes.
+		MaxHeaderBytes:               8 * 1024,
 		DisableGeneralOptionsHandler: true,
 		Protocols:                    &protocols,
 		BaseContext:                  func(net.Listener) context.Context { return base },
