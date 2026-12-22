@@ -20,12 +20,26 @@ Each process has one in-memory circuit breaker (`gobreaker`) for its configured 
 - **Metric**: `axiom_circuit_breaker_state` gauge transitions: `0` (Closed), `1` (Half-Open), `2` (Open).
 - `http_server_requests_total{route="/api/v1/adaptive-plan",status="503"}` counts JSON plan responses with 503, including breaker rejections and queue timeouts.
 - **Log**: Structured warning record with message `circuit_breaker.state_change`, logging `name="llm"`, `from`, and `to`.
+- **Log**: Structured warning record `planner.failed` for each failed model call, with `outcome`, optional `reason`, `exception` or `status`, `request_id`, `topic`, and `duration_ms` (see [Log format](deployment.md#log-format)).
 
 ### Diagnostic and Mitigation Steps
 
-1. Check Amazon Bedrock service status in the configured AWS region (`AWS_REGION`).
-2. Verify network egress and DNS resolution from container hosts to `bedrock-runtime.<region>.amazonaws.com`.
-3. Review recent access logs (`http.access`) and upstream failure logs (`request.failed`) for error details.
+1. Check recent `planner.failed` warning records first:
+
+| `planner.failed` shows | Check first |
+|---|---|
+| `status` 401 or 403, `AccessDeniedException`, `credentials` | API key or AWS credentials, and the permission for the model. With Bedrock, 401 can also stand for 400 |
+| `status` 400 or 404, `ResourceNotFoundException`, `ValidationException` | `LLM_MODEL`, `LLM_BASE_URL`, `AWS_REGION` |
+| `throttled`, `ServiceQuotaExceededException` (outcome `rejected`) | Quota of the provider, then `LLM_MAX_CONCURRENCY` |
+| `status` 500 or higher, `InternalServerException`, `ServiceUnavailableException`, `ModelTimeoutException`, `ModelErrorException` | Status page or log of the provider |
+| `connection` | `LLM_BASE_URL`, DNS, outbound network. In a container with an AWS role, also the credential endpoint |
+| `token_limit` | Number of prerequisites of the topic |
+| `unreadable_reply` | The model: its reply was not the requested JSON. A filtered reply looks the same |
+| `deadline` | `LLM_TIMEOUT` and the load of the model server |
+| `error` | `LLM_BASE_URL`: the answer was not one of a model API |
+
+2. Check provider service status (for Bedrock, in `AWS_REGION`) and verify outbound network egress and DNS resolution.
+3. Review recent access logs (`http.access`) and request failure logs (`request.failed`) for caller-visible errors.
 4. Ensure upstream quota limits have not been reached (see [Bedrock Throttling](#bedrock-throttling)).
 
 ## Planner Panics
@@ -59,7 +73,7 @@ When inbound request rates or concurrent token throughput exceed Amazon Bedrock 
 
 - **Metric**: `axiom_llm_calls_total{outcome="throttled"}` increments for each throttled invocation.
 - **Metric**: `http_server_requests_total{route="/api/v1/adaptive-plan",status="503"}` increments.
-- **Log**: `request.failed` with `error_class="service_unavailable"`. The log does not tell throttling apart from other 503 responses; use `axiom_llm_calls_total{outcome="throttled"}`.
+- **Log**: `planner.failed` at `WARN` with `outcome="throttled"` (and `exception="ThrottlingException"` or `status=429`), alongside `request.failed` at `WARN` with `error_class="service_unavailable"`.
 
 ### Diagnostic and Mitigation Steps
 
@@ -140,7 +154,7 @@ AxiomEngine executes Bedrock calls via BAML's native CFFI engine, which resolves
 
 - **Region source and lifetime**: Startup logs `llm.region.unresolved` when it finds no static region source. In default mode, a later call can use another region if the environment, profile file or metadata reply changes. See [Region Resolution](configuration.md#region-resolution).
 - **IMDS latency**. If a Bedrock call needs a region and the environment and selected profile provide none, the service tries IMDSv2. Lookup time depends on the metadata endpoint and the call deadline. The native credential chain can also contact metadata when it needs credentials. [AWS SDK support for IMDS credentials](https://docs.aws.amazon.com/sdkref/latest/guide/feature-imds-credentials.html).
-- **Credential Errors**: Missing or expired credentials cause upstream Bedrock calls to fail with native engine errors (for example, `Unspecified error code: 2` or `NoCredentialsError`), returned to the client as HTTP 502 `bad_gateway`. Repeated failures open the breaker (see [Circuit Breaker Trips](#circuit-breaker-trips)).
+- **Credential Errors**: Missing credentials, or a profile, role or credential process that fails, give `outcome="unavailable"` and `reason="credentials"`; repeated failures open the breaker. Credentials that AWS refuses, such as an expired token, give `outcome="rejected"` with `status` 403 or `exception="AccessDeniedException"` and do not open it. Both return HTTP 502 `bad_gateway` (see [Circuit Breaker Trips](#circuit-breaker-trips)).
 
 ### Diagnostic and Mitigation Steps
 
@@ -434,7 +448,7 @@ First checks for each alert:
 
 - `AxiomEngineDown`: For the HTTP API, check process logs and [Probes](deployment.md#probes). For `axiom-engine-mcp`, the target is the metrics listener, so look for `mcp.metrics_failed` and run the readiness request in [Remote MCP endpoint](deployment.md#remote-mcp-endpoint). The MCP endpoint may still be serving while metrics are down.
 - `AxiomEngineServerErrors`: Find the failing route and status in `http.access` (or `mcp.access`) and the `error_class` in `request.failed`. For 503 on `/api/v1/adaptive-plan`, check whether `AxiomEngineBreakerNotClosed`, `AxiomEngineQueueTimeouts` or `AxiomEngineModelThrottled` also fire. If none does, look for `storage.failed` in [HTTP Rate-Limit Storage](#http-rate-limit-storage). In verified mode, also look for `auth.key_refresh_failed` in [HTTP authentication](#http-authentication).
-- `AxiomEngineModelCallsFailing`: Find the leading `outcome` with `sum by (outcome) (rate(axiom_llm_calls_total[10m]))`. `unavailable`, `deadline` and `throttled` count toward the breaker; see [Circuit Breaker Trips](#circuit-breaker-trips). `rejected` and `invalid_output` do not; check provider errors in `request.failed`.
+- `AxiomEngineModelCallsFailing`: Find the leading `outcome` with `sum by (outcome) (rate(axiom_llm_calls_total[10m]))`. `unavailable`, `deadline` and `throttled` count toward the breaker; see [Circuit Breaker Trips](#circuit-breaker-trips). `rejected` and `invalid_output` do not; check provider errors in `planner.failed`.
 - `AxiomEngineBreakerNotClosed`: Check provider health and recent `circuit_breaker.state_change` logs. See [Circuit Breaker Trips](#circuit-breaker-trips).
 - `AxiomEngineModelThrottled`: Check provider quotas and `LLM_MAX_CONCURRENCY`. For Bedrock, see [Bedrock Throttling](#bedrock-throttling).
 - `AxiomEngineQueueTimeouts`: Check `axiom_llm_inflight`, `LLM_MAX_CONCURRENCY` and provider latency. See [Queue Saturation](#queue-saturation).
