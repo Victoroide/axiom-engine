@@ -90,7 +90,7 @@ A denial by either budget returns HTTP 429 with `Retry-After`. Unavailable stora
 
 #### Limits
 
-Bodies are read after authentication up to 4 MiB under the 10-second read timeout; a larger body receives HTTP 413, and a stalled body receives HTTP 408. Each authorized request is bounded by `REQUEST_TIMEOUT`, and response writes by `REQUEST_TIMEOUT + 10s`. A client closing its request cancels only that request's reasoning.
+Bodies are read after authentication up to 4 MiB under the 10-second read timeout; a larger body receives HTTP 413, and a stalled body receives HTTP 408. Each tool call is bounded by `REQUEST_TIMEOUT` and then returns a `gateway_timeout` [tool error](#tool-error-handling). Response writes are bounded by `REQUEST_TIMEOUT + 10s`. A client closing its request cancels only that request's reasoning.
 
 The response is JSON unless `Accept` ranks `text/event-stream` above `application/json`. The default Go client sends both with equal preference and receives JSON. Only protocol revision 2026-07-28 is supported; other versions receive an unsupported-version error listing the supported revision.
 
@@ -98,7 +98,7 @@ The response is JSON unless `Accept` ranks `text/event-stream` above `applicatio
 
 - **Providers**: Model provider credentials stay on the host running the command and are never read from the caller.
 - **Curriculum reload**: With `GRAPH_RELOAD_ENABLED=true`, `SIGHUP` publishes a validated replacement from `GRAPH_FILE` for subsequent tool calls (see [Curriculum rollout](operations.md#curriculum-rollout)).
-- **Shutdown**: On the first `SIGINT` or `SIGTERM`, the listener stops accepting connections, new tool calls are rejected, and admitted calls drain for `SHUTDOWN_TIMEOUT`. Calls still running one second before that deadline are canceled. A second signal ends the process at once.
+- **Shutdown**: On the first `SIGINT` or `SIGTERM`, the listener stops accepting connections, new tool calls are rejected, and admitted calls drain for `SHUTDOWN_TIMEOUT`. Calls still running one second before that deadline are canceled and return a `service_unavailable` tool error (`"server shutting down"`). A second signal ends the process at once.
 - **Privacy**: Access logs (`mcp.access`) record request ID, HTTP method, route, status, duration and client IP. Once the token is verified and the operation is recognized, they also record the protocol method and, for a tool call, the tool name, even when the request is then denied for scope or quota. Logs, errors, Redis keys, and prompts never contain tokens or caller, tenant, or issuer strings.
 
 ---
@@ -221,7 +221,7 @@ With `Variables` mastered and `limit` 2, the tool arguments and the `structuredC
 
 ### `list_topics`
 
-Lists curriculum concepts sorted by stored name with direct prerequisites and direct dependents.
+Lists curriculum concepts sorted by stored name with direct prerequisites and direct dependents. The other tools accept these names.
 
 - **Parameters**:
   - `q` (string, optional): Substring filter using canonical matching.
@@ -239,7 +239,7 @@ Resolves a concept canonically and returns its full prerequisite chain in study 
 
 ## Tool Error Handling
 
-Tool execution errors return as MCP tool errors (`isError: true` on `CallToolResult`) with structured JSON content and text matching `domain.ErrorResponse`:
+A failed tool call returns `isError: true` and one text content entry with this JSON:
 
 ```json
 {
@@ -248,10 +248,14 @@ Tool execution errors return as MCP tool errors (`isError: true` on `CallToolRes
 }
 ```
 
+An error has no `structuredContent`, because that would have to match the output schema of the tool. Read the error from the text.
+
+If the arguments do not match the input schema, `details` names the wrong argument, for example `invalid tool arguments: required: missing properties: ["vark_profile"]`. This text can repeat a value that the client sent. The reason is cut after 300 characters, and control characters are replaced with spaces.
+
 Tool errors carry no `Retry-After` value. Error codes and causes match the HTTP API (see [Error codes and HTTP statuses](api.md#error-codes-and-http-statuses)), with these MCP-specific details:
-- `validation_error`: Also covers invalid tool arguments, unsupported VARK profiles, unknown curriculum concepts, and exceeded topic limits.
-- `curriculum_context_too_large`: Returns `isError: true` with `{"error":"curriculum_context_too_large","details":"curriculum context exceeds the prompt budget"}` in structured and text content.
-- `service_unavailable`: Also covers new tool calls rejected during shutdown (`"server shutting down"`).
+- `validation_error`: Also covers arguments that do not match the input schema, unsupported VARK profiles, unknown curriculum concepts, and exceeded topic limits.
+- `curriculum_context_too_large`: `details` is `curriculum context exceeds the prompt budget`.
+- `service_unavailable`: Also covers new tool calls rejected during shutdown and, with `mcp-http`, calls that shutdown cuts off (`"server shutting down"`).
 - `request_timeout`: Indicates the request was canceled.
 - `bad_gateway`, `gateway_timeout`, `internal_error`: Mirror the HTTP API (`internal_error` covers unexpected server errors or a recovered planner panic determining the plan failure).
 
