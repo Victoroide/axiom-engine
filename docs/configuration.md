@@ -112,7 +112,7 @@ The `IDEMPOTENCY_TTL` period starts when a response completes successfully. It d
 | `RESOURCE_LINK_TIMEOUT` | `3s` | Positive duration. Budget for each distinct URL, counted from when the plan's links are queued. See the notes below. |
 
 - With `RESOURCE_LINK_CHECK=true`, invalid URLs, timeouts, non-2xx statuses and refused destinations drop the resource. Both `RESOURCE_LINK_CHECK` and `RESOURCE_LINK_TIMEOUT` are validated at startup even when checking is disabled.
-- `RESOURCE_LINK_TIMEOUT` includes waiting for a permit, the name lookup, redirects, HEAD and fallback GET. The overall request deadline can end a check sooner. It is used when `RESOURCE_LINK_CHECK=true`.
+- `RESOURCE_LINK_TIMEOUT` includes waiting for a permit, the name lookup, redirects, HEAD and fallback GET. Link checks also end 500 ms before `REQUEST_TIMEOUT`, so that the finished plan is still returned. Links without a result by then are dropped like timeouts. The setting is used when `RESOURCE_LINK_CHECK=true`.
 
 ### Curriculum graph settings
 

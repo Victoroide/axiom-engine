@@ -559,22 +559,55 @@ func TestResourceLinkRedirectLimitIncludesFallback(t *testing.T) {
 }
 
 func TestResourceLinkDeadlinePropagatesFromPlan(t *testing.T) {
+	recorder := metrics.New()
 	synctest.Test(t, func(t *testing.T) {
 		svc := newService(func(_ context.Context, r TopicRequest) ([]domain.PlanItem, error) {
 			return []domain.PlanItem{{Topic: r.Topic, Resources: []domain.Resource{{Title: "Slow guide", URL: "https://links.example/slow", ResourceType: "video"}}}}, nil
 		})
-		checker := NewResourceLinkChecker(time.Second, nil, nil)
+		checker := NewResourceLinkChecker(time.Second, nil, recorder)
+		var hits atomic.Int32
 		checker.client.Transport = resourceLinkRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+			hits.Add(1)
 			<-req.Context().Done()
 			return nil, req.Context().Err()
 		})
 		svc.resourceLinks = checker
+		// Too little time is left for a check, so the plan returns at once.
 		ctx, cancel := context.WithTimeout(t.Context(), 30*time.Millisecond)
 		defer cancel()
-		if _, err := svc.GeneratePlan(ctx, request("Recursion")); !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("error=%v", err)
+		start := time.Now()
+		got, err := svc.GeneratePlan(ctx, request("Recursion"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Items) != 1 || len(got.Items[0].Resources) != 0 || got.Meta.ResourcesUnreachable != 1 || hits.Load() != 0 || time.Since(start) != 0 {
+			t.Fatalf("plan=%+v checks=%d elapsed=%s", got, hits.Load(), time.Since(start))
 		}
 	})
+	scrape := httptest.NewRecorder()
+	recorder.Handler().ServeHTTP(scrape, httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", nil))
+	if !strings.Contains(scrape.Body.String(), `axiom_resource_links_checked_total{result="timeout"} 1`) {
+		t.Error("the unchecked link is not counted as a timeout")
+	}
+}
+
+// A request that ends during the link checks gets no plan, although every link
+// that was not checked is only dropped.
+func TestResourceLinkCanceledRequestReturnsNoPlan(t *testing.T) {
+	svc := newService(func(_ context.Context, r TopicRequest) ([]domain.PlanItem, error) {
+		return []domain.PlanItem{{Topic: r.Topic, Resources: []domain.Resource{{Title: "Guide", URL: "https://links.example/guide", ResourceType: "video"}}}}, nil
+	})
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	checker := NewResourceLinkChecker(time.Minute, nil, nil)
+	checker.client.Transport = resourceLinkRoundTripFunc(func(req *http.Request) (*http.Response, error) {
+		cancel()
+		return nil, req.Context().Err()
+	})
+	svc.resourceLinks = checker
+	if plan, err := svc.GeneratePlan(ctx, request("Recursion")); !errors.Is(err, context.Canceled) {
+		t.Fatalf("plan=%+v error=%v, want context.Canceled", plan, err)
+	}
 }
 
 type linkDeadlineContext struct {
@@ -603,8 +636,13 @@ func TestResourceLinkPlanDeadlineBeforeCancellationSignal(t *testing.T) {
 		})
 		svc.resourceLinks = checker
 		ctx := linkDeadlineContext{Context: t.Context(), deadline: time.Now().Add(time.Second)}
-		if _, err := svc.GeneratePlan(ctx, request("Recursion")); !errors.Is(err, context.DeadlineExceeded) {
-			t.Fatalf("error=%v, want deadline exceeded", err)
+		start := time.Now()
+		got, err := svc.GeneratePlan(ctx, request("Recursion"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(got.Items) != 1 || len(got.Items[0].Resources) != 0 || got.Meta.ResourcesUnreachable != 1 || time.Since(start) != time.Second-resourceLinkReserve {
+			t.Fatalf("plan=%+v elapsed=%s", got, time.Since(start))
 		}
 	})
 }
