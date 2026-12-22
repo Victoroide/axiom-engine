@@ -223,7 +223,7 @@ func TestStreamableHTTPShutdownWithToolChangeCallback(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cs.Close() })
-	if tools, err := cs.ListTools(ctx, nil); err != nil || len(tools.Tools) != 4 {
+	if tools, err := cs.ListTools(ctx, nil); err != nil || len(tools.Tools) != 5 {
 		t.Fatalf("list before shutdown = %+v, %v", tools, err)
 	}
 	drain, cancelDrain := context.WithTimeout(t.Context(), time.Second)

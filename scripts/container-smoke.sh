@@ -290,6 +290,19 @@ assert len(topics) == 130, len(topics)
 assert 'SQL' in {topic['name'] for topic in topics}, topics
 assert 'TCP' in {topic['name'] for topic in topics}, topics
 PYTHON
+curl --fail --silent --show-error --max-time 5 --header "X-Internal-Token: $token" \
+  --header 'Content-Type: application/json' --data '{"limit":2}' \
+  "$base/api/v1/topics/next" > "$smoke_dir/next-topics.json"
+python3 -I - "$smoke_dir/topics.json" "$smoke_dir/next-topics.json" <<'PYTHON'
+import json
+import sys
+roots = sorted(topic['name'] for topic in json.load(open(sys.argv[1]))['topics'] if not topic['prerequisites'])
+result = json.load(open(sys.argv[2]))
+# With nothing mastered, exactly the topics without prerequisites qualify.
+assert result['total'] == len(roots), (result['total'], len(roots))
+assert len(result['topics']) == min(2, len(roots)), result
+assert all(topic['name'] in roots and topic['prerequisites'] == [] for topic in result['topics']), result
+PYTHON
 request_plan 200
 stop_image
 printf 'Bundled computer science curriculum starts and serves topics and plans\n'
@@ -379,7 +392,7 @@ docker run -d --name "$name" --network "$network" --ip "$mcp_ip" --no-healthchec
   -e "AWS_ENDPOINT_URL=http://host.docker.internal:$backend_port" \
   -e AXIOM_AUTH_MODE=verified -e "AXIOM_AUTH_ISSUER=$(fixture_value issuer)" \
   -e AXIOM_AUTH_AUDIENCE=https://api.example.test/axiom -e "AXIOM_AUTH_JWKS_URL=$(fixture_value keys_url)" \
-  -e AXIOM_AUTH_ALGORITHMS=ES256 -e AXIOM_TENANT_QUOTA_ENABLED=true -e AXIOM_TENANT_QUOTA_MAX=3 \
+  -e AXIOM_AUTH_ALGORITHMS=ES256 -e AXIOM_TENANT_QUOTA_ENABLED=true -e AXIOM_TENANT_QUOTA_MAX=4 \
   -e "REDIS_URL=redis://host.docker.internal:$(fixture_value redis_port)" -e RATE_LIMIT_MAX=100 \
   -e "MCP_PUBLIC_URL=$mcp_url" -e "MCP_BIND_ADDR=$mcp_ip:8443" \
   -e MCP_TLS_CERT_FILE=/fixture/tls.crt -e MCP_TLS_KEY_FILE=/fixture/tls.key \
@@ -419,7 +432,7 @@ python3 - "$smoke_dir/mcp-body.json" <<'PY'
 import json
 import sys
 tools = {tool['name'] for tool in json.load(open(sys.argv[1]))['result']['tools']}
-assert tools == {'generate_study_plan', 'get_cognitive_graph', 'list_topics', 'get_topic_path'}, tools
+assert tools == {'generate_study_plan', 'get_cognitive_graph', 'list_topics', 'get_topic_path', 'get_next_topics'}, tools
 PY
 mcp_call "$full" tools/list '' '' --header 'Origin: https://evil.example'
 expect_mcp 403
@@ -441,6 +454,17 @@ mcp_call "$full" tools/call list_topics '"name":"list_topics","arguments":{}'
 expect_mcp 200
 mcp_call "$graph_only" tools/call get_topic_path '"name":"get_topic_path","arguments":{"topic":"Recursion"}'
 expect_mcp 200
+mcp_call "$graph_only" tools/call get_next_topics '"name":"get_next_topics","arguments":{"mastered_topics":["Variables","Objects","Classes"],"target_topics":["Design Patterns"]}'
+expect_mcp 200
+python3 - "$smoke_dir/mcp-body.json" <<'PY'
+import json
+import sys
+result = json.load(open(sys.argv[1]))['result']
+assert not result.get('isError'), result
+content = result['structuredContent']
+assert [topic['name'] for topic in content['topics']] == ['Abstract Classes', 'Inheritance'], content
+assert content['total'] == 2, content
+PY
 mcp_call "$full" tools/call list_topics '"name":"list_topics","arguments":{}'
 expect_mcp 429
 grep -qi '^retry-after: ' "$smoke_dir/mcp-headers" || fail 'the quota denial has no Retry-After'

@@ -43,6 +43,13 @@ type TopicPathInput struct {
 	Topic string `json:"topic"`
 }
 
+// NextTopicsInput selects what a learner has mastered and which goals to work toward.
+type NextTopicsInput struct {
+	MasteredTopics []string `json:"mastered_topics,omitempty" jsonschema:"Topics the learner has mastered; mastering a topic does not master its prerequisites"`
+	TargetTopics   []string `json:"target_topics,omitempty" jsonschema:"Optional goals; only these topics and their prerequisites are searched"`
+	Limit          *int     `json:"limit,omitempty" jsonschema:"Number of topics to return, from 1 to 100; the default is 20"`
+}
+
 // New constructs tools backed by the same bounded pipeline as the HTTP API.
 func New(cfg config.Config, g *graph.InMemoryGraph, planner service.Planner, logger *slog.Logger, version string) *mcp.Server {
 	return NewWithCurriculum(cfg, graph.StaticCurriculum(g), planner, logger, version)
@@ -84,6 +91,10 @@ func newServer(cfg config.Config, curriculum *graph.Curriculum, planner service.
 	})
 	mcp.AddTool(s, readOnlyTool("get_topic_path", "Get topic path", "Get a topic's prerequisite chain in study order"), func(ctx context.Context, _ *mcp.CallToolRequest, in TopicPathInput) (*mcp.CallToolResult, domain.TopicPathResponse, error) {
 		out, err := service.TopicPathContext(ctx, in.Topic, curriculum.Current().Graph())
+		return nil, out, toolError(err)
+	})
+	mcp.AddTool(s, readOnlyTool("get_next_topics", "Get next topics", "List topics that are not mastered and whose direct prerequisites are all mastered"), func(ctx context.Context, _ *mcp.CallToolRequest, in NextTopicsInput) (*mcp.CallToolResult, domain.NextTopicsResponse, error) {
+		out, err := service.NextTopicsContext(ctx, domain.NextTopicsRequest{MasteredTopics: in.MasteredTopics, TargetTopics: in.TargetTopics, Limit: in.Limit}, cfg.MaxFailedTopics, cfg.Mastery.MaxTopics, curriculum.Current().Graph())
 		return nil, out, toolError(err)
 	})
 	s.AddReceivingMiddleware(classifyToolErrors)

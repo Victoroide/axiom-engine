@@ -22,9 +22,9 @@ func traceTools(cfg config.Config, logger *slog.Logger) mcp.Middleware {
 				return next(ctx, method, req)
 			}
 			name := "unmatched"
+			// Only a name the gate knows becomes a span name, so a caller cannot choose one.
 			if params, ok := req.GetParams().(*mcp.CallToolParamsRaw); ok {
-				switch params.Name {
-				case "generate_study_plan", "get_cognitive_graph", "list_topics", "get_topic_path":
+				if _, known := toolScopes[params.Name]; known {
 					name = params.Name
 				}
 			}
