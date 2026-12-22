@@ -200,7 +200,7 @@ Defaults and bounds of each setting are in [Configuration](configuration.md#envi
 | Request timeout | `REQUEST_TIMEOUT` | Bounds total HTTP request processing in the reasoning pipeline. Exceeding it returns 504 `gateway_timeout`. |
 | Resource link check | `RESOURCE_LINK_CHECK` | Enables outbound HTTP reachability checks in HTTP, stdio MCP and `mcp-http` plan generation. |
 | Resource link timeout | `RESOURCE_LINK_TIMEOUT` | Per-link budget for queue wait and outbound checks, which end at the latest 500 ms before `REQUEST_TIMEOUT`. |
-| Shutdown timeout | `SHUTDOWN_TIMEOUT` | Maximum time to drain connections on SIGINT or SIGTERM. See [Shutdown timing](configuration.md#shutdown-timing). |
+| Shutdown timeout | `SHUTDOWN_TIMEOUT` | Maximum time to drain connections on SIGINT, SIGTERM or, without curriculum reloads, SIGHUP. See [Shutdown timing](configuration.md#shutdown-timing). |
 | Tenant admission | [Tenant quota settings](configuration.md#shared-tenant-quotas) | After scope and IP admission, charges one unit per protected action before dispatch or replay. See the notes below. |
 | Transport idle timeout | fixed, `1m` | Bounds the idle time of a keep-alive connection. |
 | Transport read timeout | fixed, `10s` | Bounds the time to read inbound request headers and body. |

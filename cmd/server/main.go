@@ -22,7 +22,6 @@ import (
 	"os"
 	"os/signal"
 	"runtime/debug"
-	"syscall"
 	"time"
 
 	"github.com/Victoroide/axiom-engine/internal/config"
@@ -109,22 +108,14 @@ func runHTTP(args []string, stdout io.Writer) (err error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	signals := make(chan os.Signal, 2)
-	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM)
+	signals := make(chan os.Signal, 3) // Two hangups leave room for a SIGTERM.
+	notifyShutdown(signals, cfg)
 	defer signal.Stop(signals)
 	go func() {
 		select {
 		case sig := <-signals:
 			// Restore signal defaults before announcing shutdown or closing the listener.
-			signal.Stop(signals)
-			// Re-deliver a second signal queued before defaults were restored.
-			select {
-			case again := <-signals:
-				if p, err := os.FindProcess(os.Getpid()); err == nil {
-					_ = p.Signal(again)
-				}
-			default:
-			}
+			restoreSignals(signals, sig)
 			traces.setDeadline(time.Now().Add(cfg.ShutdownDrainDelay).Add(cfg.ShutdownTimeout))
 			reload.stop()
 			logger.Info("server.shutdown_started", "signal", sig.String(), "timeout", cfg.ShutdownTimeout.String())

@@ -7,7 +7,6 @@ import (
 	"os"
 	"os/signal"
 	"runtime/debug"
-	"syscall"
 	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -69,8 +68,8 @@ func runMCP(args []string) (err error) {
 	defer lifecycle.Cancel()
 	s := mcpserver.NewWithCurriculum(cfg, curriculum, llm.New(cfg.LLM), logger, buildVersion())
 	s.AddReceivingMiddleware(lifecycle.Middleware)
-	signals := make(chan os.Signal, 2)
-	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM)
+	signals := make(chan os.Signal, 3) // Two hangups leave room for a SIGTERM.
+	notifyShutdown(signals, cfg)
 	defer signal.Stop(signals)
 	session, err := s.Connect(ctx, &mcp.StdioTransport{}, nil)
 	if err != nil {
@@ -83,14 +82,7 @@ func runMCP(args []string) (err error) {
 		return err
 	case sig := <-signals:
 		// Restore defaults before announcing shutdown; preserve a queued second signal.
-		signal.Stop(signals)
-		select {
-		case again := <-signals:
-			if p, err := os.FindProcess(os.Getpid()); err == nil {
-				_ = p.Signal(again)
-			}
-		default:
-		}
+		restoreSignals(signals, sig)
 		deadline := time.Now().Add(cfg.ShutdownTimeout)
 		reload.stop()
 		traces.setDeadline(deadline)

@@ -7,7 +7,6 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
-	"syscall"
 	"time"
 
 	"github.com/Victoroide/axiom-engine/internal/config"
@@ -71,22 +70,15 @@ func runMCPHTTP(args []string, stdout io.Writer) (err error) {
 	warnPlaintextAPIKey(logger, cfg.LLM)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	signals := make(chan os.Signal, 2)
-	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM)
+	signals := make(chan os.Signal, 3) // Two hangups leave room for a SIGTERM.
+	notifyShutdown(signals, cfg)
 	defer signal.Stop(signals)
 	go func() {
 		select {
 		case sig := <-signals:
 			// Restore signal defaults before announcing shutdown so that a
 			// second signal stops the process.
-			signal.Stop(signals)
-			select {
-			case again := <-signals:
-				if p, err := os.FindProcess(os.Getpid()); err == nil {
-					_ = p.Signal(again)
-				}
-			default:
-			}
+			restoreSignals(signals, sig)
 			traces.setDeadline(time.Now().Add(cfg.ShutdownTimeout))
 			reload.stop()
 			logger.Info("server.shutdown_started", "signal", sig.String(), "timeout", cfg.ShutdownTimeout.String())

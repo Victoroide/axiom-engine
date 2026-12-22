@@ -28,7 +28,7 @@ The service reads its settings once at startup in `internal/config`. The AWS SDK
 #### Shutdown timing
 
 - During `SHUTDOWN_DRAIN_DELAY`, `/readyz` returns HTTP 503 while the listener continues accepting traffic. Negative, malformed, or overflowing durations fail startup.
-- `SHUTDOWN_TIMEOUT` is the maximum time to drain in-flight HTTP connections during graceful shutdown on `SIGINT` or `SIGTERM`. The drain delay precedes this window, and trace shutdown flushes within the remaining post-drain deadline.
+- `SHUTDOWN_TIMEOUT` is the maximum time to drain in-flight HTTP connections during graceful shutdown on `SIGINT`, `SIGTERM` or, without curriculum reloads, `SIGHUP`. The drain delay precedes this window, and trace shutdown flushes within the remaining post-drain deadline.
 - In HTTP mode the minimum is `11s`, so a client that holds an incomplete request until the 10-second read timeout cannot push shutdown past its budget. With `HTTP_LISTENER=net-http`, set at least `12s` if clients use HTTP/2: closing the connection of such a request, if it began before the listener closed, takes up to 1.55 seconds more, and shutdown can otherwise end with an error.
 - In HTTP mode, in-flight request work is cancelled 1s before this deadline to reserve time for responses, or 1.8s before it with `HTTP_LISTENER=net-http`. With the minimum of `11s`, a running request therefore has 10s or 9.2s to finish.
 - `SHUTDOWN_TIMEOUT` also bounds MCP shutdown. See [MCP Mode Configuration](#mcp-mode-configuration).
@@ -120,7 +120,7 @@ The `IDEMPOTENCY_TTL` period starts when a response completes successfully. It d
 | Variable | Default | Meaning and bounds |
 |---|---|---|
 | `GRAPH_FILE` | `""` (unset) | Path to a readable JSON file within the [curriculum limits](knowledge-graph.md#curriculum-limits). Unset or empty loads the embedded seed graph. |
-| `GRAPH_RELOAD_ENABLED` | `false` | `true` reloads `GRAPH_FILE` on `SIGHUP`. Requires a valid, readable local regular file and Linux or macOS. |
+| `GRAPH_RELOAD_ENABLED` | `false` | `true` reloads `GRAPH_FILE` on `SIGHUP`. Requires a valid, readable local regular file and Linux or macOS. When `false`, `SIGHUP` shuts the process down like `SIGTERM`, unless it was started with `SIGHUP` ignored, as with `nohup`. |
 
 - The embedded seed graph is `internal/graph/seed.json`. An optional larger curriculum is described in [Example Computer Science Curriculum](knowledge-graph.md#example-computer-science-curriculum).
 - Reload works for either HTTP listener, stdio MCP and remote MCP. Empty or unset loads the curriculum at startup only. See [Curriculum rollout](operations.md#curriculum-rollout).
