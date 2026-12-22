@@ -37,7 +37,15 @@ import (
 // @Header 429 {integer} Retry-After "Seconds to wait before retrying"
 // @Router /api/v1/topics [get]
 func (h *Handler) handleTopics(c fiber.Ctx) error {
-	return c.JSON(domain.TopicsResponse{Topics: h.curriculum.Current().Graph().Topics(c.Query("q"))})
+	ctx := c.Context()
+	topics, err := h.curriculum.Current().Graph().TopicsContext(ctx, c.Query("q"))
+	if err != nil {
+		if ctx.Err() != nil {
+			return WriteRequestCancellation(c, ctx)
+		}
+		return err
+	}
+	return c.JSON(domain.TopicsResponse{Topics: topics})
 }
 
 // handleTopicPath returns the prerequisite study order for one concept.
@@ -68,15 +76,21 @@ func (h *Handler) handleTopics(c fiber.Ctx) error {
 // @Header 429 {integer} Retry-After "Seconds to wait before retrying"
 // @Router /api/v1/topics/{topic}/path [get]
 func (h *Handler) handleTopicPath(c fiber.Ctx) error {
+	ctx := c.Context()
 	topic := c.Params("topic")
 	if decoded, err := url.PathUnescape(topic); err == nil {
 		topic = decoded
 	}
-	path, err := service.TopicPath(topic, h.curriculum.Current().Graph())
+	path, err := service.TopicPathContext(ctx, topic, h.curriculum.Current().Graph())
 	if err != nil {
+		if ctx.Err() != nil {
+			return WriteRequestCancellation(c, ctx)
+		}
 		var validation *service.ValidationError
-		errors.As(err, &validation)
-		return validationResponse(c, validation)
+		if errors.As(err, &validation) {
+			return validationResponse(c, validation)
+		}
+		return err
 	}
 	return c.JSON(path)
 }
