@@ -90,7 +90,7 @@ func TestStudyDisplayTextAcrossTransports(t *testing.T) {
 				want := `{"student_id":"student-42","course_id":"cs101","items":[{"topic":"Recursion","priority":1,"prerequisite_chain":["Functions"],"explanation":"` +
 					tc.explanation + `","resources":[{"title":"` + tc.title + `","url":"` + validURL +
 					`","resource_type":"video"},{"title":"","url":"https://example.com/empty","resource_type":"video"},{"title":"` +
-					tc.boundaryTitle + `","url":"` + boundaryURL + `","resource_type":"video"}]}],"_meta":{"subgraph_tuples":3,"topics_processed":1,"items_generated":1,"items_after_validation":1,"items_dropped":0,"llm_latency_ms":0,"total_latency_ms":0}}`
+					tc.boundaryTitle + `","url":"` + boundaryURL + `","resource_type":"video"}]}],"_meta":{"subgraph_tuples":3,"topics_processed":1,"items_generated":1,"items_after_validation":1,"items_dropped":0,"prerequisites_missing":1,"llm_latency_ms":0,"total_latency_ms":0}}`
 				testStudyDisplayHTTP(t, newTestApp(t, cfg, planner, nil), input, badID, want, check)
 			})
 			t.Run("MCP", func(t *testing.T) {
@@ -116,7 +116,7 @@ func TestStudyDisplayTextAcrossTransports(t *testing.T) {
 				if !ok {
 					t.Fatalf("expected text content, got %T", result.Content[0])
 				}
-				want := `{"_meta":{"items_after_validation":1,"items_dropped":0,"items_generated":1,"llm_latency_ms":0,"subgraph_tuples":3,"topics_processed":1,"total_latency_ms":0},"course_id":"cs101","items":[{"explanation":"` +
+				want := `{"_meta":{"items_after_validation":1,"items_dropped":0,"items_generated":1,"llm_latency_ms":0,"prerequisites_missing":1,"subgraph_tuples":3,"topics_processed":1,"total_latency_ms":0},"course_id":"cs101","items":[{"explanation":"` +
 					tc.explanation + `","prerequisite_chain":["Functions"],"priority":1,"resources":[{"resource_type":"video","title":"` +
 					tc.title + `","url":"` + validURL + `"},{"resource_type":"video","title":"","url":"https://example.com/empty"},{"resource_type":"video","title":"` +
 					tc.boundaryTitle + `","url":"` + boundaryURL + `"}],"topic":"Recursion"}],"student_id":"student-42"}`

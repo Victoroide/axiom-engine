@@ -277,6 +277,7 @@ Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-respo
   - `items_after_validation` counts study items kept in the requested topics and their prerequisite closure.
   - `items_dropped` counts distinct items removed during validation because they were outside that closure, absent from the graph, or mastered (also logged as `stage.validation` warnings). Merge duplicates are not counted.
   - `items_skipped_mastered` counts distinct mastered prerequisites omitted across the requested topics' prerequisite closures; omitted when zero.
+  - `prerequisites_missing` counts distinct prerequisites that were requested from the model and have no item in the plan; omitted when zero. The plan is still returned. To find the names, compare each `prerequisite_chain` with the topics of the items and, ignoring case, with the `mastered_topics` you sent. A replayed answer that 0.4.0 or an earlier version stored never has this field.
 - **400 Bad Request** (additional causes): Invalid JSON or schema (`invalid_request_body`), invalid `Idempotency-Key` (`invalid_idempotency_key`), missing required fields, invalid identifier, exceeded topic limit, or contradictory topic history (`validation_error`).
 - **409 Conflict**: Matching `Idempotency-Key` request is in progress (`idempotency_key_in_progress`, `Retry-After: 1`).
 - **415 Unsupported Media Type**: Missing, malformed, unsupported charset, or non-JSON `Content-Type`.

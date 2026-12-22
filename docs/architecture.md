@@ -140,10 +140,11 @@ sequenceDiagram
    - It keeps only requested canonical topics and their transitive prerequisites (`GetPrerequisiteChain`). It drops non-existent topics, items outside this closure, and items that match mastered topics.
    - When items are dropped, the service logs a `stage.validation` warning with `request_id` and `items_dropped`.
    - If a requested topic has no item after validation, the service logs a `stage.validation` warning with `request_id` and `topic` and returns `ErrInvalidOutput`, which maps to HTTP 502 `bad_gateway`. See [log format](deployment.md#log-format).
+   - If a prerequisite that was requested from the model has no item, the plan is still returned. The service logs a `stage.validation` warning with `request_id` and `prerequisites_missing`.
    - Each validated item gets its trusted prerequisite chain from the graph (`GetPrerequisiteChain`), not the chain that the planner invented.
    - Validated items are stable-sorted by graph prerequisite rank. Prerequisite concepts always precede dependent concepts, and independent topics keep a deterministic traversal order.
    - Sequential priorities (1, 2, 3...) are assigned after sorting.
-8. **Response construction**: The service assembles the final `domain.PlanResponse` with `student_id` and `course_id` echoed from the original HTTP request, the validated and sorted study items, and internal telemetry metrics: `subgraph_tuples`, `topics_processed`, `items_generated`, `items_after_validation`, `items_dropped`, `items_skipped_mastered` when non-zero, `resources_unreachable` when non-zero, `llm_latency_ms`, and `total_latency_ms`.
+8. **Response construction**: The service assembles the final `domain.PlanResponse` with `student_id` and `course_id` echoed from the original HTTP request, the validated and sorted study items, and internal telemetry metrics: `subgraph_tuples`, `topics_processed`, `items_generated`, `items_after_validation`, `items_dropped`, `items_skipped_mastered` when non-zero, `prerequisites_missing` when non-zero, `resources_unreachable` when non-zero, `llm_latency_ms`, and `total_latency_ms`.
 
 ### Resource Link Checks
 
@@ -307,6 +308,7 @@ The service exposes these Prometheus metrics:
   - `duplicate`: removed during merge deduplication.
   - `validation`: removed because the topic is unknown to the graph, outside the requested prerequisite closure, or matches a mastered topic.
 - `axiom_plan_resources_dropped_total`: Counter of recommended study resources removed by output policy validation.
+- `axiom_plan_prerequisites_missing_total`: Counter of prerequisites that were requested from the model and have no item in the returned plan. Each distinct prerequisite counts once per plan.
 - `axiom_resource_links_checked_total{result}`: Counter of one outcome per distinct sanitized URL in each plan request when `RESOURCE_LINK_CHECK=true`. The fixed `result` labels are:
   - `ok`: successful 2xx response.
   - `status`: non-2xx response or excess redirects.

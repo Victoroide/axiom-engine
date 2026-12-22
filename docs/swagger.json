@@ -2138,6 +2138,11 @@
                     "type": "integer",
                     "example": 3240
                 },
+                "prerequisites_missing": {
+                    "description": "PrerequisitesMissing counts distinct prerequisites that were requested from\nthe model and have no study item in the plan.",
+                    "type": "integer",
+                    "example": 1
+                },
                 "resources_unreachable": {
                     "description": "ResourcesUnreachable counts sanitized resources removed by HTTP link checks.",
                     "type": "integer",

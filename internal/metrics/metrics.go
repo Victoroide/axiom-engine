@@ -30,6 +30,7 @@ type Metrics struct {
 	promptRejections prometheus.Counter
 	itemsDropped     *prometheus.CounterVec
 	resourcesDropped prometheus.Counter
+	prereqsMissing   prometheus.Counter
 	resourceLinks    *prometheus.CounterVec
 	stateMu          sync.RWMutex
 	breakerState     func() int
@@ -54,6 +55,7 @@ func New() *Metrics {
 		promptRejections: prometheus.NewCounter(prometheus.CounterOpts{Name: "axiom_plan_prompt_budget_rejections_total", Help: "Plan requests rejected before dispatch for exceeding the curriculum prompt budget."}),
 		itemsDropped:     prometheus.NewCounterVec(prometheus.CounterOpts{Name: "axiom_plan_items_dropped_total", Help: "Plan items removed during deduplication or graph validation."}, []string{"reason"}),
 		resourcesDropped: prometheus.NewCounter(prometheus.CounterOpts{Name: "axiom_plan_resources_dropped_total", Help: "Resources removed by the output policy."}),
+		prereqsMissing:   prometheus.NewCounter(prometheus.CounterOpts{Name: "axiom_plan_prerequisites_missing_total", Help: "Prerequisites requested from the model that have no item in the returned plan."}),
 	}
 	for _, outcome := range []string{"ok", "throttled", "unavailable", "rejected", "invalid_output", "deadline", "canceled", "error"} {
 		m.llmCalls.WithLabelValues(outcome)
@@ -76,7 +78,7 @@ func New() *Metrics {
 		}
 		return float64(source())
 	})
-	m.registry.MustRegister(telemetry.LangSmithDroppedSpansCollector(), m.httpDuration, m.httpRequests, m.previousToken, m.llmCalls, m.llmDuration, m.llmTokens, m.inflight, m.afterCancel, m.queueWait, m.queueTimeouts, m.promptRejections, m.itemsDropped, m.resourcesDropped, m.resourceLinks, state, collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
+	m.registry.MustRegister(telemetry.LangSmithDroppedSpansCollector(), m.httpDuration, m.httpRequests, m.previousToken, m.llmCalls, m.llmDuration, m.llmTokens, m.inflight, m.afterCancel, m.queueWait, m.queueTimeouts, m.promptRejections, m.itemsDropped, m.resourcesDropped, m.prereqsMissing, m.resourceLinks, state, collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return m
 }
 
@@ -226,6 +228,13 @@ func (m *Metrics) ObserveDroppedItems(duplicates, validation int) {
 func (m *Metrics) ObserveDroppedResources(count int) {
 	if m != nil {
 		m.resourcesDropped.Add(float64(count))
+	}
+}
+
+// ObserveMissingPrerequisites records requested prerequisites without a study item.
+func (m *Metrics) ObserveMissingPrerequisites(count int) {
+	if m != nil {
+		m.prereqsMissing.Add(float64(count))
 	}
 }
 

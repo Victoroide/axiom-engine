@@ -127,6 +127,19 @@ func TestPlanToolAppliesMasteredTopics(t *testing.T) {
 	}
 }
 
+func TestPlanToolCountsMissingPrerequisites(t *testing.T) {
+	client := sessionWithConfig(t, masteryConfig(t), func(_ context.Context, req service.TopicRequest) ([]domain.PlanItem, error) {
+		return []domain.PlanItem{{Topic: req.Topic}}, nil
+	})
+	result, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "generate_study_plan", Arguments: map[string]any{"failed_topics": []string{"Design Patterns"}, "vark_profile": "visual"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if data, _ := json.Marshal(result.StructuredContent); result.IsError || !strings.Contains(string(data), `"prerequisites_missing":7`) {
+		t.Fatalf("plan=%s", data)
+	}
+}
+
 func TestMasteredToolValidation(t *testing.T) {
 	for _, tool := range []string{"generate_study_plan", "get_cognitive_graph"} {
 		for _, tc := range []struct {
@@ -224,7 +237,7 @@ func TestPlanToolUsesResourceLinkPolicy(t *testing.T) {
 					t.Fatalf("content=%T", result.Content[0])
 				}
 				stable := resourcelinkfixture.NormalizePlanLatency(content.Text)
-				want := fmt.Sprintf(`{"_meta":{"items_after_validation":1,"items_dropped":0,"items_generated":1,"llm_latency_ms":0,"subgraph_tuples":3,"topics_processed":1,"total_latency_ms":0},`+
+				want := fmt.Sprintf(`{"_meta":{"items_after_validation":1,"items_dropped":0,"items_generated":1,"llm_latency_ms":0,"prerequisites_missing":1,"subgraph_tuples":3,"topics_processed":1,"total_latency_ms":0},`+
 					`"course_id":"","items":[{"explanation":"","prerequisite_chain":["Functions"],"priority":1,"resources":[`+
 					`{"resource_type":"video","title":"First","url":%[1]q},{"resource_type":"diagram","title":"Second","url":%[1]q}],"topic":"Recursion"}],"student_id":""}`, fixture.URL)
 				if stable != want {

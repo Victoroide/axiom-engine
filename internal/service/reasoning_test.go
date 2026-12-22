@@ -393,7 +393,7 @@ func TestHallucinationDropWarning(t *testing.T) {
 		t.Run(fmt.Sprint(dropped), func(t *testing.T) {
 			var logs bytes.Buffer
 			svc := NewReasoningService(graph.NewInMemoryGraph(), plannerFunc(func(context.Context, TopicRequest) ([]domain.PlanItem, error) {
-				items := []domain.PlanItem{{Topic: "Recursion"}}
+				items := []domain.PlanItem{{Topic: "Recursion"}, {Topic: "Functions"}}
 				if dropped {
 					items = append(items, domain.PlanItem{Topic: "invented"})
 				}
@@ -460,7 +460,9 @@ func TestModelCanonicalTopicsDeduplicated(t *testing.T) {
 		return []domain.PlanItem{{Topic: "recursion"}, {Topic: " RECURSION "}, {Topic: "Recursion"}}, nil
 	})
 	svc.logger = slog.New(slog.NewJSONHandler(&logs, nil))
-	got, err := svc.GeneratePlan(t.Context(), request("Recursion"))
+	req := request("Recursion")
+	req.MasteredTopics = []string{"Functions"}
+	got, err := svc.GeneratePlan(t.Context(), req)
 	if err != nil {
 		t.Fatal(err)
 	}

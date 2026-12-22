@@ -169,6 +169,12 @@ definitions:
           for all parallel LLM calls to complete.
         example: 3240
         type: integer
+      prerequisites_missing:
+        description: |-
+          PrerequisitesMissing counts distinct prerequisites that were requested from
+          the model and have no study item in the plan.
+        example: 1
+        type: integer
       resources_unreachable:
         description: ResourcesUnreachable counts sanitized resources removed by HTTP
           link checks.

@@ -198,7 +198,12 @@ func (p *PreparedPlan) Generate(ctx context.Context, options ...PlanOption) (dom
 		telemetry.Fail(outputSpan, "invalid_output")
 		return domain.PlanResponse{}, &TopicError{Topic: missing, cause: ErrInvalidOutput}
 	}
-	return domain.PlanResponse{StudentID: req.StudentID, CourseID: req.CourseID, Items: validated, Meta: domain.PipelineMeta{SubgraphTuples: p.edges, TopicsProcessed: len(req.FailedTopics), ItemsGenerated: countTotalItems(plans), ItemsValidated: len(validated), ItemsDropped: dropped, ItemsSkippedMastered: p.skipped, ResourcesUnreachable: unreachable, LLMLatencyMs: llmLatency.Milliseconds(), TotalLatencyMs: time.Since(p.start).Milliseconds()}}, nil
+	prerequisitesMissing := countMissingPrerequisites(validated, p.topics)
+	s.metrics.ObserveMissingPrerequisites(prerequisitesMissing)
+	if prerequisitesMissing > 0 {
+		s.logger.WarnContext(ctx, "stage.validation", "request_id", requestIDFromContext(ctx), "prerequisites_missing", prerequisitesMissing)
+	}
+	return domain.PlanResponse{StudentID: req.StudentID, CourseID: req.CourseID, Items: validated, Meta: domain.PipelineMeta{SubgraphTuples: p.edges, TopicsProcessed: len(req.FailedTopics), ItemsGenerated: countTotalItems(plans), ItemsValidated: len(validated), ItemsDropped: dropped, ItemsSkippedMastered: p.skipped, PrerequisitesMissing: prerequisitesMissing, ResourcesUnreachable: unreachable, LLMLatencyMs: llmLatency.Milliseconds(), TotalLatencyMs: time.Since(p.start).Milliseconds()}}, nil
 }
 
 // generateTopic runs one topic behind the queue, the circuit and the model timeout.
