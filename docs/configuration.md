@@ -49,7 +49,7 @@ The service reads its settings once at startup in `internal/config`. The AWS SDK
 | `AXIOM_TENANT_QUOTA_MAX` | `50` | `1` to `100000`. Default maximum protected actions per verified tenant within the tenant window. |
 | `AXIOM_TENANT_QUOTA_OVERRIDES` | `{}` | JSON object with up to 256 distinct tenant IDs and 64 KiB in total. Maps tenant IDs to integer maxima from `1` to `100000` for the configured issuer. |
 | `AXIOM_TENANT_QUOTA_WINDOW` | `1m` | Whole-second duration from `1s` to `1h`. Shared sliding-window duration for the default limit and all overrides. |
-| `IDEMPOTENCY_MAX_ENTRIES` | `10000` | Positive integer. Maximum plan responses retained in memory per process replica for replay. At capacity, expired entries are evicted before oldest entries. |
+| `IDEMPOTENCY_MAX_ENTRIES` | `10000` | Positive integer. Maximum plan responses retained in memory per process replica for replay. At capacity, expired entries are evicted before oldest entries. A running request does not count and is never evicted. |
 | `IDEMPOTENCY_TTL` | `24h` | Duration of `0s` or more. How long successful plan responses are kept for replay when an `Idempotency-Key` is supplied. `0s` disables plan replay and header handling. |
 | `RATE_LIMIT_MAX` | `50` | Positive integer. Maximum requests per client IP within `RATE_LIMIT_WINDOW`. See [Rate limits and Redis](#rate-limits-and-redis). |
 | `RATE_LIMIT_WINDOW` | `1m` | Positive duration. Sliding window of the IP limit. See [Rate limits and Redis](#rate-limits-and-redis). |
@@ -66,7 +66,7 @@ The `IDEMPOTENCY_TTL` period starts when a response completes successfully. It d
 - Startup checks Redis for at most 3 seconds, a fixed limit. If an answer takes too long, the service asks again within that time. When the 3 seconds are over, or on any other failure, startup ends with exit code 1.
 - After startup the Redis client does not repeat a command. It tries to open a connection up to 5 times by default, 100 ms apart. The parameters `dialer_retries` and `dialer_retry_timeout` in `REDIS_URL` change the count and the pause.
 - Each connection attempt takes at most 1 second, and each read and each write at most 500 ms, also during the startup check. No setting changes these three limits. A request fails with HTTP 503 `service_unavailable` when a read or write exceeds its limit or no connection attempt succeeds.
-- Pending idempotency reservations are leased for `REQUEST_TIMEOUT + 3s`. Successful responses are retained for `IDEMPOTENCY_TTL`.
+- With Redis, pending idempotency reservations are leased for `REQUEST_TIMEOUT + 3s`. In memory they last until the request ends. Successful responses are retained for `IDEMPOTENCY_TTL`.
 - Connection error logs omit credentials and URLs.
 
 ### Model provider settings
