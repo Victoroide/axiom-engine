@@ -6,8 +6,12 @@ import (
 	"net"
 	"net/http"
 
+	"golang.org/x/net/netutil"
+
 	"github.com/Victoroide/axiom-engine/internal/metrics"
 )
+
+const mcpMetricsMaxConnections = 16
 
 // metricsHandler serves the exposition at GET and HEAD /metrics and nothing else.
 func metricsHandler(recorder *metrics.Metrics) http.Handler {
@@ -34,7 +38,7 @@ func (m *MCPHTTP) serveMetrics(ln net.Listener) (stop func()) {
 	ended := make(chan struct{})
 	go func() {
 		defer close(ended)
-		if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+		if err := srv.Serve(netutil.LimitListener(ln, mcpMetricsMaxConnections)); !errors.Is(err, http.ErrServerClosed) {
 			m.logger.Error("mcp.metrics_failed", "error", err)
 			// A scraper with an open connection must also see the target down.
 			_ = srv.Close()

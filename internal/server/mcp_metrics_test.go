@@ -6,6 +6,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log"
 	"net"
@@ -818,4 +819,85 @@ func TestMCPHTTPMetricsIncludeReloadCountsOnlyWithReload(t *testing.T) {
 	if text := fx.start(t, mcpOptions{metrics: true}).scrape(t); strings.Contains(text, "axiom_graph_reload") {
 		t.Error("reload counters exist without reload")
 	}
+}
+
+// Silent clients give their places back after the read timeout, and a full
+// listener does not keep the command from ending when the TLS listener fails.
+func TestMCPHTTPMetricsListenerFullOfSilentClients(t *testing.T) {
+	i := newMCPFixture(t).start(t, mcpOptions{metrics: true, cfg: func(c *config.Config) { c.ReadTimeout = 200 * time.Millisecond }})
+	for range 16 {
+		dialPlain(t, i.metricsAddr)
+	}
+	if status := rawMetrics(t, dialPlain(t, i.metricsAddr), ""); status != http.StatusOK {
+		t.Fatalf("status = %d", status)
+	}
+	for range 17 {
+		dialPlain(t, i.metricsAddr)
+	}
+	_ = i.ln.Close()
+	if err := i.finished(t, 2*time.Second); err == nil {
+		t.Fatal("serve ended without an error after its listener failed")
+	}
+	wantRefused(t, i.metricsAddr)
+}
+
+func TestMCPHTTPMetricsListenerLimitsConnections(t *testing.T) {
+	i := newMCPFixture(t).start(t, mcpOptions{metrics: true})
+	token := i.fx.issuer.token(t, mcpPublicURL, privateID, callerID, allScopes)
+
+	const limit = 16
+	conns := make([]net.Conn, limit)
+	for n := range conns {
+		conns[n] = dialPlain(t, i.metricsAddr)
+		if status := rawMetrics(t, conns[n], ""); status != http.StatusOK {
+			t.Fatalf("conn %d status = %d", n, status)
+		}
+	}
+
+	next := dialPlain(t, i.metricsAddr)
+	if _, err := next.Write([]byte("HEAD /metrics HTTP/1.1\r\nHost: metrics\r\n\r\n")); err != nil {
+		t.Fatal(err)
+	}
+	req := mustRequest(t, http.MethodHead, "/metrics")
+	served := make(chan error, 1)
+	go func() {
+		_ = next.SetReadDeadline(time.Now().Add(waitFor))
+		resp, err := http.ReadResponse(bufio.NewReader(next), req)
+		if err == nil {
+			_ = resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				err = fmt.Errorf("status = %d", resp.StatusCode)
+			}
+		}
+		served <- err
+	}()
+
+	// The TLS listener keeps answering tool calls while the metrics listener is full.
+	if reply := toolCall(t, i, token, "list_topics", `{}`); reply.Status != http.StatusOK || strings.Contains(reply.Body, `"isError":true`) {
+		t.Fatalf("tool call status=%d body=%s", reply.Status, reply.Body)
+	}
+	select {
+	case err := <-served:
+		t.Fatalf("17th metrics connection was served while %d were open: %v", limit, err)
+	case <-time.After(150 * time.Millisecond):
+	}
+
+	_ = conns[0].Close()
+	if err := receive(t, served, "the 17th connection to be served"); err != nil {
+		t.Fatalf("17th metrics connection failed after one closed: %v", err)
+	}
+
+	// Keep 16 open (conns[1:] plus next) and add one waiting connection before shutdown.
+	waiting := dialPlain(t, i.metricsAddr)
+	if _, err := waiting.Write([]byte("HEAD /metrics HTTP/1.1\r\nHost: metrics\r\n\r\n")); err != nil {
+		t.Fatal(err)
+	}
+	begun := time.Now()
+	i.cancel()
+	if err := i.finished(t, 2*time.Second); err != nil {
+		t.Fatalf("serve = %v after %s", err, time.Since(begun))
+	}
+	wantClosed(t, waiting, "the waiting metrics connection")
+	wantClosed(t, next, "an open metrics connection")
+	wantRefused(t, i.addr, i.metricsAddr)
 }
