@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -29,13 +30,22 @@ type step struct {
 	With map[string]any `yaml:"with"`
 }
 
+type service struct {
+	Image   string   `yaml:"image"`
+	Ports   []string `yaml:"ports"`
+	Volumes []string `yaml:"volumes"`
+	Options string   `yaml:"options"`
+}
+
 type job struct {
-	Name        string         `yaml:"name"`
-	Needs       any            `yaml:"needs"`
-	If          string         `yaml:"if"`
-	Environment string         `yaml:"environment"`
-	Permissions map[string]any `yaml:"permissions"`
-	Steps       []step         `yaml:"steps"`
+	Name        string             `yaml:"name"`
+	Needs       any                `yaml:"needs"`
+	If          string             `yaml:"if"`
+	Environment string             `yaml:"environment"`
+	Permissions map[string]any     `yaml:"permissions"`
+	Env         map[string]any     `yaml:"env"`
+	Services    map[string]service `yaml:"services"`
+	Steps       []step             `yaml:"steps"`
 }
 
 func (j job) needsList() []string {
@@ -555,7 +565,45 @@ func TestMakeRecipesKeepTheirCoverage(t *testing.T) {
 	}
 }
 
-var pinned = regexp.MustCompile(`@[0-9a-f]{40}( |$)`)
+var (
+	pinned      = regexp.MustCompile(`@[0-9a-f]{40}( |$)`)
+	imageDigest = regexp.MustCompile(`@sha256:[0-9a-f]{64}$`)
+)
+
+// Every job that runs the full test suite needs a Redis server, because the
+// Redis tests fail in CI without one.
+func TestJobsWithTheTestSuiteHaveRedis(t *testing.T) {
+	suite := regexp.MustCompile(`(?m)^\s*make\b.*\s(test|cover|test-redis)(\s|$)`)
+	images := map[string]bool{}
+	for _, name := range []string{"ci.yml", "release.yml"} {
+		found := false
+		for id, j := range loadWorkflow(t, name).Jobs {
+			if j.indexWhere(func(s step) bool { return suite.MatchString(s.Run) }) < 0 {
+				continue
+			}
+			found = true
+			redis := j.Services["redis"]
+			if !imageDigest.MatchString(redis.Image) || len(redis.Volumes) != 0 || !strings.Contains(redis.Options, "--health-cmd") {
+				t.Errorf("%s %s: redis service = %+v, want a digest, a health check and no volume", name, id, redis)
+			}
+			if !slices.Equal(redis.Ports, []string{"127.0.0.1:6379:6379"}) || j.Env["AXIOM_TEST_REDIS_URL"] != "redis://127.0.0.1:6379" {
+				t.Errorf("%s %s: ports = %v and AXIOM_TEST_REDIS_URL = %v, want the loopback port 6379", name, id, redis.Ports, j.Env["AXIOM_TEST_REDIS_URL"])
+			}
+			images[redis.Image] = true
+		}
+		if !found {
+			t.Errorf("%s: no job runs the test suite", name)
+		}
+	}
+	if len(images) != 1 {
+		t.Errorf("redis images differ: %v", images)
+	}
+	test := loadWorkflow(t, "ci.yml").Jobs["test"]
+	cover := test.indexWhere(func(s step) bool { return s.runs("make cover") })
+	if quota := test.indexWhere(func(s step) bool { return s.runs("make test-redis") }); quota <= cover {
+		t.Errorf("make test-redis runs at step %d, want after make cover (%d)", quota, cover)
+	}
+}
 
 func TestWorkflowPostureIsPreserved(t *testing.T) {
 	ci := loadWorkflow(t, "ci.yml")

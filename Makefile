@@ -31,7 +31,7 @@ else
 $(error BAML_DIAGNOSTIC must be 0 or 1)
 endif
 
-.PHONY: diagrams diagrams-check help generate swagger build run test cover test-e2e fuzz lint vuln fmt tidy-check generate-check toolchain-check docker-build container-smoke container-smoke-test clean tools-baml baml-check native-baml
+.PHONY: diagrams diagrams-check help generate swagger build run test cover test-redis test-e2e fuzz lint vuln fmt tidy-check generate-check toolchain-check docker-build container-smoke container-smoke-test clean tools-baml baml-check native-baml
 .PHONY: build-baml-check docker-build-release release-archive release-archive-smoke release-archive-test release-archive-runtime-test
 
 help: ## List available targets
@@ -130,6 +130,10 @@ test: native-baml ## Run unit tests with race detection
 cover: native-baml ## Run race tests and print total statement coverage
 	CGO_ENABLED=1 go test -race -count=1 -coverprofile=coverage.out -covermode=atomic ./...
 	go tool cover -func=coverage.out
+
+test-redis: native-baml ## Run the contract and tenant quota tests against a real Redis
+	@test -n "$${AXIOM_TEST_REDIS_URL:-}" || { echo "set AXIOM_TEST_REDIS_URL to a disposable Redis server" >&2; exit 1; }
+	CGO_ENABLED=1 go test -tags=integration -race -count=1 ./test/contract
 
 test-e2e: native-baml ## Test the API documentation in Chrome or Chromium
 	CGO_ENABLED=1 go test -tags e2e -count=1 ./test/e2e/...
