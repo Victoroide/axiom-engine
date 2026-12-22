@@ -337,7 +337,7 @@ The control is the allowlist, so deployments that relied on the old default must
 With `net-http`, a client disconnect cancels the request ([Go request context documentation](https://pkg.go.dev/net/http@go1.27.4#Request.Context)):
 - An HTTP/1 connection close or HTTP/2 stream reset cancels the affected request context. Other streams on the same HTTP/2 connection continue.
 - Linux and macOS also detect an HTTP/1 close when pipelined requests are waiting.
-- A TCP write-half close cancels active reasoning too. A client that keeps its read side open may receive the JSON 408 response and responses for subsequent parsed requests in order.
+- A TCP write-half close cancels active reasoning and graph reads too. A client that keeps its read side open may receive the JSON 408 response and responses for subsequent parsed requests in order.
 - A reverse proxy must propagate downstream cancellation to the service for it to take effect.
 
 ### Responses written by the application

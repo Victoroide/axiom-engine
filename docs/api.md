@@ -178,7 +178,7 @@ All HTTP endpoints (`/livez`, `/readyz`, `/health`, `/swagger/*`, and all `/api/
 Protected `/api/v1/*` routes also share these responses (probes `/livez`, `/readyz`, `/health` and `/swagger/*` bypass authentication and rate limiting and never return 401, 403, or 429):
 - **401 Unauthorized**: Missing or invalid credentials for the configured mode (`unauthorized`, no `Retry-After`).
 - **403 Forbidden**: Verified access token lacks the route's required scope (`insufficient_scope`, no `Retry-After`: `plan:generate` for adaptive-plan routes; `graph:read` for topic and cognitive-graph routes).
-- **408 Request Timeout** (additional cause): Client canceled the request (`request_timeout`, details `request canceled`, no `Retry-After`).
+- **408 Request Timeout** (additional cause): Client canceled the request, which the service detects with `HTTP_LISTENER=net-http` (`request_timeout`, details `request canceled`, no `Retry-After`).
 - **429 Too Many Requests**: IP budget or enabled tenant budget exceeded (`rate_limit_exceeded`, details `too many requests`, `Retry-After` in whole seconds).
 - **500 Internal Server Error**: Unexpected internal failure or recovered panic (`internal_error`, no `Retry-After`; details `Internal Server Error` for route errors, or `reasoning failed` for pipeline errors on adaptive-plan routes).
 

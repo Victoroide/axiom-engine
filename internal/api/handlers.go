@@ -69,7 +69,7 @@ func (h *Handler) RegisterRoutes(app *fiber.App, replay fiber.Handler) {
 // @Failure 401 {object} domain.ErrorResponse "Missing or invalid credentials"
 // @Failure 403 {object} domain.ErrorResponse "Verified access token lacks plan:generate"
 // @Header 401,403 {string} WWW-Authenticate "Bearer challenge in verified mode"
-// @Failure 408 {object} domain.ErrorResponse "Request not read within the 10 s read timeout"
+// @Failure 408 {object} domain.ErrorResponse "Request not read within the 10 s read timeout, or canceled by the client"
 // @Failure 413 {object} domain.ErrorResponse
 // @Failure 415 {object} domain.ErrorResponse
 // @Failure 422 {object} domain.ErrorResponse "Unknown curriculum topic, curriculum_context_too_large or idempotency key mismatch"
@@ -162,7 +162,7 @@ func validationResponse(c fiber.Ctx, err *service.ValidationError) error {
 // @Failure 401 {object} domain.ErrorResponse "Missing or invalid credentials"
 // @Failure 403 {object} domain.ErrorResponse "Verified access token lacks graph:read"
 // @Header 401,403 {string} WWW-Authenticate "Bearer challenge in verified mode"
-// @Failure 408 {object} domain.ErrorResponse "Request not read within the 10 s read timeout"
+// @Failure 408 {object} domain.ErrorResponse "Request not read within the 10 s read timeout, or canceled by the client"
 // @Failure 413 {object} domain.ErrorResponse "Request body exceeds 64 KiB"
 // @Failure 422 {object} domain.ErrorResponse
 // @Failure 429 {object} domain.ErrorResponse "IP or tenant rate limit exceeded"

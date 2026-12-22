@@ -140,7 +140,7 @@ const docTemplate = `{
                         }
                     },
                     "408": {
-                        "description": "Request not read within the 10 s read timeout",
+                        "description": "Request not read within the 10 s read timeout, or canceled by the client",
                         "schema": {
                             "$ref": "#/definitions/domain.ErrorResponse"
                         },
@@ -1278,7 +1278,7 @@ const docTemplate = `{
                         }
                     },
                     "408": {
-                        "description": "Request not read within the 10 s read timeout",
+                        "description": "Request not read within the 10 s read timeout, or canceled by the client",
                         "schema": {
                             "$ref": "#/definitions/domain.ErrorResponse"
                         },

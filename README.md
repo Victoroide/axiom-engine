@@ -253,7 +253,7 @@ The service is configured using environment variables. The table below lists the
 | `LLM_BASE_URL` | `""` (`http://localhost:11434/v1` for `ollama`) | Custom API base URL for `openai`, `ollama`, or `openai-generic`. Required for `openai-generic`. |
 | `BEDROCK_REQUIRE_EXPLICIT_REGION` | `false` | Require a valid `AWS_REGION` at HTTP and MCP startup when using Bedrock. |
 | `REQUEST_TIMEOUT` | `20s` | Maximum deadline for servicing incoming HTTP reasoning requests. |
-| `HTTP_LISTENER` | `fiber` | Set to `net-http` to propagate HTTP/1 disconnects and HTTP/2 stream resets to reasoning. |
+| `HTTP_LISTENER` | `fiber` | Set to `net-http` to propagate HTTP/1 disconnects and HTTP/2 stream resets to reasoning and graph reads. |
 | `LLM_TIMEOUT` | `15s` | Maximum wait for an individual planner result after dispatch. |
 | `LLM_MAX_CONCURRENCY` | `16` | Maximum simultaneous in-flight provider calls across the process. |
 | `RATE_LIMIT_MAX` | `50` | Maximum requests allowed from a client IP within `RATE_LIMIT_WINDOW`. |
