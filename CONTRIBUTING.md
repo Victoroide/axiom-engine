@@ -1,18 +1,18 @@
 # Contributing
 
+Read [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) before participating. Report security vulnerabilities privately as described in [SECURITY.md](SECURITY.md), never in a public issue or pull request.
+
 ## Prerequisites
 
 - Go 1.27.5, matching `go.mod`.
-- A C compiler toolchain (such as `gcc` or `clang`) with CGO enabled. CGO is required for BAML native CFFI bindings.
+- A C compiler toolchain (such as `gcc` or `clang`) with CGO enabled, required for BAML native CFFI bindings.
 - Docker for container builds and local verification.
 - Google Chrome or Chromium for browser end-to-end tests.
-- Pinned toolchain and tooling dependencies specified in the [development guide](docs/development.md#tooling).
+- Pinned toolchain and tooling dependencies listed in [docs/development.md](docs/development.md#tooling).
 
 ## Development tools
 
 Developer and CI tools (`govulncheck`, `swag`, `goimports`, and `actionlint`) are tracked in `tools/go.mod` with checksums in `tools/go.sum`. For tool invocation commands, version updates, and maintenance instructions, see the [tooling guide](docs/development.md#tooling). Dependabot checks the `/tools` module weekly with a three-day cooldown. Its allowlist in `.github/dependabot.yml` selects the modules providing `actionlint`, `swag`, `goimports`, and `govulncheck`, plus `golang.org/x/image`, including their indirect Go requirements. Transitive libraries are resolved with tool updates instead of receiving independent version-update PRs. Keep the allowlist synchronized with the `tool` directives when adding or removing a tool.
-
-Read [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) before participating. Report security vulnerabilities privately as described in [SECURITY.md](SECURITY.md), never in a public issue or pull request.
 
 ## Local setup
 
@@ -31,7 +31,7 @@ Optionally copy `.env.example` to `.env`:
 cp .env.example .env
 ```
 
-The service binary reads process environment variables directly; it does not load `.env` files automatically. When using Docker Compose (`docker compose up`), Compose reads `.env` if present.
+The `axiom-server` binary reads process environment variables directly and does not load `.env` files automatically. Docker Compose (`docker compose up`) reads `.env` if present.
 
 Run the service locally:
 
@@ -42,7 +42,7 @@ export AWS_REGION=us-east-1
 make run
 ```
 
-For detailed architecture, configuration, and test information, see the [development guide](docs/development.md).
+For architecture, configuration, and test details, see the [development guide](docs/development.md).
 
 ## Checks
 
@@ -60,15 +60,16 @@ make toolchain-check
 make docker-build
 ```
 
-Ensure that:
-- `make baml-check` passes, confirming BAML generator, module, and Docker pins match.
-- `make lint` reports zero issues.
-- `make vuln` finds zero reachable vulnerabilities.
-- `make test` runs with race detection and passes.
-- `make test-e2e` completes browser end-to-end verification.
-- `make generate-check` and `make tidy-check` report a clean git working tree without modified or untracked generated files.
-- `make toolchain-check` confirms all seven Go version sites match `go.mod`.
-- `make docker-build` builds the non-root container image successfully.
+Verify each result:
+
+- `make baml-check`: confirms BAML generator, module, and Docker pins match.
+- `make lint`: reports zero issues.
+- `make vuln`: finds zero reachable vulnerabilities.
+- `make test`: passes with race detection enabled.
+- `make test-e2e`: completes browser end-to-end verification.
+- `make generate-check` and `make tidy-check`: report a clean git working tree with no modified or untracked generated files.
+- `make toolchain-check`: confirms all seven Go version sites match `go.mod`.
+- `make docker-build`: builds the non-root container image.
 
 ## Commits and pull requests
 
@@ -80,26 +81,79 @@ Ensure that:
 
 ### Commit message format
 
-Commit subjects and pull request titles must follow the Conventional Commits specification:
+Commit subjects and pull request titles must follow Conventional Commits:
 
 ```text
 <type>(<scope>): <subject>
 ```
 
+Replace `<type>`, `<scope>`, and `<subject>` according to these rules:
+
 - **Types**: `build`, `ci`, `docs`, `feat`, `fix`, `perf`, `refactor`, `test`, `chore`, `revert`.
-- **Scope**: Lowercase component or package name, for example `api`, `config`, `graph`, `llm`, `server`, `service`, `docker`, `make`, `ci`, or `repo`.
-- **Subject**: Use imperative mood (for example, `reject invalid topic names`). Do not start with an uppercase letter. Do not append a trailing period.
-- **Length**: Commit subject lines and human-authored PR titles must not exceed 72 characters. Dependabot-authored PR titles may exceed this limit because their generated titles include dependency metadata; they must still pass the same Conventional Commit type and subject validation. When squash-merging a Dependabot PR, supply a conventional commit title of at most 72 characters and a body without trailers.
-- Do not add trailers of any kind (such as `Signed-off-by` or `Co-authored-by`).
+- **Scope**: lowercase component or package name, such as `api`, `config`, `graph`, `llm`, `server`, `service`, `docker`, `make`, `ci`, or `repo`.
+- **Subject**: imperative mood (for example, `reject invalid topic names`), no uppercase first letter, no trailing period.
+- **Length**: at most 72 characters for commit subjects and human-authored PR titles. Dependabot PR titles can exceed 72 characters for dependency metadata, but must still pass Conventional Commit type and subject validation.
+- **Squash-merging Dependabot PRs**: supply a Conventional Commit title of at most 72 characters and a body without trailers.
+- **Trailers**: do not add trailers of any kind, such as `Signed-off-by` or `Co-authored-by`.
 
 ### Review expectations
 
-- Submit pull requests against the `main` branch.
-- Complete the pull request template: summarize the change, state why it is needed, describe how it was implemented, and list the local checks executed.
+- Submit pull requests against `main`.
+- Complete the pull request template with a summary, motivation, implementation notes, and the local checks run.
 - Ensure all automated CI workflows pass.
 - Include unit tests for new functionality and regression tests for bug fixes.
 - Update relevant documentation and [CHANGELOG.md](CHANGELOG.md) when user-visible behavior changes.
 - Address the maintainer's review comments before merging.
+
+## Writing documentation
+
+Keep documentation concise, accurate, and readable on small screens. Never drop a fact to meet a length limit; split the text instead. Diagram `alt` texts are exempt from the length limits because `tools/diagrams/output_test.go` compares them with the renderer. Do not reword released sections in [CHANGELOG.md](CHANGELOG.md).
+
+### Formatting and structure
+
+- Keep each paragraph, list item, or table row on one source line with no internal line break.
+- Limit each paragraph to one topic and at most 100 words, stating the main fact first.
+- State one requirement per sentence. Split a sentence that contains more than one `if`, `unless`, `when`, or `until`.
+- Use a list for three or more parallel items. Keep each item to at most 80 words and nest lists at most two levels.
+- Use a numbered list only when order matters. Make each step one action with its command and expected result.
+- Use a table only for entries looked up by a key, with at most four columns, at most 160 visible characters per cell, and no empty cells.
+- Sort every table by its key. Place behavior that does not fit a cell below the table or in a linked section.
+- Write headings of one to eight words that name a task or thing. Do not use bold text as a heading.
+- Preserve the slug of every linked heading. If you rename or move a linked heading, place `<a id="old-slug"></a>` on the line before it.
+
+### Content and style
+
+- Start warnings with `**Warning:**`, place them before the step they concern, and state the condition, consequence, and action.
+- State every limit with its value, unit, whether it is inclusive, what happens beyond it, and the setting that changes it.
+- Keep each fact in one home (listed below) and link to it elsewhere. Write a default only at its home, except in the short settings table in [README.md](README.md) or a one-sentence repeat of a condition whose neglect loses data or opens access.
+- Delete padding: omit any sentence without which no reader would set, do, expect, or diagnose anything differently.
+- Omit history from guides unless the reader's version changes what they must do; then name the version.
+- Do not copy version numbers pinned in a manifest or workflow; name the file instead. The Go version lines checked by `scripts/toolchain-check.sh` are the only exception.
+- Give every code block a language tag, no prompt character, and one task. Explain placeholders next to the block.
+- Put settings, commands, fields, codes, and error text verbatim in code style. Name the product "AxiomEngine", the binary `axiom-server`, and the image and module `axiom-engine`.
+- Address the reader in the present tense using "must", "can", and "do not". Omit "please", "simply", "just", "easily", and "note that".
+- Do not add new URLs. Keep an existing external link while the sentence it supports remains, and always keep the two course URLs in [evaluation/quality/README.md](evaluation/quality/README.md).
+
+### Fact homes
+
+| Topic | Home |
+| --- | --- |
+| Checks before a pull request, commit rules, release steps, writing rules | [CONTRIBUTING.md](CONTRIBUTING.md) |
+| Headers, caller auth, client address rules, status codes, `Retry-After`, idempotency, response contract, stream events | [docs/api.md](docs/api.md) |
+| Image and archive verification, probes, shutdown order and formula, token rotation, Redis keys and rollback, log records and fields | [docs/deployment.md](docs/deployment.md) |
+| Incident steps, planner panics, native library exit codes, curriculum rollout, spans, receiver retention | [docs/operations.md](docs/operations.md) |
+| Listener differences, trailers, responses sent before the application runs | [docs/configuration.md](docs/configuration.md#http-listener) |
+| MCP tools, stdio lifecycle, remote request rules | [docs/mcp.md](docs/mcp.md) |
+| Pipeline stages, breaker constants, upstream error classes, metric names, labels, and buckets | [docs/architecture.md](docs/architecture.md) |
+| Provider selection, Bedrock region, AWS credentials, prompt budget | [docs/configuration.md](docs/configuration.md) |
+| Remote MCP settings | [docs/configuration.md](docs/configuration.md#remote-mcp-endpoint) |
+| Setting names, defaults, bounds, scopes, and which command reads each setting | [docs/configuration.md](docs/configuration.md) |
+| Test suites, code regeneration, CI jobs | [docs/development.md](docs/development.md) |
+| Tool and action versions | `tools/go.mod`, `Makefile`, `.github/workflows/` |
+| Trace content: consent table, receivers, attributes, 32 KiB cap, separate copies | [docs/configuration.md](docs/configuration.md#content-capture) |
+| Trust boundaries and private vulnerability reporting | [SECURITY.md](SECURITY.md) |
+| Tuple model, naming, validation rules, limits, cognitive states, and algorithm | [docs/knowledge-graph.md](docs/knowledge-graph.md) |
+| Version changelog entries | [CHANGELOG.md](CHANGELOG.md) |
 
 ## Releasing
 
@@ -107,12 +161,13 @@ Repository releases are automated through `.github/workflows/release.yml`.
 
 ### Release workflow
 
-1. **Dry-run verification**: Before tagging a release, execute a manual dry run. Trigger the `Release` workflow via `workflow_dispatch` with `dry_run: true` (the default). Verify that the `Verify release` job and both native platform builds, including their container smoke tests, succeed without publishing images or creating a GitHub release.
-2. **Tag creation**: Create and push an annotated Git tag with a `v*` prefix (for example, `v0.1.0`) pointing to a commit on `main`. The release workflow verifies that the tag commit is an ancestor of `origin/main` (`git merge-base --is-ancestor "$GITHUB_SHA" origin/main`).
-3. **Publication**: Tag pushes automatically initiate the release pipeline. Manual publication via `workflow_dispatch` with `dry_run: false` is also supported, but requires a `v*` tag whose commit is an ancestor of `main`; manual publishing from an unmerged branch is rejected.
+1. **Dry-run verification**: before tagging a release, trigger the `Release` workflow via `workflow_dispatch` with `dry_run: true` (the default). Confirm that `Verify release` and both native platform builds, including container smoke tests, pass without publishing images or creating a GitHub release.
+2. **Tag creation**: create and push an annotated Git tag with a `v*` prefix (for example, `v0.1.0`) on a commit in `main`. The workflow verifies that the tag commit is an ancestor of `origin/main` (`git merge-base --is-ancestor "$GITHUB_SHA" origin/main`).
+3. **Publication**: pushing the tag starts publication automatically. Manual publication via `workflow_dispatch` with `dry_run: false` also works, but requires a `v*` tag whose commit is an ancestor of `main`; unmerged branches are rejected.
 
 ### Protected settings
 
-Publishing jobs target the protected `release` GitHub environment. Configure repository settings before publishing:
-- Configure the `release` environment deployment policy to allow only selected tags matching `v*`.
-- Configure repository tag protection rulesets to restrict tag creation to authorized administrators and maintainers.
+Publishing jobs target the protected `release` GitHub environment. Configure these repository settings before publishing:
+
+- Restrict the `release` environment deployment policy to selected tags matching `v*`.
+- Add repository tag protection rulesets so only authorized administrators and maintainers can create tags.
