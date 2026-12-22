@@ -66,13 +66,14 @@ Exceeding `RATE_LIMIT_MAX` within `RATE_LIMIT_WINDOW` returns HTTP 429 Too Many 
 }
 ```
 
+With the shared Redis limiter, `Retry-After` on an IP or tenant rejection is the number of whole seconds until a retry can be admitted, provided no other request uses the budget first.
+
 Responses passing IP admission carry `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset`. Public health probes, Swagger documentation, enabled Prometheus metrics, and CORS preflight bypass IP and tenant budgets.
 
 With [shared tenant quotas](configuration.md#shared-tenant-quotas) enabled:
 - Each admitted graph read, JSON plan attempt (including replay), or SSE plan request consumes one tenant unit. Each stream or multi-topic plan consumes a single unit.
 - An IP rejection consumes zero tenant units. A tenant rejection retains the IP charge and IP headers and returns the same HTTP 429 envelope with `Retry-After`.
 - Once admitted, client errors, cancellation, and provider failures retain their charges.
-- With Redis, `Retry-After` is the whole seconds until a retry can be admitted, provided no other request uses the budget first.
 - A tenant storage failure returns HTTP 503 `service_unavailable` with details `rate limit storage temporarily unavailable`, `Retry-After: 1`, and the admitted IP headers.
 
 ---
@@ -139,6 +140,7 @@ Unknown topic values echoed in validation error details follow bounded quoting r
 
 #### Details and Retry-After by status
 
+- **400 `bad_request`, 404, 405, 413 and 431**: details `Bad Request`, `Not Found`, `Method Not Allowed`, `Request Entity Too Large` and `Request Header Fields Too Large`; no `Retry-After`.
 - **400 `invalid_idempotency_key`**: details `Idempotency-Key must contain 1 to 255 visible ASCII characters`; no `Retry-After`.
 - **401 `unauthorized`**: details `missing or invalid internal token` (shared mode) or `missing or invalid access token` with `WWW-Authenticate: Bearer` (verified mode); no `Retry-After`.
 - **403 `insufficient_scope`**: details `access token lacks the required scope` with `WWW-Authenticate: Bearer error="insufficient_scope", scope="<scope>"`; no `Retry-After`.
@@ -153,10 +155,10 @@ Unknown topic values echoed in validation error details follow bounded quoting r
 - **502 `bad_gateway`**: details `model returned no usable item` (unparseable reply or no item for a requested topic) or `upstream reasoning failed` (other model provider failures); no `Retry-After`.
 - **503 `service_unavailable`**:
   - Shared storage unavailable: `Retry-After: 1`; details `rate limit storage temporarily unavailable` (Redis rate-limit or tenant quota storage) or `request storage temporarily unavailable` (Redis idempotency storage).
-  - Circuit breaker open: `Retry-After: 15`, details `reasoning temporarily unavailable` (`Retry-After: 1` while half-open and probe requests are in flight).
+  - Circuit breaker open after consecutive upstream failures: `Retry-After: 15`, details `reasoning temporarily unavailable` (`Retry-After: 1` while half-open and probe requests are in flight).
   - Concurrency limit reached (`LLM_QUEUE_TIMEOUT` exceeded): `Retry-After: 1`, details `reasoning temporarily unavailable`.
-  - Upstream throttling: `Retry-After: 5`, details `upstream throttled`.
-  - Server shutting down: `Retry-After: 1`, details `server shutting down`.
+  - Upstream capacity limit or rate throttling: `Retry-After: 5`, details `upstream throttled`.
+  - In-flight request canceled during graceful shutdown: `Retry-After: 1`, details `server shutting down`.
 - **504 `gateway_timeout`**: details `reasoning exceeded deadline`; no `Retry-After`.
 
 404, 405, and 501 can occur on any path. Swagger 2.0 attaches responses only to declared operations, so these three appear here and not in `docs/swagger.yaml`.
@@ -173,10 +175,10 @@ All HTTP endpoints (`/livez`, `/readyz`, `/health`, `/swagger/*`, and all `/api/
 - **413 Payload Too Large**: Request body exceeds 64 KiB (`payload_too_large`, no `Retry-After`).
 - **431 Request Header Fields Too Large**: Inbound request headers exceed the server limit (`request_header_fields_too_large`, no `Retry-After`).
 
-Protected `/api/v1/*` routes also share these responses (probes `/livez`, `/readyz`, `/health` and `/swagger/*` bypass authentication and rate limiting and never return 401, 403, or 429; probes do not list 500):
+Protected `/api/v1/*` routes also share these responses (probes `/livez`, `/readyz`, `/health` and `/swagger/*` bypass authentication and rate limiting and never return 401, 403, or 429):
 - **401 Unauthorized**: Missing or invalid credentials for the configured mode (`unauthorized`, no `Retry-After`).
 - **403 Forbidden**: Verified access token lacks the route's required scope (`insufficient_scope`, no `Retry-After`: `plan:generate` for adaptive-plan routes; `graph:read` for topic and cognitive-graph routes).
-- **408 Request Timeout** (additional cause): Client canceled the request (`request_timeout`, details `request canceled`, no `Retry-After`).
+- **408 Request Timeout** (additional cause): Client canceled an adaptive-plan request, or any request while its verified token was being checked (`request_timeout`, details `request canceled`, no `Retry-After`).
 - **429 Too Many Requests**: IP budget or enabled tenant budget exceeded (`rate_limit_exceeded`, details `too many requests`, `Retry-After` in whole seconds).
 - **500 Internal Server Error**: Unexpected internal failure or recovered panic (`internal_error`, no `Retry-After`; details `Internal Server Error` for route errors, or `reasoning failed` for pipeline errors on adaptive-plan routes).
 
@@ -195,7 +197,7 @@ The three health probes verify local process state without authentication, rate 
 
 #### Responses
 
-Inherits the all-endpoint [Common Responses](#common-responses) (400, 408, 413, 431). Does not return 401, 403, 429, or 500.
+Inherits the all-endpoint [Common Responses](#common-responses) (400, 408, 413, 431). The probes never return 401, 403 or 429.
 
 - **200 OK**: `{"status":"ok"}` — process is alive and operational (`/livez`, `/health`) or ready to receive traffic (`/readyz`).
 - **503 Service Unavailable** (`/readyz` only): `{"status":"draining"}` during shutdown draining. `/livez` and `/health` never return 503.
@@ -247,14 +249,14 @@ Supplying `Idempotency-Key` enables replay of successful HTTP 200 responses for 
 
 #### Validation Rules
 
-- **Strict JSON**: The body must be a single JSON object matching the schema. Invalid JSON (`request body must be valid JSON`), non-object bodies (`request body must be a JSON object`), trailing data (`request body must contain exactly one JSON value`), schema or range errors (`request body must match the JSON schema`), unknown fields (`unknown field "KEY"`), duplicate keys at any depth (`duplicate field "KEY"`), and case mismatches return HTTP 400 `invalid_request_body`.
+- **Strict JSON**: The body must be a single JSON object matching the schema. Missing or invalid JSON (`request body must be valid JSON`), non-object bodies (`request body must be a JSON object`), trailing data (`request body must contain exactly one JSON value`), schema or range errors (`request body must match the JSON schema`), unknown fields (`unknown field "KEY"`), duplicate keys at any depth (`duplicate field "KEY"`), and case mismatches return HTTP 400 `invalid_request_body`.
   - Field names in error details are capped at 64 runes plus an ellipsis.
   - When a `charset` parameter is present on `Content-Type`, only case-insensitive `utf-8` is accepted; empty or other charsets return HTTP 415.
-- **`Idempotency-Key`** (optional): Must contain 1 to 255 visible ASCII characters (`0x21`–`0x7E`) without surrounding or embedded whitespace. Invalid values return HTTP 400 `invalid_idempotency_key` with details `Idempotency-Key must contain 1 to 255 visible ASCII characters`.
+- **`Idempotency-Key`** (optional): Must contain 1 to 255 visible ASCII characters (`0x21`–`0x7E`) without surrounding or embedded whitespace. Invalid values or a repeated header return HTTP 400 `invalid_idempotency_key` with details `Idempotency-Key must contain 1 to 255 visible ASCII characters`.
 - **`student_id` and `course_id`** (optional): When provided, each must match `^[A-Za-z0-9._:-]{1,128}$`.
 - **`failed_topics`** (required): Array of 1 to `MAX_FAILED_TOPICS` unique non-null strings (`failed_topics must not contain null elements`; see [Configuration](configuration.md#environment-variables)).
   - Topics resolve canonically across case, whitespace, and Unicode composition ([Node Naming](knowledge-graph.md#node-naming)) and are deduplicated in request order before checking `MAX_FAILED_TOPICS`.
-  - Responses and upstream model recommendations resolve canonically, deduplicate, and return authoritative stored graph node names. Unknown topics return HTTP 422 `validation_error`.
+  - Responses use the stored graph node names. Model recommendations are matched canonically, deduplicated and mapped to those names. Unknown topics return HTTP 422 `validation_error`.
 - **`mastered_topics`** (optional): Array of at most `MAX_MASTERED_TOPICS` unique non-null strings listing concepts already mastered by the learner (`mastered_topics must not contain null elements`).
   - Topics resolve canonically and deduplicate in request order before checking `MAX_MASTERED_TOPICS`. Unknown topics return HTTP 422 `validation_error`, and exceeding `MAX_MASTERED_TOPICS` returns HTTP 400 `validation_error`.
   - Any topic in both `failed_topics` and `mastered_topics` returns HTTP 400 `validation_error` (`a topic must not be both failed and mastered: "TOPIC"`).
@@ -295,12 +297,15 @@ Adaptive plan items and learning resources follow an output validation and sanit
   - The service returns the URL re-encoded: disallowed path, query, or fragment characters are percent-encoded (for example `"` becomes `%22`, `<` becomes `%3C`, and a space becomes `%20`), while existing `%XX` escapes stay intact.
   - The 2048-character limit applies to the re-encoded URL, so a long path with many non-ASCII characters can be dropped. Resources failing any URL rule are dropped.
 - **Resource Types**: Normalized to lowercase and restricted to modalities matching `vark_profile`; mismatched or unrecognized types are dropped:
-  - `visual`: `video`, `diagram`, `infographic`; `auditory`: `podcast`, `lecture`, `audio-course`.
-  - `read_write`: `article`, `textbook`, `documentation`; `kinesthetic`: `exercise`, `lab`, `coding-challenge`.
-- **Resource Count**: Each plan item holds 0 to 3 resources (`maxItems: 3`). Excess valid resources beyond the first 3 are dropped, emitting a `stage.output` warning with `request_id` and `resources_dropped`.
+  - `visual`: `video`, `diagram`, `infographic`.
+  - `auditory`: `podcast`, `lecture`, `audio-course`.
+  - `read_write`: `article`, `textbook`, `documentation`.
+  - `kinesthetic`: `exercise`, `lab`, `coding-challenge`.
+- **Resource Count**: Each plan item holds 0 to 3 resources (`maxItems: 3`). When an item has more than 3 valid resources, the first 3 are kept and the rest are dropped.
+- **Dropped Resources**: When the URL, type or count rule drops at least one resource, the service logs a `stage.output` warning with `request_id` and `resources_dropped`.
 - **Resource Link Reachability**: When `RESOURCE_LINK_CHECK=true`, the service checks each distinct sanitized URL once per plan request before graph validation, trying `HEAD` first and falling back to `GET` with `Range: bytes=0-0` on HTTP 405 or 501.
   - A final HTTP 2xx keeps every occurrence in original order. Other statuses, timeouts (including while queued), connection refusals, excess redirects (`>3`), and invalid or non-public destinations drop every occurrence; items remain usable with an empty `resources` list.
-  - `_meta.resources_unreachable` counts individual occurrences removed by reachability checks (omitted when zero); output-policy removals are counted separately. When `RESOURCE_LINK_CHECK=false`, no outbound requests run and response bytes are unchanged.
+  - `_meta.resources_unreachable` counts individual occurrences removed by reachability checks (omitted when zero); output-policy removals are counted separately. When `RESOURCE_LINK_CHECK=false` (see [Configuration](configuration.md#environment-variables)), no outbound requests run and response bytes are unchanged.
 - **Titles and Explanations**: Whitespace runs collapse to one space, leading and trailing whitespace is removed, and invalid UTF-8 bytes become U+FFFD. Titles are limited to 200 Unicode code points and explanations to 1,000. Without `PRESERVE_DISPLAY_JOINS=true`, the service strips other control and format characters (`Cc`, `Cf`) and truncates at code-point boundaries.
 - **Opt-In Display Joins**: With `PRESERVE_DISPLAY_JOINS=true`, the service removes other `Cc` and `Cf` characters (including bidi controls) and returns the longest prefix of complete extended grapheme clusters within the code-point limit ending in neither a space nor a ZWNJ, using Unicode 17.0.0 data ([Unicode Text Segmentation](https://www.unicode.org/reports/tr29/tr29-47.html)).
   - If no eligible cluster fits, or a title or explanation cleans to empty, the field is returned as `""` and the item or resource still follows all other validation rules.
@@ -308,7 +313,7 @@ Adaptive plan items and learning resources follow an output validation and sanit
   - U+200D (ZWJ) is kept after a virama following a same-script letter (optional marks between letter and virama); U+200C is also kept after that virama when a same-script letter immediately follows ([Unicode Security Mechanisms](https://www.unicode.org/reports/tr39/tr39-32.html#Limited_Contexts_for_Joining_Controls)).
   - U+200D is kept between extended pictographs, with optional grapheme extenders such as a skin tone modifier or variation selector before the joiner.
   - Intervening whitespace and removed controls break joiner contexts. When a cluster would end the field with a space or with a ZWNJ whose following letter is outside the limit, the service cuts before that cluster.
-- **Client Text-Rendering Duty**: Clients must render `title` and `explanation` as plain text, not raw HTML or unescaped markup, to prevent injection and XSS. Escape URLs inside HTML attributes; RFC 3986 sub-delimiters such as `'` are returned unencoded.
+- **Client Text-Rendering Duty**: Clients must render `title` and `explanation` as plain text, not raw HTML or unescaped markup, to prevent injection and XSS. Escape URLs inside HTML attributes: `'` is returned as `%27`, but other RFC 3986 sub-delimiters such as `&` are returned unencoded.
 
 #### Example
 
@@ -428,6 +433,8 @@ Every event frame terminates with an empty line (`\n\n`) and flushes immediately
 
 Emitted as each topic completes downstream generation. Completion order reflects asynchronous execution and can differ from request order. Duplicate topics produce one call and one event.
 
+`data` is a JSON object with these fields:
+
 - `topic`: Canonical topic name string.
 - `index`: Zero-based index of the topic's first occurrence in `failed_topics` after canonical comparison.
 - `items_generated`: Count of study items generated for this topic (`0` if topic generation failed).
@@ -451,6 +458,8 @@ data: {"student_id":"student-42","course_id":"cs101","items":[{"topic":"Function
 ##### `event: error`
 
 Emitted when the reasoning pipeline fails after streaming begins (for example upstream failure, invalid model output, throttling, circuit breaker trip, or deadline expiration).
+
+`data` is a JSON object with these fields:
 
 - `error`: Error code string (such as `bad_gateway`, `service_unavailable`, or `gateway_timeout`).
 - `details`: Human-readable error description.
