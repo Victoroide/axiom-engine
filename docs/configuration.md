@@ -99,6 +99,8 @@ The `IDEMPOTENCY_TTL` period starts when a response completes successfully. It d
 | `MAX_MASTERED_TOPICS` | `100` | Positive integer. Maximum unique mastered topics accepted in a single adaptive plan, cognitive graph or next-topics request. |
 
 - On a queue timeout the JSON plan route returns HTTP 503 `service_unavailable` with `Retry-After: 1`. See [Queue Saturation](operations.md#queue-saturation).
+- A plan runs at most `LLM_MAX_CONCURRENCY` topics at once. With a limit below the number of topics, the remaining topics start as earlier ones finish. The plan takes longer, and if it does not fit in `REQUEST_TIMEOUT` it ends with HTTP 504. While it runs, other plans can reach `LLM_QUEUE_TIMEOUT`, and so can its own remaining topics.
+- Keep `LLM_QUEUE_TIMEOUT` plus `LLM_TIMEOUT` within `REQUEST_TIMEOUT`. Otherwise the request deadline can cut a call that waited for a permit, and the circuit breaker counts it as a failure.
 - The byte limits are explained in [Curriculum prompt budget](#curriculum-prompt-budget).
 
 ### Response and resource link settings

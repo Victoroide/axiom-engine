@@ -11,8 +11,8 @@ Each process has one in-memory circuit breaker (`gobreaker`) for its configured 
 - The breaker stays `Open` for 15 seconds.
 - A topic acquires a concurrency permit before it checks the breaker. If the breaker is still open then, it rejects the topic without dispatching the planner. The JSON plan route returns HTTP 503 `service_unavailable` with `Retry-After: 15`.
 - If `LLM_QUEUE_TIMEOUT` expires first while the request is active, the route returns HTTP 503 `service_unavailable` with `Retry-After: 1` for [queue saturation](#queue-saturation).
-- The breaker excludes four errors from its counts: cancellation (`context.Canceled`), unusable model output (`ErrInvalidOutput`), provider rejection (`ErrUpstreamRejected`) and a recovered planner panic received while the call context is active (`ErrPlannerPanic`). An excluded outcome in `Half-Open` frees a probe slot without advancing recovery.
-- After the 15 seconds, the breaker enters `Half-Open` and allows two probe requests. If both succeed, it returns to `Closed`. If either fails, it trips to `Open` for another 15 seconds.
+- The breaker excludes five errors from its counts: cancellation (`context.Canceled`), unusable model output (`ErrInvalidOutput`), provider rejection (`ErrUpstreamRejected`), a recovered planner panic received while the call context is active (`ErrPlannerPanic`), and a call that `REQUEST_TIMEOUT` ends before `LLM_TIMEOUT` because its topic started only after others of its plan had finished (`errLateTopicCut`). An excluded outcome in `Half-Open` frees a probe slot without advancing recovery.
+- After the 15 seconds, the breaker enters `Half-Open` and allows two probe requests. If both succeed, it returns to `Closed`. If either fails, it trips to `Open` for another 15 seconds. While the breaker is half-open, a plan sends one topic at a time, so the first plan after an outage takes longer. If its topics then do not fit in `REQUEST_TIMEOUT`, the plan ends with HTTP 504, and a later plan recovers.
 - While the breaker is half-open and both probe slots are taken, the JSON plan route returns HTTP 503 `service_unavailable` with `Retry-After: 1`.
 
 ### Telemetry Signals
@@ -258,7 +258,7 @@ The reasoning pipeline produces the following span hierarchy for `POST /api/v1/a
 - **Server span**: Named after the HTTP method and parameterized route template (for example, `POST /api/v1/adaptive-plan` or `GET /api/v1/tutor/student/:student_id/cognitive-graph`). Tagged with `http.request.method`, `http.route`, `http.response.status_code`, and `request_id`. Unknown HTTP methods are normalized to `http.request.method="_OTHER"`, their span is named `HTTP`, and the raw method is preserved in `http.request.method_original`. HTTP 5xx responses mark the span with status `Error` and error classification.
 - **`plan.validate`**: Measures incoming payload validation and topic graph membership checks. Failures record `error.type="validation_error"`.
 - **`plan.subgraph`**: Measures local bidirectional subgraph extraction around failed topics.
-- **`plan.topic`**: Spawned for each requested topic during concurrent fan-out. Tagged with:
+- **`plan.topic`**: Spawned for each requested topic during concurrent fan-out. While the breaker is not closed, a failed topic ends the plan before its later topics get a span. Tagged with:
   - `axiom.topic`: Name of the evaluated topic.
   - `axiom.topic.index`: Original index of the topic in the request.
   - `axiom.queue_wait_ms`: Duration in milliseconds spent waiting in the concurrency semaphore queue.
