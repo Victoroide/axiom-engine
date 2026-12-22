@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- Ask Redis again at startup when an answer takes longer than 500 ms, until the check has used its 3 seconds, so a short pause of Redis or its host during a rollout no longer ends startup with `redis startup ping failed`. This applies to the HTTP API with `REDIS_URL` and to `axiom-server mcp-http`. A refused connection, an error reply and a Redis that is slow for the whole 3 seconds still end startup with exit code 1, and the Redis limits for requests do not change.
+
 ## [0.3.0] - 2026-12-22
 
 **Upgrade considerations:**

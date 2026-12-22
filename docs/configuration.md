@@ -63,7 +63,9 @@ The `IDEMPOTENCY_TTL` period starts when a response completes successfully. It d
 - IPv6 addresses in the same `/64` subnet share a single bucket. See [Rate Limiting](api.md#rate-limiting).
 - When `REDIS_URL` is unset, budgets and idempotency records are held in memory per process replica and are never shared across instances. An in-memory sliding window is evaluated per process replica.
 - When `REDIS_URL` is configured, sliding-window rate limit counters and adaptive plan idempotency records are stored in Redis under the `axiom:` prefix. Replicas share quotas and responses, and Redis whole-second sliding windows enforce `RATE_LIMIT_WINDOW` across all of them.
-- The startup ping is bounded by 3 seconds. The Redis client does not retry. It waits at most 1 second to connect and at most 500 ms for each read and each write.
+- Startup checks Redis for at most 3 seconds, a fixed limit. If an answer takes too long, the service asks again within that time. When the 3 seconds are over, or on any other failure, startup ends with exit code 1.
+- After startup the Redis client does not repeat a command. It tries to open a connection up to 5 times by default, 100 ms apart. The parameters `dialer_retries` and `dialer_retry_timeout` in `REDIS_URL` change the count and the pause.
+- Each connection attempt takes at most 1 second, and each read and each write at most 500 ms, also during the startup check. No setting changes these three limits. A request fails with HTTP 503 `service_unavailable` when a read or write exceeds its limit or no connection attempt succeeds.
 - Pending idempotency reservations are leased for `REQUEST_TIMEOUT + 3s`. Successful responses are retained for `IDEMPOTENCY_TTL`.
 - Connection error logs omit credentials and URLs.
 
