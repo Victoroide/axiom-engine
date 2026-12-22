@@ -12,6 +12,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - List the required fields and the allowed `vark_profile` and `resource_type` values in the OpenAPI schema, so generated clients treat every response field the server always returns as present and offer only the accepted learning styles and resource types. The server behaves as before.
 - Stop `/api/v1/topics`, `/api/v1/topics/{topic}/path`, and `/api/v1/tutor/student/{student_id}/cognitive-graph` reads when the request context is canceled, returning HTTP 408 `request_timeout` (`request canceled`) on peer cancellation and HTTP 503 `service_unavailable` (`server shutting down`, `Retry-After: 1`) when shutdown cancels requests still in progress.
 - Stop reporting a canceled request as a Redis failure in the shared rate limiter and tenant quotas, over HTTP and remote MCP. A client cancellation returns HTTP 408 `request_timeout` (`request canceled`) and a shutdown returns HTTP 503 `service_unavailable` (`server shutting down`, `Retry-After: 1`), without a `storage.failed` record. Redis failures are still recorded, and keep their response while the request is active.
+- Report a request that the HTTP parser rejects, such as an oversized body, with the same status in the response, the access log and the request metrics when the IP limiter also refuses it, and omit `Retry-After`. Before, an HTTP 413 response could carry `Retry-After` and be recorded as 429 or 503. Charging of the IP budget does not change.
 
 ## [0.2.0] - 2026-12-22
 

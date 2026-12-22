@@ -339,7 +339,7 @@ func registerAPI(app *fiber.App, cfg config.Config, deps Dependencies, logger *s
 		limitConfig.Storage = admission.storage
 		limitConfig.LimiterMiddleware = admission.redisWindow
 	}
-	limit := limiter.New(limitConfig)
+	limit := keepParserAnswer(limiter.New(limitConfig))
 	verified := verifiedAccess{verifier: cfg.VerifiedAuth, limit: limit}
 	if cfg.TenantQuota != nil {
 		verified.admission = admission
@@ -455,6 +455,28 @@ func newErrorHandler(logger *slog.Logger) fiber.ErrorHandler {
 			c.Set("X-Request-ID", uuid.NewString())
 		}
 		return c.Status(status).JSON(domain.ErrorResponse{Error: code, Details: message})
+	}
+}
+
+// parserRejected reports whether the HTTP parser has already rejected the
+// request. The parser seeds its error status before replaying Use middleware
+// and writes the answer when the middleware returns.
+func parserRejected(c fiber.Ctx) bool { return c.Response().StatusCode() >= 400 }
+
+// keepParserAnswer lets limit charge a request that the parser rejected, but
+// discards its refusal. The answer is the parser's, so the records must show
+// that status, and waiting does not make the request acceptable. The trace
+// reads its error type from the body.
+func keepParserAnswer(limit fiber.Handler) fiber.Handler {
+	return func(c fiber.Ctx) error {
+		if !parserRejected(c) {
+			return limit(c)
+		}
+		status := c.Response().StatusCode()
+		err := limit(c)
+		c.Status(status).Response().Header.Del(fiber.HeaderRetryAfter)
+		c.Response().ResetBody()
+		return err
 	}
 }
 
