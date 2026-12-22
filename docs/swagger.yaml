@@ -95,6 +95,50 @@ definitions:
     required:
     - status
     type: object
+  domain.NextTopicsRequest:
+    properties:
+      limit:
+        default: 20
+        description: Limit is the number of topics to return, from 1 to 100. The default
+          is 20.
+        example: 20
+        maximum: 100
+        minimum: 1
+        type: integer
+      mastered_topics:
+        description: |-
+          MasteredTopics lists what the learner knows. Mastering a topic does not
+          imply mastery of its prerequisites.
+        example:
+        - Variables
+        - Objects
+        - Classes
+        items:
+          type: string
+        type: array
+      target_topics:
+        description: |-
+          TargetTopics limits the search to these goals and their prerequisites.
+          Empty means the whole curriculum.
+        example:
+        - Design Patterns
+        items:
+          type: string
+        type: array
+    type: object
+  domain.NextTopicsResponse:
+    properties:
+      topics:
+        items:
+          $ref: '#/definitions/domain.Topic'
+        type: array
+      total:
+        example: 2
+        type: integer
+    required:
+    - topics
+    - total
+    type: object
   domain.PipelineMeta:
     properties:
       items_after_validation:
@@ -742,7 +786,8 @@ paths:
           schema:
             $ref: '#/definitions/domain.ErrorResponse'
         "408":
-          description: Request Timeout
+          description: Request not read within the 10 s read timeout, or canceled
+            by the client
           headers:
             X-Request-ID:
               description: Resolved request correlation identifier
@@ -948,7 +993,8 @@ paths:
           schema:
             $ref: '#/definitions/domain.ErrorResponse'
         "408":
-          description: Request Timeout
+          description: Request not read within the 10 s read timeout, or canceled
+            by the client
           headers:
             X-Request-ID:
               description: Resolved request correlation identifier
@@ -1087,7 +1133,8 @@ paths:
           schema:
             $ref: '#/definitions/domain.ErrorResponse'
         "408":
-          description: Request Timeout
+          description: Request not read within the 10 s read timeout, or canceled
+            by the client
           headers:
             X-Request-ID:
               description: Resolved request correlation identifier
@@ -1188,6 +1235,205 @@ paths:
       - InternalToken: []
       - BearerAuth: []
       summary: Get a topic's prerequisite path
+      tags:
+      - Curriculum
+  /api/v1/topics/next:
+    post:
+      consumes:
+      - application/json
+      description: A topic is returned when it is not mastered and all its direct
+        prerequisites are. Mastering a topic does not master its prerequisites. Topics
+        with the most unmastered direct dependents come first, then topics by name.
+        The order is a fixed order, not advice on learning. The service stores nothing
+        about the learner. An Idempotency-Key header has no effect. Verified mode
+        requires the graph:read scope.
+      operationId: getNextTopics
+      parameters:
+      - description: Mastered topics, optional target topics and a limit
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/domain.NextTopicsRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          headers:
+            X-RateLimit-Limit:
+              description: Maximum requests per IP window
+              type: integer
+            X-RateLimit-Remaining:
+              description: Requests remaining in the IP window
+              type: integer
+            X-RateLimit-Reset:
+              description: Seconds until the IP window resets
+              type: integer
+            X-Request-ID:
+              description: Resolved request correlation identifier
+              type: string
+          schema:
+            $ref: '#/definitions/domain.NextTopicsResponse'
+        "400":
+          description: Bad Request
+          headers:
+            X-RateLimit-Limit:
+              description: Maximum requests per IP window
+              type: integer
+            X-RateLimit-Remaining:
+              description: Requests remaining in the IP window
+              type: integer
+            X-RateLimit-Reset:
+              description: Seconds until the IP window resets
+              type: integer
+            X-Request-ID:
+              description: Resolved request correlation identifier
+              type: string
+          schema:
+            $ref: '#/definitions/domain.ErrorResponse'
+        "401":
+          description: Missing or invalid credentials
+          headers:
+            WWW-Authenticate:
+              description: Bearer challenge in verified mode
+              type: string
+            X-Request-ID:
+              description: Resolved request correlation identifier
+              type: string
+          schema:
+            $ref: '#/definitions/domain.ErrorResponse'
+        "403":
+          description: Verified access token lacks graph:read
+          headers:
+            WWW-Authenticate:
+              description: Bearer challenge in verified mode
+              type: string
+            X-Request-ID:
+              description: Resolved request correlation identifier
+              type: string
+          schema:
+            $ref: '#/definitions/domain.ErrorResponse'
+        "408":
+          description: Request not read within the 10 s read timeout, or canceled
+            by the client
+          headers:
+            X-Request-ID:
+              description: Resolved request correlation identifier
+              type: string
+          schema:
+            $ref: '#/definitions/domain.ErrorResponse'
+        "413":
+          description: Request Entity Too Large
+          headers:
+            X-RateLimit-Limit:
+              description: Maximum requests per IP window
+              type: integer
+            X-RateLimit-Remaining:
+              description: Requests remaining in the IP window
+              type: integer
+            X-RateLimit-Reset:
+              description: Seconds until the IP window resets
+              type: integer
+            X-Request-ID:
+              description: Resolved request correlation identifier
+              type: string
+          schema:
+            $ref: '#/definitions/domain.ErrorResponse'
+        "415":
+          description: Unsupported Media Type
+          headers:
+            X-RateLimit-Limit:
+              description: Maximum requests per IP window
+              type: integer
+            X-RateLimit-Remaining:
+              description: Requests remaining in the IP window
+              type: integer
+            X-RateLimit-Reset:
+              description: Seconds until the IP window resets
+              type: integer
+            X-Request-ID:
+              description: Resolved request correlation identifier
+              type: string
+          schema:
+            $ref: '#/definitions/domain.ErrorResponse'
+        "422":
+          description: Unknown curriculum topic
+          headers:
+            X-RateLimit-Limit:
+              description: Maximum requests per IP window
+              type: integer
+            X-RateLimit-Remaining:
+              description: Requests remaining in the IP window
+              type: integer
+            X-RateLimit-Reset:
+              description: Seconds until the IP window resets
+              type: integer
+            X-Request-ID:
+              description: Resolved request correlation identifier
+              type: string
+          schema:
+            $ref: '#/definitions/domain.ErrorResponse'
+        "429":
+          description: IP or tenant rate limit exceeded
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying
+              type: integer
+            X-RateLimit-Limit:
+              description: Maximum requests per IP window
+              type: integer
+            X-RateLimit-Remaining:
+              description: Requests remaining in the IP window
+              type: integer
+            X-RateLimit-Reset:
+              description: Seconds until the IP window resets
+              type: integer
+            X-Request-ID:
+              description: Resolved request correlation identifier
+              type: string
+          schema:
+            $ref: '#/definitions/domain.ErrorResponse'
+        "431":
+          description: Request headers exceed the server limit
+          headers:
+            X-Request-ID:
+              description: Resolved request correlation identifier
+              type: string
+          schema:
+            $ref: '#/definitions/domain.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          headers:
+            X-Request-ID:
+              description: Resolved request correlation identifier
+              type: string
+          schema:
+            $ref: '#/definitions/domain.ErrorResponse'
+        "503":
+          description: Shared storage unavailable or server shutdown
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying
+              type: integer
+            X-RateLimit-Limit:
+              description: Maximum requests per IP window
+              type: integer
+            X-RateLimit-Remaining:
+              description: Requests remaining in the IP window
+              type: integer
+            X-RateLimit-Reset:
+              description: Seconds until the IP window resets
+              type: integer
+            X-Request-ID:
+              description: Resolved request correlation identifier
+              type: string
+          schema:
+            $ref: '#/definitions/domain.ErrorResponse'
+      security:
+      - InternalToken: []
+      - BearerAuth: []
+      summary: List the topics a learner can study next
       tags:
       - Curriculum
   /api/v1/tutor/student/{student_id}/cognitive-graph:

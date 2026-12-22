@@ -32,7 +32,7 @@ type NextTopicsRequest struct {
 	TargetTopics []string `json:"target_topics,omitempty" example:"Design Patterns"`
 
 	// Limit is the number of topics to return, from 1 to 100. The default is 20.
-	Limit *int `json:"limit,omitempty" example:"20"`
+	Limit *int `json:"limit,omitempty" minimum:"1" maximum:"100" default:"20" example:"20"`
 }
 
 // NextTopicsResponse lists topics that are not mastered and whose direct

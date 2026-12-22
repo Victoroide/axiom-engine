@@ -23,7 +23,7 @@ import (
 // @Failure 401 {object} domain.ErrorResponse "Missing or invalid credentials"
 // @Failure 403 {object} domain.ErrorResponse "Verified access token lacks graph:read"
 // @Header 401,403 {string} WWW-Authenticate "Bearer challenge in verified mode"
-// @Failure 408 {object} domain.ErrorResponse
+// @Failure 408 {object} domain.ErrorResponse "Request not read within the 10 s read timeout, or canceled by the client"
 // @Failure 413 {object} domain.ErrorResponse
 // @Failure 429 {object} domain.ErrorResponse "IP or tenant rate limit exceeded"
 // @Failure 431 {object} domain.ErrorResponse
@@ -61,7 +61,7 @@ func (h *Handler) handleTopics(c fiber.Ctx) error {
 // @Failure 401 {object} domain.ErrorResponse "Missing or invalid credentials"
 // @Failure 403 {object} domain.ErrorResponse "Verified access token lacks graph:read"
 // @Header 401,403 {string} WWW-Authenticate "Bearer challenge in verified mode"
-// @Failure 408 {object} domain.ErrorResponse
+// @Failure 408 {object} domain.ErrorResponse "Request not read within the 10 s read timeout, or canceled by the client"
 // @Failure 413 {object} domain.ErrorResponse
 // @Failure 422 {object} domain.ErrorResponse
 // @Failure 429 {object} domain.ErrorResponse "IP or tenant rate limit exceeded"
