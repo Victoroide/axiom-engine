@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- A repeated `Idempotency-Key` no longer generates a second plan because the in-memory replay store is full. Without `REDIS_URL`, newer requests with other keys could evict the reservation of a plan that was still running, so a retry ran the model again and returned a different plan. `IDEMPOTENCY_MAX_ENTRIES` now counts only stored responses. This affected all releases since 0.1.0.
+
 ## [0.3.1] - 2026-12-22
 
 **Upgrade considerations:**
