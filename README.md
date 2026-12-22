@@ -179,7 +179,7 @@ The server listens on `:8080` on all interfaces (`http://0.0.0.0:8080`). With `S
 
 ### Without a Model Account
 
-The topic, path and cognitive graph routes read only the in-memory graph, so they work without a model account. Set only `AXIOM_INTERNAL_TOKEN`, start the service, and call the [curriculum topic](#curriculum-topics) and [cognitive shadow graph](#cognitive-shadow-graph) routes. The plan routes call the model provider and need its credentials.
+The topic, path, next-topics and cognitive graph routes read only the in-memory graph, so they work without a model account. Set only `AXIOM_INTERNAL_TOKEN`, start the service, and call the [curriculum topic](#curriculum-topics) and [cognitive shadow graph](#cognitive-shadow-graph) routes. The plan routes call the model provider and need its credentials.
 
 ## Configuration Summary
 
@@ -378,6 +378,8 @@ curl -i "http://localhost:8080/api/v1/topics?q=poly" \
   -H "X-Internal-Token: $AXIOM_INTERNAL_TOKEN"
 ```
 
+List the topics a learner can study now with `POST /api/v1/topics/next`; the [API reference](docs/api.md#post-apiv1topicsnext) has the request and an example.
+
 Inspect the study-ordered prerequisite chain for a concept:
 
 ```sh
@@ -395,7 +397,7 @@ From an extracted archive, load the bundled library using the [archive setup](#r
 
 For a source build, copy `scripts/axiom-server-launch` beside the built `axiom-server` in `bin/`. Set `BAML_LIBRARY_PATH` to the full path of the library that `make native-baml` writes there (`libbaml_cffi.dylib` on macOS, `libbaml_cffi.so` on Linux) and `BAML_LIBRARY_DISABLE_DOWNLOAD=true`. Then run the launcher from that directory.
 
-The server exposes the tools `generate_study_plan`, `get_cognitive_graph`, `list_topics` and `get_topic_path` over JSON-RPC.
+The server exposes the tools `generate_study_plan`, `get_cognitive_graph`, `get_next_topics`, `list_topics` and `get_topic_path` over JSON-RPC.
 
 To enable OpenTelemetry tracing in MCP mode, set `TRACING_ENABLED=true` and configure the exporter endpoint:
 
