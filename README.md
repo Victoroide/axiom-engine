@@ -442,7 +442,7 @@ For diagnostic procedures and troubleshooting, see the [Operations Runbook](docs
 | Document | Contents |
 |---|---|
 | [API Reference](docs/api.md) | Authentication schemes, common headers, error envelopes and endpoint specifications |
-| [Architecture](docs/architecture.md) | Package layout, component topology, sequence diagrams, resilience parameters and design decisions |
+| [Architecture](docs/architecture.md) | Package layout, component topology, sequence diagrams, resilience parameters, metrics, tracing and design decisions |
 | [Configuration](docs/configuration.md) | Every environment variable and AWS credential resolution |
 | [Deployment](docs/deployment.md) | Multi-stage Docker build, non-root execution, compose configuration and operating instructions |
 | [Development](docs/development.md) | Prerequisites, make targets, BAML and Swagger generation, and test suite execution |
