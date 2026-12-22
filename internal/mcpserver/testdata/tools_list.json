@@ -1,0 +1,55 @@
+{
+  "generate_study_plan": {
+    "annotations": {
+      "destructiveHint": false,
+      "idempotentHint": false,
+      "openWorldHint": true,
+      "readOnlyHint": false,
+      "title": "Generate study plan"
+    },
+    "description": "Generate a study plan for failed curriculum topics",
+    "inputSchema": "sha256:fab80310863fd26dc637211b0085cffe9c577c5cd70884e3dc6bc1e58ba0db7d",
+    "name": "generate_study_plan",
+    "outputSchema": "sha256:ac69b7379b759de41617870e1c708c781a555b6fcd596d09f501e259d6bb2850",
+    "title": "Generate study plan"
+  },
+  "get_cognitive_graph": {
+    "annotations": {
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get cognitive graph"
+    },
+    "description": "Explore failed concepts and their prerequisite neighborhood",
+    "inputSchema": "sha256:ce062a2ede6f4b6221fcab6d81737f4cbfcbdba0bf505456269415906ed14683",
+    "name": "get_cognitive_graph",
+    "outputSchema": "sha256:d316cfbaab94e54f52ac8c1a862abf9297e8f6b02b04327086dead7cf71d6e08",
+    "title": "Get cognitive graph"
+  },
+  "get_topic_path": {
+    "annotations": {
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get topic path"
+    },
+    "description": "Get a topic's prerequisite chain in study order",
+    "inputSchema": "sha256:6e713f3c66c3f95ed0571affbc63c3f9a343ba69f5f42338c2a949691f0143ac",
+    "name": "get_topic_path",
+    "outputSchema": "sha256:53f3f4eae11a8aa39d9cbbab71091ba6b086f17c388883b86b108686a16c4528",
+    "title": "Get topic path"
+  },
+  "list_topics": {
+    "annotations": {
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "List topics"
+    },
+    "description": "List curriculum topics and direct prerequisites and dependents",
+    "inputSchema": "sha256:7ef3b856bf1e329c69bd03f320595653762ad8a291a3c595dfb1736f25b0fc62",
+    "name": "list_topics",
+    "outputSchema": "sha256:4e3e0ccac6ba0ee465982d03abd84abdb323ba9c5ff4c8999768f6e90f0e599f",
+    "title": "List topics"
+  }
+}
