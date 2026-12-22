@@ -260,6 +260,9 @@ func (s *ReasoningService) generateTopic(ctx context.Context, req TopicRequest) 
 		items []domain.PlanItem
 		err   error
 	}
+	if s.metrics != nil {
+		ctx = withTokenUsage(ctx, s.metrics.ObserveTokens)
+	}
 	results := make(chan result, 1)
 	call := s.metrics.StartCall()
 	go func() {
