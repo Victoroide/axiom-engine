@@ -36,7 +36,7 @@ func TestValidateGraphCommand(t *testing.T) {
 	if summary.Concepts != 23 || summary.Relations["depends_on"] != 17 || summary.Relations["is_a"] != 3 || len(summary.Roots) != 4 || len(summary.LongestChain) != 6 {
 		t.Fatalf("summary=%s", out.Bytes())
 	}
-	for _, args := range [][]string{{"validate-graph"}, {"validate-graph", "a", "b"}} {
+	for _, args := range [][]string{{"validate-graph"}, {"validate-graph", ""}, {"validate-graph", "a", "b"}} {
 		if err := run(args, &out); err == nil || !strings.Contains(err.Error(), "usage: axiom-server validate-graph <file>") {
 			t.Fatalf("args=%v error=%v", args, err)
 		}
@@ -55,6 +55,7 @@ func TestValidateGraphProcess(t *testing.T) {
 	}{
 		{"../../internal/graph/seed.json", "", 0},
 		{"../../examples/graphs/computer-science.json", "", 0},
+		{"", "usage: axiom-server validate-graph <file>", 1},
 		{invalid, `tuple 0 has unsupported relation "unknown"`, 1},
 		{filepath.Join(dir, "absent.json"), "open graph:", 1},
 	} {

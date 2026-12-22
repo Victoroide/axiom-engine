@@ -41,12 +41,16 @@ func curriculumJSON(root string) string {
 func TestGraphReloadKeepsLastGood(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "graph.json")
 	cfg := config.Config{GraphFile: path, GraphReloadEnabled: true}
-	if _, err := loadServingCurriculum(cfg); err == nil {
-		t.Fatal("startup accepted a missing initial file")
+	if _, err := loadServingCurriculum(cfg); err == nil || !strings.Contains(err.Error(), "initial GRAPH_FILE is not usable: open graph:") {
+		t.Fatalf("missing initial file err=%v", err)
 	}
-	replaceCurriculum(t, path, "invalid initial curriculum")
-	if _, err := loadServingCurriculum(cfg); err == nil {
-		t.Fatal("startup accepted an invalid initial file")
+	replaceCurriculum(t, path, "canary-invalid-file-content")
+	if _, err := loadServingCurriculum(cfg); err == nil || !strings.Contains(err.Error(), "initial GRAPH_FILE is not usable: decode graph: invalid JSON syntax") || strings.Contains(err.Error(), "canary-invalid-file-content") {
+		t.Fatalf("invalid initial file err=%v", err)
+	}
+	replaceCurriculum(t, path, `[{"subject":"A","relation":"depends_on","object":"B"},{"subject":"B","relation":"depends_on","object":"A"}]`)
+	if _, err := loadServingCurriculum(cfg); err == nil || err.Error() != "initial GRAPH_FILE is not usable: graph contains a prerequisite cycle: A -> B -> A" {
+		t.Fatalf("cyclic initial file err=%v", err)
 	}
 	startRevision := replaceCurriculum(t, path, curriculumJSON("Old Root"))
 	curriculum, err := loadServingCurriculum(cfg)
@@ -121,8 +125,8 @@ func TestGraphReloadKeepsLastGood(t *testing.T) {
 	if curriculum.Current().Revision() != newRevision || !curriculum.Current().Graph().NodeExists("New Root") || !initial.Graph().NodeExists("Old Root") {
 		t.Fatal("publication did not preserve both complete snapshots")
 	}
-	if content := logs.text(); strings.Contains(content, "private-") || strings.Contains(content, path) {
-		t.Fatalf("reload logs included curriculum contents or its path: %s", content)
+	if content := logs.text(); strings.Contains(content, "private-") || strings.Contains(content, path) || strings.Contains(content, "unsupported relation") || strings.Contains(content, `"error"`) {
+		t.Fatalf("reload logs included curriculum contents, its path or a raw error: %s", content)
 	}
 }
 
