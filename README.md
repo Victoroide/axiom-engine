@@ -144,7 +144,7 @@ Build requirements: the Go version in `go.mod` and a C compiler (`gcc` or `clang
    openssl rand -hex 32
    ```
 
-3. In `.env`, uncomment and set the credentials for your model provider. For the default `aws-bedrock` provider, set `AWS_REGION`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. For other providers, set `LLM_PROVIDER`, `LLM_MODEL` and the matching API key, such as `OPENAI_API_KEY`.
+3. In `.env`, uncomment and set the credentials for your model provider. For the default `aws-bedrock` provider, set `AWS_REGION`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. For other providers, set `LLM_PROVIDER`, `LLM_MODEL` and the matching API key, such as `OPENAI_API_KEY`. For Ollama or another model server on the same machine, which needs no account or key, follow [Ollama with Docker Compose](docs/deployment.md#ollama-with-docker-compose).
 
 4. Build and start the container:
 

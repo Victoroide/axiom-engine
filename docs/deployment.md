@@ -93,6 +93,83 @@ make run
 
 The default curriculum budget for `mistral:v0.3` fits a 4,096-token context. When provisioning a different context, set `LLM_OLLAMA_CONTEXT_TOKENS` to match it. Confirm the loaded context with `ollama ps`. [Ollama context settings](https://docs.ollama.com/context-length) · [Curriculum prompt budget](configuration.md#curriculum-prompt-budget)
 
+### Ollama with Docker Compose
+
+Inside the container, `localhost` is the container itself, so the default Ollama address does not reach a server on your machine. `docker-compose.yml` maps `host.docker.internal` to the Docker host. This section covers Docker Desktop on macOS and Docker Engine on Linux with its default settings. It does not cover rootless Docker or Podman.
+
+#### What you need
+
+- Ollama with the model pulled: `ollama pull mistral:v0.3`.
+- `AXIOM_INTERNAL_TOKEN` in `.env`, as described under [Docker Compose](#docker-compose).
+
+#### Exposure of the model server
+
+**Warning:** Ollama does not require authentication. If you make it listen beyond `127.0.0.1`, anyone who reaches its port can use, add and delete models. Listen on the Docker bridge address instead of `0.0.0.0`, and allow the port in the host firewall only from the subnet of the Compose project's network.
+
+`docker network inspect <project>_default` prints that subnet, where `<project>` is the Compose project name, by default the name of the repository directory. The network exists after the first `docker compose up`. Its subnet and interface name can change after `docker compose down`, so check the subnet again after you recreate it. Allow the subnet, not the interface name and not `docker0`, because requests from the container enter the host through the project's own bridge.
+
+#### Docker Engine on Linux
+
+Docker Desktop on macOS reaches a server that listens on `127.0.0.1`, so this step is not needed there. With Docker Engine on Linux, `host-gateway` resolves by default to the host address on the `docker0` bridge, and Ollama listens only on `127.0.0.1` by default, so the container's requests are refused. If you changed the daemon setting `host-gateway-ip`, use that address below.
+
+1. Print the bridge address:
+
+   ```sh
+   ip addr show docker0
+   ```
+
+2. The Linux installer runs Ollama as a systemd service, so an `export` in a shell does not reach it. Open an override for the service:
+
+   ```sh
+   systemctl edit ollama.service
+   ```
+
+3. Add the bridge address in `[Service]`, where `<bridge-address>` is the address from step 1. Ollama uses port 11434 when you give none:
+
+   ```ini
+   [Service]
+   Environment="OLLAMA_HOST=<bridge-address>"
+   ```
+
+4. Reload systemd and restart Ollama:
+
+   ```sh
+   systemctl daemon-reload
+   systemctl restart ollama
+   ```
+
+The `ollama` command reads `OLLAMA_HOST` too and otherwise calls `127.0.0.1`. After this change, `ollama pull` and `ollama ps` fail unless you run them with the same `OLLAMA_HOST`.
+
+#### Settings in `.env`
+
+Set the three provider settings. `.env.example` lists them as commented lines:
+
+```sh
+LLM_PROVIDER=ollama
+LLM_MODEL=mistral:v0.3
+LLM_BASE_URL=http://host.docker.internal:11434/v1
+```
+
+For another OpenAI-compatible server, use `host.docker.internal` and that server's port in `LLM_BASE_URL`, and follow [Generic OpenAI-compatible endpoints](#generic-openai-compatible-endpoints) for the other settings. Then review these settings for a local model:
+
+- `LLM_TIMEOUT`: raise it above the time of the slowest answer. The first answer includes loading the model, so it takes longer than later ones. A request that exceeds `LLM_TIMEOUT` returns HTTP 504 `gateway_timeout`.
+- `REQUEST_TIMEOUT`: raise it with `LLM_TIMEOUT`, because it must be at least `LLM_TIMEOUT`. For example, a first answer of 17 seconds needs `LLM_TIMEOUT=30s` and `REQUEST_TIMEOUT=35s`.
+- `SHUTDOWN_TIMEOUT`: set it explicitly, for example to `25s`. Its default rises with `REQUEST_TIMEOUT`, and then `SHUTDOWN_DRAIN_DELAY + SHUTDOWN_TIMEOUT + 5` exceeds the 30 seconds of `stop_grace_period`, so Compose can kill the container during the drain. See [Graceful shutdown](#graceful-shutdown).
+- `LLM_MAX_CONCURRENCY`: leave it at its default. Ollama queues requests itself, and a topic that waits in that queue uses up `LLM_TIMEOUT`.
+- `LLM_OLLAMA_CONTEXT_TOKENS`: set it to the context loaded in Ollama, as described under [Ollama](#ollama).
+
+Defaults, bounds and effects are in [Planner and request limit settings](configuration.md#planner-and-request-limit-settings).
+
+#### Start and check
+
+Start the service. The service port stays published on loopback only:
+
+```sh
+docker compose up --build
+```
+
+The container stays healthy when the model server does not answer. Plan requests return HTTP 502 `bad_gateway`, and the log shows only `error_class: bad_gateway`. After three consecutive failures the circuit breaker opens and the next request returns HTTP 503 (see [Circuit breaker trips](operations.md#circuit-breaker-trips)). Check `LLM_BASE_URL`, the address in `OLLAMA_HOST` and the firewall rule.
+
 ### Generic OpenAI-compatible endpoints
 
 For vLLM, LM Studio, or self-hosted model gateways:
