@@ -8,9 +8,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 
-- Send a title and hints for each MCP tool in `tools/list`, over stdio and the remote endpoint: `list_topics`, `get_topic_path`, and `get_cognitive_graph` are marked read-only and closed-world, and `generate_study_plan` is marked not read-only, not destructive, and open-world because it calls a model. Hints are information, not permissions. Tool names, inputs, outputs, scopes, and quota do not change.
+- Send a title and hints for each MCP tool in `tools/list`, over stdio and the remote endpoint: `list_topics`, `get_topic_path`, `get_cognitive_graph`, and `get_next_topics` are marked read-only and closed-world, and `generate_study_plan` is marked not read-only, not destructive, and open-world because it calls a model. Hints are information, not permissions. The hints change no existing tool name, input, output, scope, or quota.
 - Add the Prometheus counter `axiom_llm_tokens_total{direction="input"|"output"}`, which shows the tokens that model providers report, with `METRICS_ENABLED=true` and without tracing. It is not a bill: calls without reported usage add nothing. See [Cost Controls](docs/operations.md#cost-controls).
 - Reach Ollama or another model server on the Docker host from Docker Compose: `docker-compose.yml` maps `host.docker.internal` to the host, and `.env.example` and the deployment guide show `LLM_PROVIDER=ollama`, `LLM_MODEL` and `LLM_BASE_URL`. The guide covers the listen address that Ollama needs with Docker Engine on Linux, the exposure of a model server without authentication, and the timeout settings to review for a local model. No default changes, and the service port stays on loopback.
+- Add `POST /api/v1/topics/next` and the MCP tool `get_next_topics`, which list the topics a learner can study now: topics that are not mastered and whose direct prerequisites are all mastered. A request names the mastered topics, optional target topics and a `limit` from 1 to 100. Neither calls a model or stores learner data. Verified mode requires `graph:read` for both.
 
 ## [0.2.1] - 2026-12-22
 

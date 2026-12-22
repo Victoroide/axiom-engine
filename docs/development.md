@@ -386,6 +386,7 @@ The runner converts Swagger 2.0 to OpenAPI 3.0 via `kin-openapi` (`openapi2conv.
 
 - **Probes** (`/health`, `/livez`, `/readyz`): 200, 400 malformed, 408 read deadline, 413 oversized body, 431 oversized headers.
 - **Adaptive plan** (`/api/v1/adaptive-plan`): 200 (including `mastered_topics`, `_meta.items_skipped_mastered`, `_meta.resources_unreachable`), 400 (malformed JSON, schema validation), 401, 408, 413, 415, 422, 429, 431, 500 panic recovery, 502 no usable upstream items, 503 throttling/open breaker/queue saturation, 504 deadline expiration.
+- **Next topics** (`/api/v1/topics/next`): 200, 400 (malformed JSON, invalid `limit`), 401, 408, 413, 415, 422, 429, 431, 500 panic recovery, and response validation against the schema.
 - **Cognitive graph** (`/api/v1/tutor/student/:student_id/cognitive-graph`): 200 (with `mastered` query parameter), 400 (invalid student ID, target outside resolved topics), 401, 408, 413, 422, 429, 431, 500.
 - **Router path errors**: 404 unmatched route, 405 unsupported method, 501 method outside router config (such as `PROPFIND`), asserting `domain.ErrorResponse`.
 
@@ -441,6 +442,7 @@ Execution order:
    - Authorizes with the service token under `InternalToken` (`X-Internal-Token`) in the **Authorize** modal, then re-executes `POST /api/v1/adaptive-plan` and verifies HTTP 200 with expected topics.
    - Executes `POST /api/v1/adaptive-plan/stream` and verifies streaming execution and received events.
    - Executes `GET /api/v1/tutor/student/{student_id}/cognitive-graph` with student ID and topics and verifies HTTP 200 node and edge data.
+   - Executes `POST /api/v1/topics/next` with mastered topics and a target and verifies HTTP 200 with the two next topics and `total` 2.
 
 CI requires runner-provided `google-chrome`, prints its version, exports `ROD_BROWSER_BIN`, and fails with a workflow error rather than downloading a browser; local discovery stays unchanged. Optional `E2E_ARTIFACTS_DIR` has no default and saves no files when unset. When set, a failed browser test saves `page.png` and `page.html` (mode 0600 inside a 0750 directory) before closing the page and browser.
 

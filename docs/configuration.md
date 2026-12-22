@@ -93,8 +93,8 @@ The `IDEMPOTENCY_TTL` period starts when a response completes successfully. It d
 | `LLM_OLLAMA_CONTEXT_TOKENS` | `4096` | Integer at least `2710`. Provisioned Ollama context that bounds the topic budget when `LLM_PROVIDER=ollama`. Set the same context on the Ollama server. |
 | `LLM_QUEUE_TIMEOUT` | `min(2s, LLM_TIMEOUT / 2)` (`2s` with the default `LLM_TIMEOUT`) | Positive duration less than `LLM_TIMEOUT` when set. Maximum wait for a topic's concurrency permit. See the notes below. |
 | `LLM_TIMEOUT` | `15s` | Positive duration. Maximum wait for an individual planner result after dispatch. Must fit within `REQUEST_TIMEOUT`. |
-| `MAX_FAILED_TOPICS` | `10` | Positive integer. Maximum unique failed topics accepted in a single adaptive plan or cognitive graph request. |
-| `MAX_MASTERED_TOPICS` | `100` | Positive integer. Maximum unique mastered topics accepted in a single adaptive plan or cognitive graph request. |
+| `MAX_FAILED_TOPICS` | `10` | Positive integer. Maximum unique failed topics accepted in a single adaptive plan or cognitive graph request, and unique `target_topics` in a next-topics request. |
+| `MAX_MASTERED_TOPICS` | `100` | Positive integer. Maximum unique mastered topics accepted in a single adaptive plan, cognitive graph or next-topics request. |
 
 - On a queue timeout the JSON plan route returns HTTP 503 `service_unavailable` with `Retry-After: 1`. See [Queue Saturation](operations.md#queue-saturation).
 - The byte limits are explained in [Curriculum prompt budget](#curriculum-prompt-budget).

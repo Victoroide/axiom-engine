@@ -1,6 +1,6 @@
 # API Reference
 
-AxiomEngine provides HTTP endpoints for adaptive study plans, student cognitive states, API schemas, and process health.
+AxiomEngine provides HTTP endpoints for adaptive study plans, student cognitive states, the topics a learner can study next, API schemas, and process health.
 
 When `SWAGGER_ENABLED=true`, interactive documentation is available at `/swagger/index.html` and the specification is served at `/swagger/doc.json` (see [Configuration](configuration.md#environment-variables)). Machine-readable operation schemas are maintained in [docs/swagger.yaml](swagger.yaml).
 
@@ -35,7 +35,7 @@ Send exactly one `Authorization: Bearer <access-token>` header. Missing, invalid
 
 | Required scope | Operations |
 |---|---|
-| `graph:read` | `GET` and `HEAD` for `/api/v1/topics`, `/api/v1/topics/{topic}/path`, and `/api/v1/tutor/student/{student_id}/cognitive-graph` |
+| `graph:read` | `GET` and `HEAD` for `/api/v1/topics`, `/api/v1/topics/{topic}/path`, and `/api/v1/tutor/student/{student_id}/cognitive-graph`, and `POST /api/v1/topics/next` |
 | `plan:generate` | `POST /api/v1/adaptive-plan` and `POST /api/v1/adaptive-plan/stream` |
 
 Scope matching is exact and case-sensitive. A valid token lacking the required scope receives HTTP 403 `insufficient_scope`, details `access token lacks the required scope`, and a Bearer challenge naming that scope. The server rejects credentials or scopes before charging the IP budget, checking replay, or opening an event stream. The calling platform authorizes access to each learner.
@@ -71,7 +71,7 @@ With the shared Redis limiter, `Retry-After` on an IP or tenant rejection is the
 Responses passing IP admission carry `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset`. Public health probes, Swagger documentation, enabled Prometheus metrics, and CORS preflight bypass IP and tenant budgets.
 
 With [shared tenant quotas](configuration.md#shared-tenant-quotas) enabled:
-- Each admitted graph read, JSON plan attempt (including replay), or SSE plan request consumes one tenant unit. Each stream or multi-topic plan consumes a single unit.
+- Each admitted graph read, next-topics request, JSON plan attempt (including replay), or SSE plan request consumes one tenant unit. Each stream or multi-topic plan consumes a single unit.
 - An IP rejection consumes zero tenant units. A tenant rejection retains the IP charge and IP headers and returns the same HTTP 429 envelope with `Retry-After`.
 - Once admitted, client errors, cancellation, and provider failures retain their charges.
 - A tenant storage failure returns HTTP 503 `service_unavailable` with details `rate limit storage temporarily unavailable`, `Retry-After: 1`, and the admitted IP headers.
@@ -116,9 +116,9 @@ Unknown topic values echoed in validation error details follow bounded quoting r
 | HTTP Status | Error Code (`error`) | Cause |
 |---|---|---|
 | `400 Bad Request` | `bad_request` | Malformed HTTP request, query parameters, path encoding, or disallowed trailers |
-| `400 Bad Request` | `invalid_idempotency_key` | `Idempotency-Key` has non-visible characters, whitespace, or length outside 1–255 characters |
+| `400 Bad Request` | `invalid_idempotency_key` | `Idempotency-Key` on `POST /api/v1/adaptive-plan` has non-visible characters, whitespace, or length outside 1–255 characters |
 | `400 Bad Request` | `invalid_request_body` | Malformed JSON, non-object body, trailing tokens, schema mismatch, unknown or duplicate fields, case mismatch, or null array elements |
-| `400 Bad Request` | `validation_error` | Missing required fields, invalid VARK profile, invalid identifier, too many topics, repeated or out-of-set `target_topic`, or contradictory topic history |
+| `400 Bad Request` | `validation_error` | Missing required fields, invalid VARK profile, invalid identifier, too many topics, invalid `limit`, repeated or out-of-set `target_topic`, or contradictory topic history |
 | `401 Unauthorized` | `unauthorized` | Missing or invalid credentials for the configured mode; verified mode also rejects duplicate, combined, or conflicting headers or trailers |
 | `403 Forbidden` | `insufficient_scope` | Valid verified access token omits the required `graph:read` or `plan:generate` scope |
 | `404 Not Found` | `not_found` | Unmatched route path |
@@ -126,10 +126,10 @@ Unknown topic values echoed in validation error details follow bounded quoting r
 | `408 Request Timeout` | `request_timeout` | Request not read within the 10 s read timeout, or client canceled the request |
 | `409 Conflict` | `idempotency_key_in_progress` | Concurrent request with the same `Idempotency-Key` is in progress |
 | `413 Payload Too Large` | `payload_too_large` | Inbound request body exceeds the 64 KiB (65,536 bytes) limit |
-| `415 Unsupported Media Type` | `unsupported_media_type` | Missing, malformed, unsupported charset, or non-JSON `Content-Type` on adaptive plan routes |
+| `415 Unsupported Media Type` | `unsupported_media_type` | Missing, malformed, unsupported charset, or non-JSON `Content-Type` on a JSON request route |
 | `422 Unprocessable Entity` | `curriculum_context_too_large` | Complete neighborhood or prerequisite order exceeds an edge, entry, per-topic byte, or request byte limit |
 | `422 Unprocessable Entity` | `idempotency_key_mismatch` | Same `Idempotency-Key` reused with a different request body fingerprint |
-| `422 Unprocessable Entity` | `validation_error` | Unknown topic in `failed_topics`, `mastered_topics`, `topics`, `mastered`, `target_topic`, or `/api/v1/topics/{topic}/path` |
+| `422 Unprocessable Entity` | `validation_error` | Unknown topic in `failed_topics`, `mastered_topics`, `target_topics`, `topics`, `mastered`, `target_topic`, or `/api/v1/topics/{topic}/path` |
 | `429 Too Many Requests` | `rate_limit_exceeded` | Client IP budget or enabled tenant budget is exhausted |
 | `431 Request Header Fields Too Large` | `request_header_fields_too_large` | Inbound request headers exceed the server header limit |
 | `500 Internal Server Error` | `internal_error` | Unexpected internal failure, recovered route panic, or recovered planner panic |
@@ -177,7 +177,7 @@ All HTTP endpoints (`/livez`, `/readyz`, `/health`, `/swagger/*`, and all `/api/
 
 Protected `/api/v1/*` routes also share these responses (probes `/livez`, `/readyz`, `/health` and `/swagger/*` bypass authentication and rate limiting and never return 401, 403, or 429):
 - **401 Unauthorized**: Missing or invalid credentials for the configured mode (`unauthorized`, no `Retry-After`).
-- **403 Forbidden**: Verified access token lacks the route's required scope (`insufficient_scope`, no `Retry-After`: `plan:generate` for adaptive-plan routes; `graph:read` for topic and cognitive-graph routes).
+- **403 Forbidden**: Verified access token lacks the route's required scope (`insufficient_scope`, no `Retry-After`: `plan:generate` for adaptive-plan routes; `graph:read` for topic, next-topics, and cognitive-graph routes).
 - **408 Request Timeout** (additional cause): Client canceled the request, which the service detects with `HTTP_LISTENER=net-http` (`request_timeout`, details `request canceled`, no `Retry-After`).
 - **429 Too Many Requests**: IP budget or enabled tenant budget exceeded (`rate_limit_exceeded`, details `too many requests`, `Retry-After` in whole seconds).
 - **500 Internal Server Error**: Unexpected internal failure or recovered panic (`internal_error`, no `Retry-After`; details `Internal Server Error` for route errors, or `reasoning failed` for pipeline errors on adaptive-plan routes).
@@ -697,6 +697,93 @@ X-RateLimit-Reset: 60
     "Dynamic Programming",
     "Merge Sort"
   ]
+}
+```
+
+---
+
+### POST /api/v1/topics/next
+
+Lists the topics a learner can study now, given the topics the learner has mastered. Makes no model provider calls and stores nothing about the learner.
+
+- **Method**: `POST`
+- **Path**: `/api/v1/topics/next`
+- **Headers**: `Content-Type: application/json` (optional parameters such as `charset=utf-8` allowed) and [credential for the configured authentication mode](#authentication). An `Idempotency-Key` header has no effect: the route has no replay, never returns 409, and does not validate the key.
+- **Request Body**: JSON object with the optional fields below. Unknown, duplicate, and case-mismatched fields return 400 `invalid_request_body`, as on the adaptive plan route.
+
+| Field | Type | Default | Rule |
+|---|---|---|---|
+| `limit` | integer | `20` | 1 to 100, inclusive. Otherwise 400 `validation_error` with details `limit must be between 1 and 100`. `null` means the default |
+| `mastered_topics` | array of strings | none | At most `MAX_MASTERED_TOPICS` unique topics. An unknown topic returns 422 |
+| `target_topics` | array of strings | the whole curriculum | At most `MAX_FAILED_TOPICS` unique topics. An unknown topic returns 422 |
+
+An absent, `null`, or empty list means none. A list with only blank entries returns 400 `validation_error`. Names use [canonical matching](knowledge-graph.md#node-naming), so another spelling or a repeated topic counts once. A topic can appear in both lists.
+
+#### Which topics are returned
+
+A topic is returned when it is not mastered and all its direct prerequisites are mastered. A mastered topic does not make its prerequisites mastered, as in the adaptive plan route.
+
+With `target_topics`, only the targets that are not mastered and all their transitive prerequisites are searched. A mastered target adds nothing.
+
+The result is sorted by the number of unmastered direct dependents inside the search, largest first, then by topic name. The order is fixed and says nothing about which topic to study first.
+
+`total` counts all matching topics before `limit` applies. Each entry in `topics` has the shape of `GET /api/v1/topics`: its direct prerequisites and dependents in the whole curriculum, sorted. Every list in the response is `[]` when empty, never `null`.
+
+#### Responses
+
+Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-responses) (400 malformed request, 401, 403 for `graph:read`, 408, 413, 429, 431, 500). The route consumes one tenant unit per request and never returns 409, 502, or 504.
+
+- **200 OK**: `topics` and `total`.
+- **400 Bad Request**: `invalid_request_body` for malformed JSON, a non-object body, unknown or duplicate fields, a wrong type, or a null element. `validation_error` for an invalid `limit`, too many topics, or a list of only blank entries.
+- **415 Unsupported Media Type**: `Content-Type` is missing or is not `application/json`.
+- **422 Unprocessable Entity**: Unknown topic in `mastered_topics` or `target_topics` (`validation_error` with quoted topic names).
+- **503 Service Unavailable**: Shared rate-limit storage unavailable, or request canceled during graceful shutdown (`service_unavailable`, `Retry-After: 1`).
+
+A canceled request returns its cancellation response even when the request also has a validation error.
+
+#### Example
+
+With `Variables`, `Objects`, and `Classes` mastered and `Design Patterns` as the target:
+
+```sh
+curl -i http://localhost:8080/api/v1/topics/next \
+  -H "X-Internal-Token: $AXIOM_INTERNAL_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"mastered_topics":["Variables","Objects","Classes"],"target_topics":["Design Patterns"]}'
+```
+
+Response:
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+X-Request-ID: ihB5hQW18Em5YQhnK_prISCdeHP6ekM5FOVdK_LJ2qs
+X-RateLimit-Limit: 50
+X-RateLimit-Remaining: 49
+X-RateLimit-Reset: 60
+
+{
+  "topics": [
+    {
+      "name": "Abstract Classes",
+      "prerequisites": [
+        "Classes"
+      ],
+      "dependents": [
+        "Interfaces"
+      ]
+    },
+    {
+      "name": "Inheritance",
+      "prerequisites": [
+        "Classes"
+      ],
+      "dependents": [
+        "Polymorphism"
+      ]
+    }
+  ],
+  "total": 2
 }
 ```
 

@@ -34,7 +34,7 @@ The server implements a bounded shutdown lifecycle over standard I/O:
 
 ### Remote endpoint
 
-`axiom-server mcp-http` serves the four tools to remote callers over the stateless Streamable HTTP binding of protocol revision 2026-07-28. The ordinary HTTP server and `axiom-server mcp` never open this listener, and stopping the command withdraws remote access. See [MCP Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) and [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
+`axiom-server mcp-http` serves the five tools to remote callers over the stateless Streamable HTTP binding of protocol revision 2026-07-28. The ordinary HTTP server and `axiom-server mcp` never open this listener, and stopping the command withdraws remote access. See [MCP Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) and [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
 
 The command checks its settings before binding. It starts only with verified authentication, an enabled Redis tenant quota, TLS files, a public URL, and a successful Redis check. Startup errors for MCP-specific settings name the setting and omit its value. See [Remote endpoint settings](configuration.md#remote-mcp-endpoint).
 
@@ -67,7 +67,7 @@ Authentication runs first. The server then decodes the request, checks the `Mcp-
 |---|---|
 | `server/discover`, `tools/list` | Either `graph:read` or `plan:generate` |
 | `tools/call` for `generate_study_plan` | `plan:generate` |
-| `tools/call` for `get_cognitive_graph`, `get_topic_path`, `list_topics` | `graph:read` |
+| `tools/call` for `get_cognitive_graph`, `get_next_topics`, `get_topic_path`, `list_topics` | `graph:read` |
 
 A caller lacking a required scope receives HTTP 403 with `WWW-Authenticate: Bearer error="insufficient_scope", scope="<needed scope>", resource_metadata="<metadata URL>"`. Discovery and listing challenges ask for `graph:read`.
 
@@ -150,7 +150,7 @@ The tracing provider flushes on stdin EOF and signal shutdown. On a signal, tool
 
 ## Available Tools
 
-The MCP server exposes four tools. `tools/list` returns a title and hints for each, over stdio and over the [remote endpoint](#remote-endpoint).
+The MCP server exposes five tools. `tools/list` returns a title and hints for each, over stdio and over the [remote endpoint](#remote-endpoint).
 
 ### Titles and hints
 
@@ -160,10 +160,11 @@ Each tool sends its title as `title` and as `annotations.title`. A client shows 
 | --- | --- | --- |
 | `generate_study_plan` | Generate study plan | `readOnlyHint` false, `destructiveHint` false, `idempotentHint` false, `openWorldHint` true |
 | `get_cognitive_graph` | Get cognitive graph | `readOnlyHint` true, `idempotentHint` false, `openWorldHint` false |
+| `get_next_topics` | Get next topics | `readOnlyHint` true, `idempotentHint` false, `openWorldHint` false |
 | `get_topic_path` | Get topic path | `readOnlyHint` true, `idempotentHint` false, `openWorldHint` false |
 | `list_topics` | List topics | `readOnlyHint` true, `idempotentHint` false, `openWorldHint` false |
 
-The three graph tools only read the loaded curriculum. `generate_study_plan` calls the configured model and uses provider tokens, so it is not marked read-only. `destructiveHint` and `idempotentHint` have a meaning only when `readOnlyHint` is false. For the read-only tools the server leaves out the first and sends the second with its default, false.
+The four graph tools only read the loaded curriculum. `generate_study_plan` calls the configured model and uses provider tokens, so it is not marked read-only. `destructiveHint` and `idempotentHint` have a meaning only when `readOnlyHint` is false. For the read-only tools the server leaves out the first and sends the second with its default, false.
 
 A hint is information, not a permission. Each client decides how to use it. The hints do not change the [scopes](#scopes-and-methods), the quota, the inputs or the outputs of a tool.
 
@@ -190,6 +191,32 @@ Computes a depth-1 concept neighborhood around failed topics, classifying concep
   - `mastered` (array of strings, optional): Known concepts with the same canonical matching, limit, and overlap validation as the HTTP route. Omit it for legacy graph states; an explicit empty list marks unevidenced nodes as `unassessed`.
   - `target_topic` (string, optional): Focus concept within `topics` to center the depth-1 subgraph around.
 - **Output**: Structured JSON object containing `nodes` (`id`, `label`, `cognitive_state`) and `edges` (`source`, `target`, `relation`).
+
+### `get_next_topics`
+
+Lists the topics a learner can study now: topics that are not mastered and whose direct prerequisites are all mastered. It calls no model and stores nothing about the learner. It takes the same input and returns the same output as [`POST /api/v1/topics/next`](api.md#post-apiv1topicsnext), which also defines the search, the order, and the limits.
+
+- **Parameters**:
+  - `mastered_topics` (array of strings, optional): Known concepts, canonically resolved and deduplicated within `MAX_MASTERED_TOPICS`. A mastered topic does not make its prerequisites mastered.
+  - `target_topics` (array of strings, optional): Goals, within `MAX_FAILED_TOPICS`. Only the targets that are not mastered and their prerequisites are searched. Omit it to search the whole curriculum.
+  - `limit` (integer, optional): Number of topics to return, with the range and default of the `limit` field in the [API reference](api.md#post-apiv1topicsnext).
+- **Output**: Structured JSON object containing `topics` (objects with `name`, `prerequisites`, and `dependents`) and `total`, the number of matches before `limit` applies. Every list is `[]` when empty.
+
+With `Variables` mastered and `limit` 2, the tool arguments and the `structuredContent` of the result are:
+
+```json
+{"mastered_topics": ["Variables"], "limit": 2}
+```
+
+```json
+{
+  "topics": [
+    {"name": "Arrays", "prerequisites": [], "dependents": ["Binary Search", "Hash Tables"]},
+    {"name": "Functions", "prerequisites": [], "dependents": ["Recursion"]}
+  ],
+  "total": 4
+}
+```
 
 ### `list_topics`
 
@@ -274,7 +301,7 @@ Set `BAML_LIBRARY_PATH`, `BAML_LIBRARY_DISABLE_DOWNLOAD=true`, and your provider
 
 ### In-process Streamable HTTP
 
-`internal/mcpserver.NewStreamableHTTPHandler` constructs an `http.Handler` for in-process use with the four curriculum tools. It accepts `POST` with `Mcp-Protocol-Version: 2026-07-28` and the corresponding JSON-RPC request metadata, returning JSON or request-scoped SSE. It allows an absent `Origin` and checks that a supplied origin matches the request scheme and host. See [MCP Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http).
+`internal/mcpserver.NewStreamableHTTPHandler` constructs an `http.Handler` for in-process use with the five curriculum tools. It accepts `POST` with `Mcp-Protocol-Version: 2026-07-28` and the corresponding JSON-RPC request metadata, returning JSON or request-scoped SSE. It allows an absent `Origin` and checks that a supplied origin matches the request scheme and host. See [MCP Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http).
 
 Reuse one handler across requests to share `LLM_MAX_CONCURRENCY` and `LLM_QUEUE_TIMEOUT`. Requests have a 4 MiB body limit. Closing a response cancels reasoning and graph traversal for that request. The fixed HTTP registry advertises tool discovery and invocation. The hosting `http.Server` owns graceful shutdown and drains active requests.
 
