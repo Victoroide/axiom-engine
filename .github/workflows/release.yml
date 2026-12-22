@@ -33,6 +33,18 @@ jobs:
     name: Verify release
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    env:
+      AXIOM_TEST_REDIS_URL: redis://127.0.0.1:6379
+    services:
+      redis:
+        image: redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe # 7.4.12-alpine
+        ports:
+          - 127.0.0.1:6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 5
     outputs:
       publish: ${{ steps.release.outputs.publish }}
       version: ${{ steps.release.outputs.version }}

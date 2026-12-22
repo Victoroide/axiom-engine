@@ -246,13 +246,13 @@ Run offline signed-token and key-refresh tests (uses local TLS fixtures):
 go test -race ./internal/auth/...
 ```
 
-HTTP replay tests run with memory and Miniredis by default; concurrent MCP quota tests run with Miniredis by default. Set `AXIOM_TEST_REDIS_URL` to a dedicated test Redis instance when running `make test` to exercise both suites across replicas on Redis.
+The replay tests of the server run with memory and Miniredis, and the concurrent MCP quota tests with Miniredis. Both have a part for a real Redis: set `AXIOM_TEST_REDIS_URL` when running `make test`. Without it that part is skipped, and in CI it fails.
 
-Tenant quota integration tests require an exclusive disposable Redis instance because they use Redis server time and pause Redis briefly to test outage handling:
+`make test-redis` runs the contract tests together with the tenant quota tests, which only exist for a real Redis. They use its server time, count its script calls and pause it briefly to test an outage, so give them a disposable server that nothing else uses:
 
 ```sh
 export AXIOM_TEST_REDIS_URL=redis://127.0.0.1:6379
-go test -tags=integration -race ./test/contract -run TenantQuota -v
+make test-redis
 ```
 
 Run the latency benchmark when the host can sustain 100 requests/s. It sends 10 warm-up requests per mode, then runs three repetitions of 100 requests per mode against the same Redis instance. Each mode runs separately at 100 requests/s and finishes before the next mode begins, alternating the starting mode by repetition. The benchmark checks that each mode's achieved request rate stays within 5% of target, and fails when the quota adds 5 ms or more to p95:
@@ -606,7 +606,7 @@ GitHub Actions workflows live in `.github/workflows/`.
 Runs on push to `main` and on pull requests. All six jobs are required checks for `main`:
 
 - **`lint`** (`Lint`): runs `make lint` and `make diagrams-check`.
-- **`test`** (`Test with race detection`): runs `make cover` with race detection and `-count=1`, so no earlier test result is reused, and uploads `coverage.out` as a workflow artifact.
+- **`test`** (`Test with race detection`): runs `make cover` with race detection and `-count=1`, so no earlier test result is reused, then `make test-redis`, both with a Redis service container pinned by digest, and uploads `coverage.out` as a workflow artifact.
 - **`generated`** (`Check generated code`): runs `make tools-baml generate-check tidy-check toolchain-check`.
 - **`vulnerabilities`** (`Check reachable vulnerabilities`): runs `make vuln` and fails on reachable vulnerabilities.
 - **`image`** (`Build service and runtime image`): builds and loads `axiom-ci` via pinned `docker/setup-buildx-action` and `docker/build-push-action`, then runs `make container-smoke container-smoke-test IMAGE=axiom-ci`.
@@ -661,7 +661,7 @@ Dry runs verify images from the OCI export; publishing jobs run in the `release`
 
 A release commit updates `CHANGELOG.md`, `CITATION.cff`, and the install examples in `README.md` and `docs/deployment.md` together, checked by `test/docs/install_version_test.go`.
 
-- **`verify`** (`Verify release`): checks publishing runs use a `v*` tag on `main`, checks `CHANGELOG.md` via `scripts/release-notes.sh` (using `CITATION.cff` on non-tag dry runs), stops via `scripts/release-state.sh` if a publishing tag is already published, and runs `make lint test` in every mode; publishing and inventory-enabled dry runs also build and smoke-test the default amd64 image.
+- **`verify`** (`Verify release`): checks publishing runs use a `v*` tag on `main`, checks `CHANGELOG.md` via `scripts/release-notes.sh` (using `CITATION.cff` on non-tag dry runs), stops via `scripts/release-state.sh` if a publishing tag is already published, and runs `make lint test` with the same Redis service container in every mode; publishing and inventory-enabled dry runs also build and smoke-test the default amd64 image.
 - **`archives`**: builds and smoke-tests native archives on `ubuntu-24.04` (`linux/amd64`), `ubuntu-24.04-arm` (`linux/arm64`), and `macos-15` (`darwin/arm64`), running `release-archive-runtime-test` by default or `release-archive-test` with inventory enabled.
 - **`checksums`**: hashes all three archives into `checksums.txt` and verifies SHA-256 digests.
 - **`dry-run`** (when not publishing): installs Docker CE pinned in `.github/workflows/release.yml`, builds natively on `ubuntu-latest` (amd64) and `ubuntu-24.04-arm` (arm64) into a containerd image store for `make container-smoke`, and exports an OCI archive with SBOM and provenance. With inventories off, amd64 uses `make docker-build-release` (which runs the `docker-build` recipe with both exports) and smoke-tests the default image once; archive and checksum artifacts stay for one day and nothing is pushed or signed.
