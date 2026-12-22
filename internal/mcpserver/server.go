@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"strings"
+	"unicode"
 
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
@@ -160,6 +162,10 @@ func toolFailure(failure domain.ErrorResponse) *mcp.CallToolResult {
 	return &mcp.CallToolResult{IsError: true, Content: []mcp.Content{&mcp.TextContent{Text: string(data)}}}
 }
 
+// maxArgumentReason limits the characters of an argument error, because it can
+// repeat what the caller sent.
+const maxArgumentReason = 300
+
 // envelope reads the failure of a tool error from its text. Any other text
 // comes from the SDK, which refused the arguments before the tool ran.
 func envelope(call *mcp.CallToolResult) domain.ErrorResponse {
@@ -169,7 +175,32 @@ func envelope(call *mcp.CallToolResult) domain.ErrorResponse {
 			if json.Unmarshal([]byte(content.Text), &failure) == nil && failure.Error != "" {
 				return failure
 			}
+			return domain.ErrorResponse{Error: "validation_error", Details: "invalid tool arguments: " + argumentReason(content.Text)}
 		}
 	}
 	return domain.ErrorResponse{Error: "validation_error", Details: "invalid tool arguments"}
+}
+
+// argumentReason shortens the SDK's text for refused arguments. The text is made
+// only from the arguments of this call, the input schema of the tool and the Go
+// type of the input. Control and formatting characters become spaces.
+func argumentReason(text string) string {
+	text = strings.TrimPrefix(text, `validating "arguments": `)
+	text = strings.TrimPrefix(text, "validating root: ")
+	// The SDK prints a null argument as an empty reflect.Value.
+	text = strings.ReplaceAll(text, "<invalid reflect.Value>", "null")
+	var reason strings.Builder
+	count := 0
+	for _, r := range text {
+		if count == maxArgumentReason {
+			reason.WriteRune('…')
+			break
+		}
+		if !unicode.IsGraphic(r) {
+			r = ' '
+		}
+		reason.WriteRune(r)
+		count++
+	}
+	return reason.String()
 }
