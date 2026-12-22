@@ -124,7 +124,7 @@ The revision is the SHA-256 of the complete file, including whitespace. The `gra
 - `failed` when the replacement cannot be loaded or validated.
 - `canceled` when shutdown interrupts a load.
 
-Each record includes the active revision and cumulative `published_total` and `failed_total` counts. Records omit the file path, curriculum contents and raw errors, so run `validate-graph` separately to diagnose validation errors. With `METRICS_ENABLED=true`, HTTP also exposes the unlabeled counters `axiom_graph_reload_success_total` and `axiom_graph_reload_failure_total`.
+Each record includes the active revision and cumulative `published_total` and `failed_total` counts. Records omit the file path, curriculum contents and raw errors, so run `validate-graph` separately to diagnose validation errors. The HTTP API with `METRICS_ENABLED=true` and remote MCP with `MCP_METRICS_ADDR` also expose the unlabeled counters `axiom_graph_reload_success_total` and `axiom_graph_reload_failure_total`.
 
 Shutdown cancels any active reload as soon as draining starts and waits for the loader to release its file within the existing shutdown deadline.
 
@@ -410,3 +410,33 @@ With `METRICS_ENABLED=true`, `/metrics` exposes the series listed in [Observabil
   - `RESOURCE_LINK_TIMEOUT` includes time spent waiting for a permit, within the overall `REQUEST_TIMEOUT`.
   - Each occurrence of a failed URL increments `_meta.resources_unreachable`.
   - If link checking exhausts the request deadline, HTTP reports `gateway_timeout` and MCP returns a tool error.
+
+### Alert rules
+
+An example Prometheus rule file is at [axiom-engine.rules.yml](../examples/prometheus/axiom-engine.rules.yml). Load it from `rule_files` in `prometheus.yml`:
+
+```yaml
+rule_files:
+  - /etc/prometheus/rules/axiom-engine.rules.yml
+```
+
+These thresholds are starting points and were not measured in operation. Adjust the error ratios, minimum request counts and `for` windows to match your traffic and alert budget.
+
+`AxiomEngineDown` and `AxiomEngineServerErrors` match scrape targets by job name: `axiom-engine` for the HTTP API and `axiom-engine-mcp` for the remote MCP server, matching [Metrics](deployment.md#metrics) and [Remote MCP metrics](deployment.md#remote-mcp-metrics). If you rename those jobs, update the `job` matcher in the rule file.
+
+Notes on how the rules behave:
+
+- `AxiomEngineServerErrors` skips health probes, `/metrics` and HTTP 501 responses, because 501 reflects an unsupported client method. Failed remote MCP tool calls and errors inside an open SSE stream keep HTTP 200 and appear under the model and queue alerts instead. A Redis outage and an outage of the key set have no metric of their own and show up here as HTTP 503.
+- `AxiomEngineBreakerNotClosed` matches any state above closed (`> 0`), because the breaker stays open for 15 seconds and then enters half-open, so a scrape can miss state `2`. Without traffic the breaker stays half-open and the alert stays on, which means the breaker has not closed again: no call arrived since the trip, or the two probe calls have not both succeeded.
+- `AxiomEngineReloadFailed` needs `GRAPH_RELOAD_ENABLED=true`. Without it the counter does not exist and the alert cannot fire.
+
+First checks for each alert:
+
+- `AxiomEngineDown`: For the HTTP API, check process logs and [Probes](deployment.md#probes). For `axiom-engine-mcp`, the target is the metrics listener, so look for `mcp.metrics_failed` and run the readiness request in [Remote MCP endpoint](deployment.md#remote-mcp-endpoint). The MCP endpoint may still be serving while metrics are down.
+- `AxiomEngineServerErrors`: Find the failing route and status in `http.access` (or `mcp.access`) and the `error_class` in `request.failed`. For 503 on `/api/v1/adaptive-plan`, check whether `AxiomEngineBreakerNotClosed`, `AxiomEngineQueueTimeouts` or `AxiomEngineModelThrottled` also fire. If none does, look for `storage.failed` in [HTTP Rate-Limit Storage](#http-rate-limit-storage). In verified mode, also look for `auth.key_refresh_failed` in [HTTP authentication](#http-authentication).
+- `AxiomEngineModelCallsFailing`: Find the leading `outcome` with `sum by (outcome) (rate(axiom_llm_calls_total[10m]))`. `unavailable`, `deadline` and `throttled` count toward the breaker; see [Circuit Breaker Trips](#circuit-breaker-trips). `rejected` and `invalid_output` do not; check provider errors in `request.failed`.
+- `AxiomEngineBreakerNotClosed`: Check provider health and recent `circuit_breaker.state_change` logs. See [Circuit Breaker Trips](#circuit-breaker-trips).
+- `AxiomEngineModelThrottled`: Check provider quotas and `LLM_MAX_CONCURRENCY`. For Bedrock, see [Bedrock Throttling](#bedrock-throttling).
+- `AxiomEngineQueueTimeouts`: Check `axiom_llm_inflight`, `LLM_MAX_CONCURRENCY` and provider latency. See [Queue Saturation](#queue-saturation).
+- `AxiomEngineCallsOutliveRequests`: Check provider latency and whether `axiom_llm_inflight_after_cancel` holds slots at `LLM_MAX_CONCURRENCY`. See [Queue Saturation](#queue-saturation).
+- `AxiomEngineReloadFailed`: Check `graph.reload` logs and run `axiom-server validate-graph` on the staged file. See [Curriculum Rollout](#curriculum-rollout).
