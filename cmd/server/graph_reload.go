@@ -24,7 +24,7 @@ func loadServingCurriculum(cfg config.Config) (*graph.Curriculum, error) {
 	}
 	initial, err := graph.LoadSnapshot(context.Background(), cfg.GraphFile)
 	if err != nil {
-		return nil, fmt.Errorf("initial GRAPH_FILE must be a readable regular file containing a valid curriculum")
+		return nil, fmt.Errorf("initial GRAPH_FILE is not usable: %w", err)
 	}
 	return graph.NewCurriculum(initial), nil
 }

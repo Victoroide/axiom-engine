@@ -15,7 +15,7 @@ func runValidateGraph(args []string, stdout io.Writer) (err error) {
 			_, _ = fmt.Fprintln(os.Stderr, err)
 		}
 	}()
-	if len(args) != 1 {
+	if len(args) != 1 || args[0] == "" {
 		return fmt.Errorf("usage: axiom-server validate-graph <file>")
 	}
 	g, err := graph.Load(args[0])

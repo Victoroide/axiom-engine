@@ -15,6 +15,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Accept about 8 KiB of request headers over HTTP/2 with `HTTP_LISTENER=net-http`. The limit was about 4 KiB, about half of the HTTP/1.1 limit, so a request with a larger valid access token received HTTP 431 or a closed connection. The HTTP/1.1 limit of this listener rises from about 8 to about 12 KiB. The configuration guide now states the limits.
 - Correct the security guide: `RESOURCE_LINK_CHECK=true` also makes `axiom-server mcp-http` send requests to resource links.
+- Startup errors name the setting and the cause:
+  - In verified mode, a wrong setting is named with its rule, for example `AXIOM_AUTH_ISSUER must be an https URL of at most 1024 visible ASCII characters, without credentials, query or fragment`.
+  - A failed Redis check says why, for example `redis startup ping failed: authentication failed`. This applies to the HTTP API and `axiom-server mcp-http`.
+  - With `GRAPH_RELOAD_ENABLED=true`, an invalid `GRAPH_FILE` is refused with the reason, as without reload.
+- `axiom-server validate-graph ""` prints the usage line and exits with code 1. Before, it checked the built-in curriculum and reported success.
 
 ## [0.3.2] - 2026-12-22
 
