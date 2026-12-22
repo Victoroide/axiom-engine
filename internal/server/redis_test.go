@@ -3,10 +3,17 @@ package server
 import (
 	"bytes"
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
+	cryptorand "crypto/rand"
+	"crypto/tls"
+	"crypto/x509"
+	"crypto/x509/pkix"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
+	"math/big"
 	"math/rand/v2"
 	"net"
 	"net/http"
@@ -384,7 +391,7 @@ func TestRedisStartupGivesUpWhenEveryAnswerIsSlow(t *testing.T) {
 	start := time.Now()
 	app, err := NewWithError(cfg, Dependencies{})
 	elapsed := time.Since(start)
-	if app != nil || err == nil || err.Error() != "redis startup ping failed" {
+	if app != nil || err == nil || err.Error() != "redis startup ping failed: no answer in time" {
 		t.Fatalf("app=%v err=%v", app, err)
 	}
 	// One patient ping with a read timeout of 3 seconds opens one connection.
@@ -473,9 +480,302 @@ func TestRedisStartupDoesNotRepeatAnErrorReply(t *testing.T) {
 	})
 	cfg := redisConfig(t, "redis://"+redis.Addr())
 	app, err := NewWithError(cfg, Dependencies{})
-	if app != nil || err == nil || err.Error() != "redis startup ping failed" || pings.Load() != 1 {
+	if app != nil || err == nil || err.Error() != "redis startup ping failed: Redis answered with an error" || pings.Load() != 1 {
 		t.Fatalf("app=%v err=%v pings=%d, want one ping", app, err, pings.Load())
 	}
+}
+
+func selfSignedLoopbackCert(t *testing.T) tls.Certificate {
+	t.Helper()
+	key, err := ecdsa.GenerateKey(elliptic.P256(), cryptorand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	template := &x509.Certificate{
+		SerialNumber: big.NewInt(1),
+		Subject:      pkix.Name{CommonName: "127.0.0.1"},
+		IPAddresses:  []net.IP{net.ParseIP("127.0.0.1")},
+		NotBefore:    time.Now().Add(-time.Hour),
+		NotAfter:     time.Now().Add(time.Hour),
+		KeyUsage:     x509.KeyUsageDigitalSignature,
+		ExtKeyUsage:  []x509.ExtKeyUsage{x509.ExtKeyUsageServerAuth},
+	}
+	der, err := x509.CreateCertificate(cryptorand.Reader, template, template, &key.PublicKey, key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return tls.Certificate{Certificate: [][]byte{der}, PrivateKey: key}
+}
+
+func TestRedisStartupFailureCauses(t *testing.T) {
+	t.Run("wrong password", func(t *testing.T) {
+		mr := miniredis.RunT(t)
+		mr.RequireAuth("expected-secret")
+		url := "redis://:canary-wrong-pass@" + mr.Addr()
+		start := time.Now()
+		app, err := NewWithError(redisConfig(t, url), Dependencies{})
+		elapsed := time.Since(start)
+		const want = "redis startup ping failed: authentication failed"
+		if app != nil || err == nil || err.Error() != want {
+			t.Fatalf("app=%v err=%v, want %q", app, err, want)
+		}
+		if elapsed >= 500*time.Millisecond {
+			t.Fatalf("wrong password waited %s, want immediate failure", elapsed)
+		}
+		if strings.Contains(err.Error(), "canary-wrong-pass") || strings.Contains(err.Error(), mr.Addr()) {
+			t.Fatalf("error leaked credentials or address: %q", err.Error())
+		}
+	})
+
+	t.Run("password for server without one", func(t *testing.T) {
+		mr := miniredis.RunT(t)
+		mr.Server().SetPreHook(func(peer *server.Peer, cmd string, _ ...string) bool {
+			if strings.EqualFold(cmd, "HELLO") {
+				peer.WriteError("ERR unknown command 'HELLO'")
+				return true
+			}
+			return false
+		})
+		url := "redis://:canary-nopass@" + mr.Addr()
+		start := time.Now()
+		app, err := NewWithError(redisConfig(t, url), Dependencies{})
+		elapsed := time.Since(start)
+		const want = "redis startup ping failed: authentication failed"
+		if app != nil || err == nil || err.Error() != want {
+			t.Fatalf("app=%v err=%v, want %q", app, err, want)
+		}
+		if elapsed >= 500*time.Millisecond {
+			t.Fatalf("unexpected password waited %s, want immediate failure", elapsed)
+		}
+		if strings.Contains(err.Error(), "canary-nopass") || strings.Contains(err.Error(), mr.Addr()) {
+			t.Fatalf("error leaked credentials or address: %q", err.Error())
+		}
+	})
+
+	t.Run("password for pre-6 server without one", func(t *testing.T) {
+		mr := miniredis.RunT(t)
+		mr.Server().SetPreHook(func(peer *server.Peer, cmd string, _ ...string) bool {
+			switch strings.ToUpper(cmd) {
+			case "HELLO":
+				peer.WriteError("ERR unknown command 'HELLO'")
+				return true
+			case "AUTH":
+				peer.WriteError("ERR Client sent AUTH, but no password is set")
+				return true
+			}
+			return false
+		})
+		url := "redis://:canary-pre6-nopass@" + mr.Addr()
+		start := time.Now()
+		app, err := NewWithError(redisConfig(t, url), Dependencies{})
+		elapsed := time.Since(start)
+		const want = "redis startup ping failed: authentication failed"
+		if app != nil || err == nil || err.Error() != want {
+			t.Fatalf("app=%v err=%v, want %q", app, err, want)
+		}
+		if elapsed >= 500*time.Millisecond {
+			t.Fatalf("pre-6 unexpected password waited %s, want immediate failure", elapsed)
+		}
+		if strings.Contains(err.Error(), "canary-pre6-nopass") || strings.Contains(err.Error(), mr.Addr()) {
+			t.Fatalf("error leaked credentials or address: %q", err.Error())
+		}
+	})
+
+	t.Run("wrong password on pre-6 server", func(t *testing.T) {
+		mr := miniredis.RunT(t)
+		mr.Server().SetPreHook(func(peer *server.Peer, cmd string, _ ...string) bool {
+			switch strings.ToUpper(cmd) {
+			case "HELLO":
+				peer.WriteError("ERR unknown command 'HELLO'")
+				return true
+			case "AUTH":
+				peer.WriteError("ERR invalid password")
+				return true
+			}
+			return false
+		})
+		url := "redis://:canary-pre6-wrong@" + mr.Addr()
+		start := time.Now()
+		app, err := NewWithError(redisConfig(t, url), Dependencies{})
+		elapsed := time.Since(start)
+		const want = "redis startup ping failed: authentication failed"
+		if app != nil || err == nil || err.Error() != want {
+			t.Fatalf("app=%v err=%v, want %q", app, err, want)
+		}
+		if elapsed >= 500*time.Millisecond {
+			t.Fatalf("pre-6 wrong password waited %s, want immediate failure", elapsed)
+		}
+		if strings.Contains(err.Error(), "canary-pre6-wrong") || strings.Contains(err.Error(), mr.Addr()) {
+			t.Fatalf("error leaked credentials or address: %q", err.Error())
+		}
+	})
+
+	t.Run("loading", func(t *testing.T) {
+		mr := miniredis.RunT(t)
+		mr.SetError("LOADING Redis is loading the dataset in memory")
+		url := "redis://:canary-loading-pass@" + mr.Addr()
+		app, err := NewWithError(redisConfig(t, url), Dependencies{})
+		const want = "redis startup ping failed: Redis is still loading its data"
+		if app != nil || err == nil || err.Error() != want {
+			t.Fatalf("app=%v err=%v, want %q", app, err, want)
+		}
+		if strings.Contains(err.Error(), "canary-loading-pass") || strings.Contains(err.Error(), mr.Addr()) {
+			t.Fatalf("error leaked credentials or address: %q", err.Error())
+		}
+	})
+
+	t.Run("redis error", func(t *testing.T) {
+		mr := miniredis.RunT(t)
+		mr.SetError("ERR canary-redis-detail")
+		url := "redis://:canary-err-pass@" + mr.Addr()
+		app, err := NewWithError(redisConfig(t, url), Dependencies{})
+		const want = "redis startup ping failed: Redis answered with an error"
+		if app != nil || err == nil || err.Error() != want {
+			t.Fatalf("app=%v err=%v, want %q", app, err, want)
+		}
+		if strings.Contains(err.Error(), "canary-err-pass") || strings.Contains(err.Error(), "canary-redis-detail") {
+			t.Fatalf("error leaked credentials or raw reply: %q", err.Error())
+		}
+	})
+
+	t.Run("silent server", func(t *testing.T) {
+		ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		var held []net.Conn
+		var mu sync.Mutex
+		go func() {
+			for {
+				conn, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				mu.Lock()
+				held = append(held, conn)
+				mu.Unlock()
+			}
+		}()
+		t.Cleanup(func() {
+			_ = ln.Close()
+			mu.Lock()
+			defer mu.Unlock()
+			for _, conn := range held {
+				_ = conn.Close()
+			}
+		})
+		url := "redis://:canary-silent-pass@" + ln.Addr().String()
+		app, err := NewWithError(redisConfig(t, url), Dependencies{})
+		const want = "redis startup ping failed: no answer in time"
+		if app != nil || err == nil || err.Error() != want {
+			t.Fatalf("app=%v err=%v, want %q", app, err, want)
+		}
+		if strings.Contains(err.Error(), "canary-silent-pass") || strings.Contains(err.Error(), ln.Addr().String()) {
+			t.Fatalf("error leaked credentials or address: %q", err.Error())
+		}
+	})
+
+	t.Run("untrusted TLS certificate", func(t *testing.T) {
+		raw, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		ln := tls.NewListener(raw, &tls.Config{
+			MinVersion:   tls.VersionTLS12,
+			Certificates: []tls.Certificate{selfSignedLoopbackCert(t)},
+		})
+		go func() {
+			for {
+				conn, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				go func(c net.Conn) {
+					defer func() { _ = c.Close() }()
+					_, _ = io.Copy(io.Discard, c)
+				}(conn)
+			}
+		}()
+		t.Cleanup(func() { _ = ln.Close() })
+		url := "rediss://:canary-tls-pass@" + ln.Addr().String()
+		app, err := NewWithError(redisConfig(t, url), Dependencies{})
+		const want = "redis startup ping failed: TLS certificate not accepted"
+		if app != nil || err == nil || err.Error() != want {
+			t.Fatalf("app=%v err=%v, want %q", app, err, want)
+		}
+		if strings.Contains(err.Error(), "canary-tls-pass") || strings.Contains(err.Error(), ln.Addr().String()) {
+			t.Fatalf("error leaked credentials or address: %q", err.Error())
+		}
+	})
+
+	t.Run("refused connection", func(t *testing.T) {
+		ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		addr := ln.Addr().String()
+		if err := ln.Close(); err != nil {
+			t.Fatal(err)
+		}
+		url := "redis://:canary-refused-pass@" + addr
+		app, err := NewWithError(redisConfig(t, url), Dependencies{})
+		const want = "redis startup ping failed: no connection"
+		if app != nil || err == nil || err.Error() != want {
+			t.Fatalf("app=%v err=%v, want %q", app, err, want)
+		}
+		if strings.Contains(err.Error(), "canary-refused-pass") || strings.Contains(err.Error(), addr) {
+			t.Fatalf("error leaked credentials or address: %q", err.Error())
+		}
+	})
+
+	t.Run("non-Redis server", func(t *testing.T) {
+		ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		go func() {
+			for {
+				conn, err := ln.Accept()
+				if err != nil {
+					return
+				}
+				go func(c net.Conn) {
+					defer func() { _ = c.Close() }()
+					_, _ = c.Write([]byte("HTTP/1.1 400 Bad Request\r\n\r\n"))
+				}(conn)
+			}
+		}()
+		t.Cleanup(func() { _ = ln.Close() })
+		url := "redis://:canary-nonredis-pass@" + ln.Addr().String()
+		app, err := NewWithError(redisConfig(t, url), Dependencies{})
+		const want = "redis startup ping failed: unexpected answer, check redis:// or rediss://"
+		if app != nil || err == nil || err.Error() != want {
+			t.Fatalf("app=%v err=%v, want %q", app, err, want)
+		}
+		if strings.Contains(err.Error(), "canary-nonredis-pass") || strings.Contains(err.Error(), ln.Addr().String()) {
+			t.Fatalf("error leaked credentials or address: %q", err.Error())
+		}
+	})
+
+	t.Run("mcp-http reports the cause", func(t *testing.T) {
+		mr := miniredis.RunT(t)
+		mr.RequireAuth("expected-secret")
+		url := "redis://:canary-mcp-pass@" + mr.Addr()
+		fx := newMCPFixtureWithRedis(t, url)
+		cfg := fx.config(t, nil)
+		remote := config.MCPHTTP{
+			PublicURL: mcpPublicURL, Issuer: fx.issuer.issuer, BindAddr: "127.0.0.1:0", Certificate: fx.cert,
+			AllowedOrigins: []string{"https://mcp.example.test"}, Verifier: fx.issuer.verifier(t, mcpPublicURL),
+		}
+		app, err := NewMCPHTTP(cfg, remote, Dependencies{Graph: graph.NewInMemoryGraph(), Planner: &mcpPlanner{}, Logger: slog.New(slog.DiscardHandler)}, "test")
+		const want = "redis startup ping failed: authentication failed"
+		if app != nil || err == nil || err.Error() != want {
+			t.Fatalf("app=%v err=%v, want %q", app, err, want)
+		}
+		if strings.Contains(err.Error(), "canary-mcp-pass") || strings.Contains(err.Error(), mr.Addr()) {
+			t.Fatalf("error leaked credentials or address: %q", err.Error())
+		}
+	})
 }
 
 func TestRedisScriptTimeoutIsNotRepeatedAtRunTime(t *testing.T) {

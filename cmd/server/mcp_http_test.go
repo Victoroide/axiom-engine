@@ -137,7 +137,7 @@ func TestMCPHTTPRefusesMisconfigurationBeforeBinding(t *testing.T) {
 		{"wildcard metrics address", "MCP_METRICS_ADDR", "0.0.0.0:" + freePort(t), "MCP_METRICS_ADDR must be a concrete IP address"},
 		{"metrics on the endpoint address", "MCP_METRICS_ADDR", held.Addr().String(), "MCP_METRICS_ADDR must differ from MCP_BIND_ADDR"},
 		{"metrics address without metrics", "MCP_METRICS_ADDR", "127.0.0.1:" + freePort(t), "MCP_METRICS_ADDR requires METRICS_ENABLED=true"},
-		{"unreachable Redis", "REDIS_URL", "redis://127.0.0.1:" + freePort(t), "redis startup ping failed"},
+		{"unreachable Redis", "REDIS_URL", "redis://127.0.0.1:" + freePort(t), "redis startup ping failed: no connection"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			clearRemoteSettings(t)

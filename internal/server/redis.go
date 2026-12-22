@@ -2,12 +2,14 @@ package server
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -31,9 +33,48 @@ func openRedis(cfg config.Redis) (*redisstorage.Storage, error) {
 	defer cancel()
 	if err := pingRedis(ctx, client); err != nil {
 		_ = client.Close()
-		return nil, fmt.Errorf("redis startup ping failed")
+		return nil, errors.New(redisFailure(err))
 	}
 	return redisstorage.NewFromConnectionWithContext(ctx, client), nil
+}
+
+func redisFailure(err error) string {
+	var (
+		redisErr redis.Error
+		netErr   net.Error
+		certErr  *tls.CertificateVerificationError
+		opErr    *net.OpError
+	)
+	switch {
+	case isRedisAuthFailure(err):
+		return "redis startup ping failed: authentication failed"
+	case redis.IsLoadingError(err):
+		return "redis startup ping failed: Redis is still loading its data"
+	case errors.As(err, &redisErr):
+		return "redis startup ping failed: Redis answered with an error"
+	case errors.As(err, &netErr) && netErr.Timeout():
+		return "redis startup ping failed: no answer in time"
+	case errors.As(err, &certErr):
+		return "redis startup ping failed: TLS certificate not accepted"
+	case errors.As(err, &opErr):
+		return "redis startup ping failed: no connection"
+	default:
+		return "redis startup ping failed: unexpected answer, check redis:// or rediss://"
+	}
+}
+
+func isRedisAuthFailure(err error) bool {
+	if redis.IsAuthError(err) {
+		return true
+	}
+	var redisErr redis.Error
+	if !errors.As(err, &redisErr) {
+		return false
+	}
+	msg := redisErr.Error()
+	return strings.HasPrefix(msg, "ERR AUTH ") ||
+		msg == "ERR Client sent AUTH, but no password is set" ||
+		msg == "ERR invalid password"
 }
 
 // newRedisClient applies the limits for requests after the URL, so the URL
