@@ -1,10 +1,10 @@
 # Configuration
 
-Settings are read once at startup by `internal/config`. The service fails immediately during initialization if any variable violates format constraints, boundaries, or relational rules.
+The service reads its settings once at startup in `internal/config`. The AWS SDK, the OpenTelemetry SDK and the BAML library also read their own variables. The service fails immediately during initialization if any variable violates format constraints, boundaries, or relational rules.
 
 ## Environment Variables
 
-- Boolean settings accept exactly `true` or `false`, in lower case and without padding. An empty or unset value uses the default and any other value fails startup. The native BAML library reads `BAML_LIBRARY_DISABLE_DOWNLOAD` itself.
+- Boolean settings accept exactly `true` or `false`, in lower case and without padding. An empty or unset value uses the default and any other value fails startup. `BAML_LIBRARY_DISABLE_DOWNLOAD` is an exception: the BAML client reads it, accepts `true` in any case, and treats every other value as `false` without an error.
 - Durations use Go syntax, such as `30s`, `1m` or `5m`.
 
 ### Server settings
@@ -13,7 +13,7 @@ Settings are read once at startup by `internal/config`. The service fails immedi
 |---|---|---|
 | `CORS_ALLOWED_ORIGINS` | `""` (unset) | `*` alone, or comma-separated `http://` or `https://` URLs without path, query or fragment. Unset or empty disables the CORS middleware. |
 | `HTTP_LISTENER` | `fiber` | `fiber` or `net-http`. An unset or empty value uses Fiber. See [HTTP Listener](#http-listener). |
-| `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`, case-insensitive. Minimum level of the structured JSON log that `log/slog` writes to standard output. |
+| `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`, case-insensitive. Minimum level of the structured JSON log on standard output, or on standard error with `axiom-server mcp`. |
 | `METRICS_ENABLED` | `false` | `true` serves Prometheus metrics at `GET /metrics`. `false` returns HTTP 404 there and allocates no collectors. See the notes below. |
 | `PORT` | `8080` | Integer from `1` to `65535`. TCP port on which the HTTP server listens. |
 | `REQUEST_TIMEOUT` | `20s` | Positive duration. Total deadline for servicing a request in the reasoning pipeline. Must be at least `LLM_TIMEOUT`. |
@@ -22,12 +22,12 @@ Settings are read once at startup by `internal/config`. The service fails immedi
 | `SWAGGER_ENABLED` | `true` | `true` registers Swagger UI and OpenAPI routes. `false` removes them, so requests return HTTP 404. See the notes below. |
 | `TRUSTED_PROXIES` | `""` (unset) | Comma-separated IPv4/IPv6 addresses or CIDRs of proxies that Fiber trusts to supply the client IP in `X-Forwarded-For`. Unset ignores proxy headers. |
 
-- `METRICS_ENABLED=true` serves `GET /metrics` without requiring authentication or consuming rate limit tokens. Restrict access at the network or proxy level.
+- **Warning:** `METRICS_ENABLED=true` serves `GET /metrics` without authentication and without consuming rate limit tokens. Restrict access at the network or proxy level.
 - `SWAGGER_ENABLED=true` registers `/swagger/*` and `/swagger/doc.json` with a dedicated Content-Security-Policy header. With `false`, the Swagger UI, specification and asset routes return HTTP 404 with the standard `not_found` error envelope.
 
 #### Shutdown timing
 
-- `SHUTDOWN_DRAIN_DELAY` is the wait after a shutdown signal before the TCP listener closes. During it `/readyz` returns HTTP 503 while the listener continues accepting traffic. Negative, malformed, or overflowing durations fail startup.
+- During `SHUTDOWN_DRAIN_DELAY`, `/readyz` returns HTTP 503 while the listener continues accepting traffic. Negative, malformed, or overflowing durations fail startup.
 - `SHUTDOWN_TIMEOUT` is the maximum time to drain in-flight HTTP connections during graceful shutdown on `SIGINT` or `SIGTERM`. The drain delay precedes this window, and trace shutdown flushes within the remaining post-drain deadline.
 - In HTTP mode the minimum is `11s`, so a client that holds an incomplete request until the 10-second read timeout cannot push shutdown past its budget. In HTTP mode, in-flight request work is cancelled 1s before this deadline to reserve time for responses.
 - `SHUTDOWN_TIMEOUT` also bounds MCP shutdown. See [MCP Mode Configuration](#mcp-mode-configuration).
@@ -55,7 +55,7 @@ Settings are read once at startup by `internal/config`. The service fails immedi
 | `RATE_LIMIT_WINDOW` | `1m` | Positive duration. Sliding window of the IP limit. See [Rate limits and Redis](#rate-limits-and-redis). |
 | `REDIS_URL` | `""` (unset) | Valid `redis://` or `rediss://` URL of the optional shared request storage. See [Rate limits and Redis](#rate-limits-and-redis). |
 
-The response TTL of `IDEMPOTENCY_TTL` starts on successful completion and does not time out a running reservation. Process-local bounded retention evicts expired entries before oldest entries.
+The `IDEMPOTENCY_TTL` period starts when a response completes successfully. It does not time out a running reservation.
 
 #### Rate limits and Redis
 
@@ -63,7 +63,7 @@ The response TTL of `IDEMPOTENCY_TTL` starts on successful completion and does n
 - IPv6 addresses in the same `/64` subnet share a single bucket. See [Rate Limiting](api.md#rate-limiting).
 - When `REDIS_URL` is unset, budgets and idempotency records are held in memory per process replica and are never shared across instances. An in-memory sliding window is evaluated per process replica.
 - When `REDIS_URL` is configured, sliding-window rate limit counters and adaptive plan idempotency records are stored in Redis under the `axiom:` prefix. Replicas share quotas and responses, and Redis whole-second sliding windows enforce `RATE_LIMIT_WINDOW` across all of them.
-- The startup ping is bounded by 3 seconds, disables retries, and bounds individual runtime operations to 500 ms.
+- The startup ping is bounded by 3 seconds. The Redis client does not retry. It waits at most 1 second to connect and at most 500 ms for each read and each write.
 - Pending idempotency reservations are leased for `REQUEST_TIMEOUT + 3s`. Successful responses are retained for `IDEMPOTENCY_TTL`.
 - Connection error logs omit credentials and URLs.
 
@@ -103,11 +103,10 @@ The response TTL of `IDEMPOTENCY_TTL` starts on successful completion and does n
 
 | Variable | Default | Meaning and bounds |
 |---|---|---|
-| `PRESERVE_DISPLAY_JOINS` | `false` | `true` preserves contextual joiners and truncates at extended grapheme boundaries in HTTP and MCP resource titles and explanations. |
+| `PRESERVE_DISPLAY_JOINS` | `false` | `true` keeps contextual joiners and truncates at extended grapheme boundaries in HTTP and MCP resource titles and explanations. See the [response contract](api.md#response-contract). |
 | `RESOURCE_LINK_CHECK` | `false` | `true` makes outbound HTTP reachability checks on learning resource URLs before plans return. See the notes below. |
 | `RESOURCE_LINK_TIMEOUT` | `3s` | Positive duration. Budget for each distinct URL, counted from when the plan's links are queued. See the notes below. |
 
-- `PRESERVE_DISPLAY_JOINS` has the effect described in the [response contract](api.md#response-contract).
 - With `RESOURCE_LINK_CHECK=true`, invalid URLs, timeouts, non-2xx statuses and refused destinations drop the resource. Both `RESOURCE_LINK_CHECK` and `RESOURCE_LINK_TIMEOUT` are validated at startup even when checking is disabled.
 - `RESOURCE_LINK_TIMEOUT` includes waiting for a permit, redirects, HEAD and fallback GET. The overall request deadline can end a check sooner. It is used when `RESOURCE_LINK_CHECK=true`.
 
@@ -133,7 +132,7 @@ The response TTL of `IDEMPOTENCY_TTL` starts on successful completion and does n
 | `TRACING_CONTENT_DESTINATIONS` | `""` (unset or empty: no receiver) | Comma-separated `langsmith`, `otlp`, or both: the enabled receivers allowed to receive content. See [Content Capture](#content-capture). |
 | `TRACING_ENABLED` | `false` | `true` enables OpenTelemetry tracing and exports traces over OTLP/HTTP protobuf to `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`. |
 
-- With `TRACING_ENABLED=false` (the default), no generic OTLP exporter is started. `TRACING_CAPTURE_CONTENT` and `TRACING_CONTENT_DESTINATIONS` are explained in [Content Capture](#content-capture).
+- With `TRACING_ENABLED=false` (the default), no generic OTLP exporter is started.
 
 ### AWS Bedrock settings
 
@@ -210,7 +209,7 @@ Set `AXIOM_TENANT_QUOTA_ENABLED=true` with `AXIOM_AUTH_MODE=verified` and a work
 JSON, SSE and MCP use the configured provider's inclusive limits. Each topic includes the shared neighborhood, target, learning style and full prerequisite order after mastery filtering.
 
 - Accounting includes UTF-8 bytes, JSON escaping, graph lines, numbered prerequisite lines and a 3,072-byte allowance for instructions, the output schema and chat framing.
-- The general maximum is 16,384 accounted bytes per topic and 131,072 accounted bytes across the default limit of ten unique failed topics. The aggregate cap applies even when each topic fits individually.
+- The general defaults are 16,384 accounted bytes per topic (`LLM_MAX_TOPIC_INPUT_BYTES`, lower for Ollama as described below) and 131,072 accounted bytes per request (`LLM_MAX_REQUEST_INPUT_BYTES`), for up to ten unique failed topics by default. The request limit applies even when each topic fits individually.
 - The smallest valid input uses 3,094 accounted bytes for one edge, a one-byte target and the `visual` learning style. Both HTTP and MCP reject lower caps at startup.
 - Requests that exceed a limit return `curriculum_context_too_large` before dispatch, with the graph and prerequisite orders kept intact for accepted requests.
 - For Ollama, the effective per-topic ceiling is 3,072 bytes plus the provisioned context in tokens minus 640 tokens for fixed text and framing and 2,048 for completion. Startup rejects topic caps above the calculated ceiling.
@@ -241,11 +240,11 @@ The table shows separate escape-heavy fixtures at their accounted limits, with e
 
 | Provider and fixture selection | Accounted bytes | Rendered UTF-8 bytes | JSON payload bytes |
 |---|---:|---:|---:|
-| `aws-bedrock`, `amazon.nova-micro-v1:0` | 16,384 | 12,539 | 15,714 |
-| `openai`, `gpt-4.1-mini` | 16,384 | 12,539 | 15,684 |
 | `anthropic`, `claude-haiku-4-5` | 16,384 | 12,539 | 15,686 |
+| `aws-bedrock`, `amazon.nova-micro-v1:0` | 16,384 | 12,539 | 15,714 |
 | `google-ai`, `gemini-2.5-flash` | 16,384 | 12,539 | 15,669 |
 | `ollama`, `mistral:v0.3` | 4,480 | 3,281 | 3,778 |
+| `openai`, `gpt-4.1-mini` | 16,384 | 12,539 | 15,684 |
 | `openai-generic`, `meta-llama/Llama-3.1-8B-Instruct` | 16,384 | 12,539 | 15,679 |
 
 ## Tracing
@@ -298,7 +297,7 @@ By default both exporters send structure only: span names and hierarchy, timing,
 - Startup fails for an unknown name, a repeated name, an empty entry (as in `langsmith,,otlp` or a trailing comma) or a receiver whose exporter is disabled, even when `TRACING_CAPTURE_CONTENT=false`.
 - Invalid `TRACING_CAPTURE_CONTENT` values fail startup.
 
-A receiver gets only the values below, each capped at 32 KiB on a UTF-8 boundary. A structured value keeps its shape and each text, byte and key value inside it is capped the same way.
+A receiver gets only the values below, each capped at 32 KiB on a UTF-8 boundary. A structured value keeps its shape and each text, byte and key value inside it is capped the same way. A list or map nested more than 64 levels deep is replaced by an empty value, and a representation that cannot be bounded is not sent.
 
 - Downstream model calls (`chat <model>`):
   - `gen_ai.prompt.N.role` and `gen_ai.prompt.N.content`: rendered prompt messages parsed from the underlying model request body across all supported providers (Bedrock, OpenAI, Anthropic, Google AI, Ollama, generic).
@@ -316,7 +315,9 @@ Other rules:
 - The setting is read at startup. Remove the list, or set `TRACING_CAPTURE_CONTENT=false`, and restart to stop future capture. Content already sent stays at the receiver.
 - Native BAML logging (`BAML_LOG`) is configured separately and is not affected.
 
-**Upgrading.** Before 0.2.0, content was captured when `LANGSMITH_TRACING=true` unless `TRACING_CAPTURE_CONTENT=false`, and an explicit `TRACING_CAPTURE_CONTENT=true` sent it to every enabled exporter. Since 0.2.0 no receiver gets content unless `TRACING_CONTENT_DESTINATIONS` names it. To keep content in LangSmith only:
+#### Upgrading from a release before 0.2.0
+
+Before 0.2.0, content was captured when `TRACING_CAPTURE_CONTENT=true`, or when that setting was unset and `LANGSMITH_TRACING=true`. Every enabled exporter received it, including the generic OTLP exporter. Since 0.2.0 no receiver gets content unless `TRACING_CONTENT_DESTINATIONS` names it. To keep content in LangSmith only:
 
 ```sh
 export TRACING_ENABLED=true
@@ -446,7 +447,7 @@ In MCP mode, runtime settings are loaded via `internal/config/mcp.go`:
 `axiom-server mcp-http` serves the MCP tools over HTTPS. It loads every HTTP setting that applies to verified callers, quotas and reasoning, plus the settings below. [Remote endpoint](mcp.md#remote-endpoint)
 
 - Other commands ignore these settings, even when their values would fail `mcp-http` startup.
-- `mcp-http` validates `HTTP_LISTENER`, `CORS_ALLOWED_ORIGINS`, `METRICS_ENABLED`, `SWAGGER_ENABLED`, `IDEMPOTENCY_TTL`, `IDEMPOTENCY_MAX_ENTRIES` and `SHUTDOWN_DRAIN_DELAY` but does not use them. It serves no metrics endpoint.
+- `mcp-http` validates `PORT`, `HTTP_LISTENER`, `CORS_ALLOWED_ORIGINS`, `METRICS_ENABLED`, `SWAGGER_ENABLED`, `IDEMPOTENCY_TTL`, `IDEMPOTENCY_MAX_ENTRIES` and `SHUTDOWN_DRAIN_DELAY` but does not use them. `MCP_BIND_ADDR` sets its address and port. It serves no metrics endpoint.
 - The command fails before it binds if a setting is missing or invalid. Errors for the MCP settings below omit their values.
 
 Required HTTP settings:
