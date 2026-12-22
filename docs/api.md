@@ -54,6 +54,8 @@ API routes enforce a sliding-window budget per client IP configured by `RATE_LIM
 
 When `REDIS_URL` is configured, Redis tracks whole-second windows atomically using server time under key prefix `axiom:rate:` and shares buckets across all replicas (see [Replicas and shared storage](deployment.md#replicas-and-shared-storage)). When `REDIS_URL` is unset, each process replica tracks its own in-memory window and budgets are never shared across instances. If Redis becomes unavailable at runtime, the limiter fails closed with HTTP 503 `service_unavailable`, details `rate limit storage temporarily unavailable`, and `Retry-After: 1`.
 
+The budget belongs to an address, not to a caller: a caller with several addresses has several budgets. Optional [shared tenant quotas](configuration.md#shared-tenant-quotas) limit a tenant across all its addresses.
+
 Both in-memory and Redis limiters key requests by client IP using the same rules:
 - **IPv4**: Individual IPv4 addresses maintain separate buckets. IPv4-mapped IPv6 addresses (`::ffff:x.x.x.x`) are unmapped and share the canonical IPv4 bucket.
 - **IPv6**: Client IPv6 addresses are masked to their `/64` subnet prefix, grouping callers in the same `/64` subnet into one bucket.

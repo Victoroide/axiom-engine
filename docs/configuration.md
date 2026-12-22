@@ -338,6 +338,19 @@ The control is the allowlist, so deployments that relied on the old default must
 
 `HTTP_LISTENER=net-http` opts into a single cleartext listener that accepts HTTP/1.1 and prior-knowledge HTTP/2 on `PORT`. Use `HTTP_LISTENER=fiber` to switch back to the default HTTP/1 listener on restart.
 
+### Header size limits
+
+| Server | HTTP/1.1 | HTTP/2 |
+|---|---|---|
+| `HTTP_LISTENER=fiber` | About 8 KiB | Not served |
+| `HTTP_LISTENER=net-http` | About 12 KiB | About 8 KiB |
+| `axiom-server mcp-http` | About 20 KiB | About 16 KiB |
+| Its metrics listener (`MCP_METRICS_ADDR`) | About 20 KiB | Not served |
+
+- The limit covers the request line and all headers together. HTTP/2 also counts 32 bytes for each header.
+- Over HTTP/1.1, larger requests receive HTTP 431. Over HTTP/2, they receive HTTP 431 or the server closes the connection, for example when a single header is over the limit.
+- A verified access token can have up to 8 KiB, but with `fiber`, and with `net-http` over HTTP/2, a token of that size does not fit with the other headers. Keep tokens below about 7.5 KiB there.
+
 ### Client disconnects
 
 With `net-http`, a client disconnect cancels the request ([Go request context documentation](https://pkg.go.dev/net/http@go1.27.4#Request.Context)):

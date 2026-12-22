@@ -70,7 +70,7 @@ BAML structured generation parses model output into typed data. Validated plan i
 
 Model-generated study items and learning resources are validated and sanitized in `internal/service/output.go` before response assembly (see [response contract](docs/api.md#response-contract)).
 
-With `RESOURCE_LINK_CHECK=true`, both HTTP plan routes and the stdio MCP `generate_study_plan` tool make outbound HTTP reachability checks on sanitized resource URLs. The setting defaults to `false`. The checker:
+With `RESOURCE_LINK_CHECK=true`, both HTTP plan routes and the MCP `generate_study_plan` tool, in `axiom-server mcp` and `axiom-server mcp-http`, make outbound HTTP reachability checks on sanitized resource URLs. The setting defaults to `false`. The checker:
 - verifies DNS-resolved socket addresses at connection time and on every redirect,
 - refuses loopback, private, link-local, multicast, unspecified and IPv6 unique local addresses, IPv4-mapped forms of these addresses, and IANA special-purpose or translation ranges,
 - permits only `http` and `https` on ports 80 and 443,
@@ -99,9 +99,9 @@ Client rendering duty: The service filters unsafe URL schemes and removes contro
 
 `axiom-server mcp-http` is the only way to expose the tools over a network. [Remote endpoint](docs/mcp.md#remote-endpoint)
 - It refuses to start without verified authentication, an enabled Redis tenant quota, TLS files and a public URL. It never binds a wildcard address.
-- It accepts only tokens whose audience equals `MCP_PUBLIC_URL`, so a token for the HTTP API cannot authorize MCP.
+- It accepts only tokens that name `MCP_PUBLIC_URL` as an audience, so a token issued only for the HTTP API cannot authorize MCP.
 - It requires a scope per tool, checks `Origin` against an exact list and `Host` against the public authority, and ignores forwarded identity headers.
-- It charges the IP budget and the shared tenant budget before any tool runs.
+- It charges the IP budget and the shared tenant budget before any tool runs. Requests refused before that, such as an unknown tool, use no budget.
 - Provider credentials stay on the host.
 - Its metrics listener is off by default. It has no TLS and no authentication, and its response holds no token, issuer, tenant, caller or learner value. [Remote MCP metrics](docs/deployment.md#remote-mcp-metrics)
 

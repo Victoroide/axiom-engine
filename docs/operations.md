@@ -70,14 +70,14 @@ When inbound request rates or concurrent token throughput exceed Amazon Bedrock 
 
 ## Queue Saturation
 
-AxiomEngine limits concurrent planner calls in each HTTP or stdio MCP process with a bounded semaphore (`LLM_MAX_CONCURRENCY`). When all slots are busy, topic planning tasks wait in a FIFO queue. Defaults are in [Planner and request limit settings](configuration.md#planner-and-request-limit-settings).
+AxiomEngine limits concurrent planner calls in each HTTP, stdio MCP or `mcp-http` process with a bounded semaphore (`LLM_MAX_CONCURRENCY`). When all slots are busy, topic planning tasks wait in a FIFO queue. Defaults are in [Planner and request limit settings](configuration.md#planner-and-request-limit-settings).
 
 ### Symptoms and Behavior
 
 - A planning topic that waits longer than `LLM_QUEUE_TIMEOUT` is evicted from the queue and fails.
 - The JSON plan route returns HTTP 503 `service_unavailable` with `Retry-After: 1`.
 - An active SSE stream keeps HTTP 200 and reports the queue failure in a terminal `error` event with `error` set to `service_unavailable` and `status` set to `503`. The `Retry-After` header applies to the JSON route.
-- The stdio MCP plan tool sets `isError` to `true` and returns `error` set to `service_unavailable` and `details` in structured content.
+- The MCP plan tool, over stdio and in `mcp-http`, sets `isError` to `true` and returns `error` set to `service_unavailable` and `details` in structured content.
 - After dispatch, a deadline or cancellation can end the service's wait while the planner is still running. The slot stays occupied until the planner returns or unwinds after a panic.
 - The provider may keep processing and charging for a call after the wait ends. See [Cost Controls](#cost-controls).
 
@@ -95,7 +95,7 @@ AxiomEngine limits concurrent planner calls in each HTTP or stdio MCP process wi
 
 ### Replica concurrency budget
 
-Add the `LLM_MAX_CONCURRENCY` limits of all running HTTP and stdio MCP processes to get the fleet's local planner concurrency ceiling. Two processes with limits of 2 and 3 can admit five calls at once. Provision shared provider capacity for those five calls plus any additional replicas active during a rolling update. Allow for the expected provider request and token rates, including retries.
+Add the `LLM_MAX_CONCURRENCY` limits of all running HTTP, stdio MCP and `mcp-http` processes to get the fleet's local planner concurrency ceiling. Two processes with limits of 2 and 3 can admit five calls at once. Provision shared provider capacity for those five calls plus any additional replicas active during a rolling update. Allow for the expected provider request and token rates, including retries.
 
 To enforce a lower fleet-wide ceiling, use a shared outbound gateway that limits planner calls across processes through upstream completion, or a provider quota that enforces concurrent calls. One inbound plan request can fan out into multiple planner calls.
 
@@ -405,7 +405,7 @@ With `METRICS_ENABLED=true`, `/metrics` exposes the series listed in [Observabil
 - `axiom_llm_inflight` and `axiom_llm_inflight_after_cancel` show occupied local slots. `axiom_llm_queue_wait_seconds` and `axiom_llm_queue_timeouts_total` show admission pressure.
 - `http_server_requests_total{route="/api/v1/adaptive-plan",status="503"}`: unavailable responses seen by clients.
 - `axiom_auth_previous_token_total`: callers still using the previous token during a rotation.
-- `axiom_resource_links_checked_total{result="ok|status|timeout|refused|invalid"}` counts one outcome per distinct sanitized URL in each plan request when `RESOURCE_LINK_CHECK=true`. The setting also enables checks for the stdio MCP `generate_study_plan` tool.
+- `axiom_resource_links_checked_total{result="ok|status|timeout|refused|invalid"}` counts one outcome per distinct sanitized URL in each plan request when `RESOURCE_LINK_CHECK=true`. The setting also enables checks for the MCP `generate_study_plan` tool, over stdio and in `mcp-http`.
   - The checker shares eight permits across requests.
   - `RESOURCE_LINK_TIMEOUT` includes time spent waiting for a permit, within the overall `REQUEST_TIMEOUT`.
   - Each occurrence of a failed URL increments `_meta.resources_unreachable`.
