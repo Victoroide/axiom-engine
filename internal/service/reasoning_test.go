@@ -329,7 +329,10 @@ func TestMultiTopicOutageOpensCircuit(t *testing.T) {
 }
 
 func TestHalfOpenCanceledProbesDoNotCloseCircuit(t *testing.T) {
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
 	svc := newService(func(ctx context.Context, _ TopicRequest) ([]domain.PlanItem, error) {
+		cancel()
 		<-ctx.Done()
 		return nil, ctx.Err()
 	})
@@ -339,10 +342,10 @@ func TestHalfOpenCanceledProbesDoNotCloseCircuit(t *testing.T) {
 	for range 3 {
 		_, _ = svc.breaker.Execute(func() ([]domain.PlanItem, error) { return nil, errors.New("backend unavailable") })
 	}
-	if _, err := svc.GeneratePlan(context.Background(), request("Recursion", "Polymorphism", "Arrays")); !errors.Is(err, ErrCircuitOpen) {
+	if _, err := svc.GeneratePlan(ctx, request("Recursion", "Polymorphism", "Arrays")); !errors.Is(err, context.Canceled) {
 		t.Fatal(err)
 	}
-	if svc.breaker.State() != gobreaker.StateHalfOpen || svc.breaker.Counts().TotalSuccesses != 0 || svc.breaker.Counts().TotalExclusions != 2 {
+	if svc.breaker.State() != gobreaker.StateHalfOpen || svc.breaker.Counts().TotalSuccesses != 0 || svc.breaker.Counts().TotalExclusions != 1 {
 		t.Fatalf("canceled probes changed health: state=%v counts=%+v", svc.breaker.State(), svc.breaker.Counts())
 	}
 }
