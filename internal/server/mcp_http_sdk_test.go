@@ -533,11 +533,7 @@ func TestMCPHTTPShutdownCancelsCallsAtTheDeadline(t *testing.T) {
 func TestMCPHTTPConcurrentCallersAreAdmittedExactlyToTheQuota(t *testing.T) {
 	t.Run("miniredis", func(t *testing.T) { testMCPConcurrentQuota(t, "") })
 	t.Run("real Redis", func(t *testing.T) {
-		redisURL := os.Getenv("AXIOM_TEST_REDIS_URL")
-		if redisURL == "" {
-			t.Skip("set AXIOM_TEST_REDIS_URL to a disposable Redis server")
-		}
-		testMCPConcurrentQuota(t, redisURL)
+		testMCPConcurrentQuota(t, testRedisURL(t))
 	})
 }
 
