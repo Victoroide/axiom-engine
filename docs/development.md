@@ -215,6 +215,16 @@ make diagrams-check
 - **Pulse timing**: one 12 px pulse travels at a time, at 280 px/s (at least 0.8 s per edge). Targets light 0.1 s after arrival, fade in over 0.4 s, hold 0.8 s, and fade out over 0.4 s; the next pulse leaves 0.5 s after arrival, separate flows pause 1 s, and each loop rests at least 2.5 s before repeating.
 - **Loops and reduced motion**: `request-path` runs 26 s (HTTP, then MCP), `system-components` 9 s (`cmd/server` to `internal/graph`), and `seed-graph` 17 s (two study chains). With `prefers-reduced-motion: reduce`, images are static.
 
+### MCP tool list record
+
+`internal/mcpserver/testdata/tools_list.json` records every field of each tool in `tools/list`, with each schema stored as a SHA-256 digest. `TestToolsListRecord` compares it with the output over stdio and over the remote handler. After you add or change a tool, or a struct that a tool uses for input or output, review the change and rewrite the record:
+
+```sh
+go test ./internal/mcpserver -run TestToolsListRecord -update
+```
+
+A schema mismatch in the stdio run logs the current schema as canonical JSON, because the record stores only its digest. To see the schema before your change, run the command with `-v` added at the base commit, in a separate checkout, and compare the logged schemas. Commit the rewritten record with the change.
+
 ## Access token verifier
 
 `internal/auth` verifies signed bearer access tokens. Verified HTTP mode builds one `auth.Verifier` at configuration load and reuses it across requests with the operator's exact issuer, resource audience, HTTPS JWKS URL, and signing algorithm allowlist. Stdio MCP uses its launching process as the trust boundary. See [Verified HTTP authentication](configuration.md#verified-http-authentication).

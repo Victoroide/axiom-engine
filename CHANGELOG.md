@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Send a title and hints for each MCP tool in `tools/list`, over stdio and the remote endpoint: `list_topics`, `get_topic_path`, and `get_cognitive_graph` are marked read-only and closed-world, and `generate_study_plan` is marked not read-only, not destructive, and open-world because it calls a model. Hints are information, not permissions. Tool names, inputs, outputs, scopes, and quota do not change.
+
 ## [0.2.1] - 2026-12-22
 
 ### Fixed
