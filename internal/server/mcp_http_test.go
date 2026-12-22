@@ -490,7 +490,8 @@ func TestMCPHTTPEnforcesTheTenantAndIPBudgets(t *testing.T) {
 		denied.Header.Get("X-RateLimit-Reset") == "" {
 		t.Fatalf("tenant denial: %d %v %s", denied.Status, denied.Header, denied.Body)
 	}
-	if retry, err := strconv.Atoi(denied.Header.Get("Retry-After")); err != nil || retry < 1 || retry > 60 {
+	// Tenant maximum 2 in a 60s window waits at most reset + 60 - floor((2-1)*60/2) = 90s.
+	if retry, err := strconv.Atoi(denied.Header.Get("Retry-After")); err != nil || retry < 1 || retry > 60+60-(2-1)*60/2 {
 		t.Fatalf("Retry-After = %q", denied.Header.Get("Retry-After"))
 	}
 	if again := toolCall(t, other, second, "list_topics", `{}`); again.Status != http.StatusTooManyRequests {

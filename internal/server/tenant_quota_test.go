@@ -59,14 +59,14 @@ func TestTenantQuotaVerifiedAdmission(t *testing.T) {
 	send(first, http.MethodGet, topics, graph, firstIP, http.StatusOK)
 	// IP denial for an independent tenant leaves its tenant budget untouched.
 	ipLimited := send(second, http.MethodGet, topics, other, firstIP, http.StatusTooManyRequests)
-	if ipLimited.Header.Get("X-RateLimit-Limit") != "" || ipLimited.Header.Get("Retry-After") != "60" {
+	if ipLimited.Header.Get("X-RateLimit-Limit") != "" || ipLimited.Header.Get("Retry-After") != "120" {
 		t.Fatalf("IP rejection headers=%v", ipLimited.Header)
 	}
 	limited := send(second, http.MethodHead, topics, graph2, secondIP, http.StatusTooManyRequests)
 	if limited.Header.Get("X-RateLimit-Limit") != "1" ||
 		limited.Header.Get("X-RateLimit-Remaining") != "0" ||
 		limited.Header.Get("X-RateLimit-Reset") != "60" ||
-		limited.Header.Get("Retry-After") != "60" {
+		limited.Header.Get("Retry-After") != "120" {
 		t.Fatalf("tenant rejection headers=%v", limited.Header)
 	}
 	// The rejected tenant retained its admitted IP unit.
@@ -118,7 +118,7 @@ func TestTenantQuotaDefaultKeepsLegacyResponses(t *testing.T) {
 	}
 	res, body = call(t, second, http.MethodGet, path, "", headers)
 	if res.StatusCode != http.StatusTooManyRequests || body != `{"error":"rate_limit_exceeded","details":"too many requests"}` ||
-		res.Header.Get("Retry-After") != "60" || res.Header.Get("X-RateLimit-Limit") != "" {
+		res.Header.Get("Retry-After") != "120" || res.Header.Get("X-RateLimit-Limit") != "" {
 		t.Fatalf("legacy limit status=%d headers=%v body=%s", res.StatusCode, res.Header, body)
 	}
 	if keys := redis.Keys(); len(keys) != 1 || !strings.HasPrefix(keys[0], "axiom:rate:") || redis.HGet(keys[0], "current") != "2" {
