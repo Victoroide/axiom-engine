@@ -32,7 +32,13 @@ To build the runtime image locally:
 docker build --target runtime -t axiom-engine:local .
 ```
 
-To run the container:
+To run the container, first export a new token. Callers send this value in `X-Internal-Token`, so keep it in the shell or store it:
+
+```sh
+export AXIOM_INTERNAL_TOKEN="$(openssl rand -hex 32)"
+```
+
+Then start the container. `-p 127.0.0.1:8080:8080` publishes the port on loopback only:
 
 ```sh
 docker run -d \
@@ -40,8 +46,8 @@ docker run -d \
   --read-only \
   --tmpfs /tmp \
   --user 65532:65532 \
-  -p 8080:8080 \
-  -e AXIOM_INTERNAL_TOKEN="$(openssl rand -hex 32)" \
+  -p 127.0.0.1:8080:8080 \
+  -e AXIOM_INTERNAL_TOKEN \
   -e AWS_REGION="us-east-1" \
   -e AWS_ACCESS_KEY_ID="your-access-key-id" \
   -e AWS_SECRET_ACCESS_KEY="your-secret-access-key" \
@@ -103,7 +109,7 @@ When using non-Bedrock providers, AWS credentials, regions, and SDK retry option
 Tagging a commit with `v*` or manually dispatching `.github/workflows/release.yml` initiates the release pipeline.
 
 The release workflow performs the following steps:
-1. **Verification**: executes `make lint test docker-build container-smoke` and confirms that the release commit is an ancestor of `origin/main` (`git merge-base --is-ancestor "$GITHUB_SHA" origin/main`).
+1. **Verification**: runs `make lint test`. A release, or a dry run with native inventories, also runs `make docker-build container-smoke`. A release also confirms that the release commit is an ancestor of `origin/main` (`git merge-base --is-ancestor "$GITHUB_SHA" origin/main`).
 2. **Native platform builds**: builds each image natively on `ubuntu-latest` (`linux/amd64`) and `ubuntu-24.04-arm` (`linux/arm64`) using explicitly installed Docker CE `v29.9.2` without QEMU, loads it into a containerd image store and runs the container smoke test against it. A dry run (`dry_run: true`) then exports an OCI archive and publishes nothing. A release pushes the tested image as `ghcr.io/victoroide/axiom-engine:<commit SHA>-<arch>`, checks that the pushed digest equals the built one, and uploads the digest as an artifact. The two candidate tags stay in the registry.
 3. **Platform merge**: waits for all three release archives to pass verification, downloads the platform digests and creates the multi-architecture manifest list using `docker buildx imagetools create` with semantic version tags (`:<tag>`, `:<version>`, `:<major>.<minor>` and `:latest`).
 4. **Provenance attestation**: generates and signs SLSA build provenance attestations for the merged index digest using `actions/attest-build-provenance`.
@@ -124,7 +130,7 @@ To verify build provenance using the GitHub CLI:
 gh attestation verify oci://ghcr.io/victoroide/axiom-engine:<tag> --repo Victoroide/axiom-engine
 ```
 
-Use cosign v3 or later; the workflow signs with cosign v3.0.6.
+Use cosign v3 or later.
 
 To verify the Cosign signature against the GitHub Actions OIDC issuer and workflow identity:
 
@@ -174,14 +180,16 @@ Each release attaches:
 
 ### Verify a release
 
+The examples use version 0.2.0. Replace it with the release you install.
+
 To download the release assets using the GitHub CLI:
 
 ```sh
-gh release download v1.2.3 --repo Victoroide/axiom-engine \
+gh release download v0.2.0 --repo Victoroide/axiom-engine \
   --pattern 'axiom-engine_*.tar.gz' \
   --pattern 'checksums.txt*' \
-  --pattern 'axiom-engine_1.2.3.sigstore.json' \
-  --pattern 'axiom-engine_1.2.3.intoto.jsonl'
+  --pattern 'axiom-engine_0.2.0.sigstore.json' \
+  --pattern 'axiom-engine_0.2.0.intoto.jsonl'
 ```
 
 When validating against the complete checksum list, ensure all archives are downloaded, then verify their checksums:
@@ -197,7 +205,7 @@ Authenticate the checksums file using Cosign keyless verification against the wo
 ```sh
 cosign verify-blob \
   --bundle checksums.txt.sigstore.json \
-  --certificate-identity-regexp '^https://github[.]com/Victoroide/axiom-engine/[.]github/workflows/release[.]yml@refs/tags/v1[.]2[.]3$' \
+  --certificate-identity-regexp '^https://github[.]com/Victoroide/axiom-engine/[.]github/workflows/release[.]yml@refs/tags/v0[.]2[.]0$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   checksums.txt
 ```
@@ -205,18 +213,18 @@ cosign verify-blob \
 Verify build provenance for an archive against the repository attestations using the GitHub CLI:
 
 ```sh
-gh attestation verify axiom-engine_1.2.3_linux_amd64.tar.gz --repo Victoroide/axiom-engine
+gh attestation verify axiom-engine_0.2.0_linux_amd64.tar.gz --repo Victoroide/axiom-engine
 ```
 
 Verify the archive against the attached Sigstore provenance bundle using Cosign, substituting the release tag:
 
 ```sh
 cosign verify-blob-attestation \
-  --bundle axiom-engine_1.2.3.sigstore.json \
+  --bundle axiom-engine_0.2.0.sigstore.json \
   --type https://slsa.dev/provenance/v1 \
-  --certificate-identity "https://github.com/Victoroide/axiom-engine/.github/workflows/release.yml@refs/tags/v1.2.3" \
+  --certificate-identity "https://github.com/Victoroide/axiom-engine/.github/workflows/release.yml@refs/tags/v0.2.0" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  axiom-engine_1.2.3_linux_amd64.tar.gz
+  axiom-engine_0.2.0_linux_amd64.tar.gz
 ```
 
 Verify signatures, checksums, and provenance before extracting or running any release archive.
@@ -235,8 +243,8 @@ On macOS use the `darwin/arm64` target and `shasum -a 256 -c -`.
 Extract the matching platform archive and navigate into its directory:
 
 ```sh
-tar -xzf axiom-engine_1.2.3_linux_amd64.tar.gz
-cd axiom-engine_1.2.3_linux_amd64
+tar -xzf axiom-engine_0.2.0_linux_amd64.tar.gz
+cd axiom-engine_0.2.0_linux_amd64
 ```
 
 Set `BAML_LIBRARY_PATH` to the bundled native library for your platform:
@@ -300,8 +308,10 @@ By default, the server loads an embedded seed curriculum of 23 concepts. The con
 
 To run the container with the bundled curriculum:
 
+**Warning:** `AXIOM_AUTH_DISABLED=true` accepts every request. Keep the port on loopback.
+
 ```sh
-docker run --rm -p 8080:8080 \
+docker run --rm -p 127.0.0.1:8080:8080 \
   -e AXIOM_AUTH_DISABLED=true \
   -e AWS_REGION=us-east-1 \
   -e GRAPH_FILE=/usr/share/axiom-engine/graphs/computer-science.json \
@@ -375,7 +385,7 @@ The `instance_metadata` field reports `disabled` when `AWS_EC2_METADATA_DISABLED
 
 Requests that reach the application produce an `http.access` log record with these fields.
 - `request_id`: the client's `X-Request-ID` when it matches `^[A-Za-z0-9._:-]{1,128}$`, otherwise a generated 43-character URL-safe token. A fallback UUID is generated only for errors raised before the request-ID middleware runs.
-- `method`: HTTP method (`GET`, `POST`, `HEAD`, `OPTIONS`).
+- `method`: HTTP method of the request, for example `GET` or `POST`.
 - `path`: the matched route template or `unmatched` when no route was resolved. This applies in every authentication mode and keeps learner identifiers from request paths out of access logs.
 - `status`: HTTP response status code.
 - `duration_ms`: processing duration in milliseconds (for streaming routes, measures the full connection duration until stream close).
@@ -386,7 +396,7 @@ A recovered HTTP handler panic emits `panic.recovered` and returns HTTP 500 `int
 
 When a recovered planner panic determines the plan failure, the JSON route returns HTTP 500 `internal_error` and stdio MCP returns an `internal_error` tool error. In that case, an open, connected SSE stream keeps HTTP 200 and sends a terminal `error` event with `error="internal_error"` and `status=500`. A deadline, cancellation, or an earlier error from another topic can determine the response first. A late planner panic still emits its correlated record and releases its permit as the call unwinds. See [Planner Panics](operations.md#planner-panics).
 
-The `request.failed` record for pipeline and upstream failures includes `request_id`, `error_class`, and, when known, `topic` capped at 128 characters. This record omits upstream prompt content and error dumps. When hallucinated topics returned by the planner are dropped, a `stage.validation` warning record is emitted with `request_id` and `items_dropped`.
+The `request.failed` record for pipeline and upstream failures includes `request_id`, `error_class`, and, when known, `topic` capped at 128 characters. This record omits upstream prompt content and error dumps. When hallucinated topics returned by the planner are dropped, a `stage.validation` warning record is emitted with `request_id` and `items_dropped`. When a requested topic has no usable item, the record carries `request_id` and `topic`.
 
 When a termination signal initiates graceful shutdown, the server emits an `INFO` record `server.shutdown_started` containing:
 - `signal`: signal name string (`terminated` or `interrupt`).
@@ -430,7 +440,7 @@ A second `SIGINT` or `SIGTERM` received after shutdown begins terminates the pro
 
 Set container stop timeouts or Kubernetes `terminationGracePeriodSeconds` to satisfy the shutdown budget formula: `terminationGracePeriodSeconds >= SHUTDOWN_DRAIN_DELAY + SHUTDOWN_TIMEOUT + 5` seconds, plus any additional `preStop` delay.
 
-Docker Compose sets `stop_grace_period: 30s`. With `docker run` or `docker stop`, pass `--stop-timeout 30` or `-t 30`; Docker's default of 10 seconds kills the process before the default 25-second budget ends. Raise these values when `SHUTDOWN_DRAIN_DELAY + SHUTDOWN_TIMEOUT + 5` exceeds 30 seconds.
+Docker Compose sets `stop_grace_period: 30s`. With `docker run` or `docker stop`, pass `--stop-timeout 30` or `-t 30`; Docker's default of 10 seconds kills the process before the default budget of 25 seconds ends (with the default `REQUEST_TIMEOUT`). Raise these values when `SHUTDOWN_DRAIN_DELAY + SHUTDOWN_TIMEOUT + 5` exceeds 30 seconds.
 
 ### Token rotation
 
