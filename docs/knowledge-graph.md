@@ -48,7 +48,7 @@ Canonical normalization (`internal/graph/canonical.go`) applies:
 3. Unicode case folding via `cases.Fold()`.
 4. Unicode Normalization Form C (`norm.NFC`).
 
-Distinct stored node names cannot share the same canonical form. During graph loading, the loader rejects any collision where two distinct node names produce an identical canonical key with `tuple %d has canonical node name collision: %q and %q`.
+Distinct stored node names cannot share the same canonical form. During graph loading, the loader rejects any collision where two distinct node names produce an identical canonical key with `tuple %d at line %d has canonical node name collision: %q and %q`.
 
 Original spellings, casing, and spacing of stored graph nodes are preserved in memory and returned in API responses.
 
@@ -117,17 +117,18 @@ Custom curricula can be loaded by setting the `GRAPH_FILE` environment variable 
 Startup, reload, and `validate-graph` share the same curriculum validation rules.
 
 - **Strict JSON Array Structure**: The payload must consist of a single top-level JSON array. Non-whitespace data after the closing bracket within the byte limit triggers `graph must contain exactly one JSON array`. If the decoder reaches the byte limit before detecting trailing data, any additional byte triggers `decode graph: graph exceeds 8388608 bytes`.
+- **Error Position**: An error about one tuple names its index, counted from zero, and the line on which its object starts, for example `decode graph tuple 41 at line 44: invalid JSON syntax`. Errors about the whole graph (a cycle, no tuples, the byte or tuple limit, the end of the array) name no tuple. The distinct node limit names the tuple and line.
 - **Disallowed Unknown Fields**: JSON objects containing keys other than `subject`, `relation`, or `object` are rejected.
 - **Non-Empty Content**: The file must contain at least one tuple (`graph must contain at least one tuple`).
-- **Non-Empty Fields**: After whitespace trimming, `subject`, `relation`, and `object` must all be non-empty strings (`tuple %d has an empty field`).
-- **Permitted Relations**: The `relation` field must strictly match either `"depends_on"` or `"is_a"` (`tuple %d has unsupported relation %q`).
-- **No Self Loops**: A tuple cannot reference the same concept as both subject and object. Violations trigger `tuple %d is a self loop`.
+- **Non-Empty Fields**: After whitespace trimming, `subject`, `relation`, and `object` must all be non-empty strings (`tuple %d at line %d has an empty subject`, `empty relation` or `empty object`, the first empty one in that order).
+- **Permitted Relations**: The `relation` field must strictly match either `"depends_on"` or `"is_a"` (`tuple %d at line %d has unsupported relation %q`).
+- **No Self Loops**: A tuple cannot reference the same concept as both subject and object. Violations trigger `tuple %d at line %d is a self loop`.
 - **Deduplication**: The loader validates and indexes tuples as it reads them. Repeated triples with identical trimmed fields count toward the input tuple limit and are stored once at their first occurrence.
 - **Acyclic Prerequisite Structure**: Both `depends_on` and `is_a` edges must form a directed acyclic graph (DAG). Cyclic prerequisite dependencies are rejected at startup with `graph contains a prerequisite cycle: <path>` (for example, `graph contains a prerequisite cycle: B -> C -> B`).
   - Traversal evaluates starting nodes in sorted order and rotates the cycle to its smallest node to report the path deterministically.
   - Diagnostics show at most 16 nodes and truncate node names exceeding 64 runes with an ellipsis, reporting total node count when nodes are omitted.
 - **Canonical Node Name Uniqueness**: Distinct node names may not share the same canonical form. See [Node Naming](#node-naming).
-- **Addressable Node Names**: The name rules are in [Node Naming](#node-naming). Violations fail startup validation reporting the tuple index, field (`subject` or `object`), a quoted prefix of at most 64 runes, and the violated rule (`tuple %d subject %.64q contains a comma`, `contains a control character`, `contains a format character`, `contains a replacement character`, or `exceeds 128 runes`).
+- **Addressable Node Names**: The name rules are in [Node Naming](#node-naming). Violations fail startup validation reporting the tuple index, line, field (`subject` or `object`), a quoted prefix of at most 64 runes, and the violated rule (`tuple %d at line %d subject %.64q contains a comma`, `contains a control character`, `contains a format character`, `contains a replacement character`, or `exceeds 128 runes`).
 
 ### Curriculum Limits
 

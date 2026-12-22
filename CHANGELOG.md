@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Log `request.failed` at `ERROR` only for HTTP 500, 502 and 504, at `WARN` for HTTP 503, and at `INFO` below 500 (such as 408 canceled requests and 422 `curriculum_context_too_large`). Log filters or alerts matching `level=ERROR` on `request.failed` no longer receive 4xx or 503 records.
+- Curriculum errors name the line on which the failing object starts and the empty field, for example `decode graph tuple 41 at line 44: invalid JSON syntax` and `tuple 41 at line 44 has an empty relation`. The tuple number still counts from zero. `axiom-server validate-graph` and startup print the same text. A refused reload logs no error text, so run `validate-graph` on the file. Before, an empty field was reported as `tuple 41 has an empty field`.
 
 ### Fixed
 
