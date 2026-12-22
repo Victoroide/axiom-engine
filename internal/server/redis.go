@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net"
 	"net/http"
 	"strconv"
 	"time"
@@ -22,6 +23,22 @@ func openRedis(cfg config.Redis) (*redisstorage.Storage, error) {
 	if cfg.URL == "" {
 		return nil, nil
 	}
+	client, err := newRedisClient(cfg)
+	if err != nil {
+		return nil, err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	if err := pingRedis(ctx, client); err != nil {
+		_ = client.Close()
+		return nil, fmt.Errorf("redis startup ping failed")
+	}
+	return redisstorage.NewFromConnectionWithContext(ctx, client), nil
+}
+
+// newRedisClient applies the limits for requests after the URL, so the URL
+// cannot change them.
+func newRedisClient(cfg config.Redis) (*redis.Client, error) {
 	options, err := redis.ParseURL(cfg.URL)
 	if err != nil {
 		return nil, fmt.Errorf("invalid Redis configuration")
@@ -31,14 +48,32 @@ func openRedis(cfg config.Redis) (*redisstorage.Storage, error) {
 	options.WriteTimeout = 500 * time.Millisecond
 	options.ContextTimeoutEnabled = true
 	options.MaxRetries = -1
-	client := redis.NewClient(options)
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	if err := client.Ping(ctx).Err(); err != nil {
-		_ = client.Close()
-		return nil, fmt.Errorf("redis startup ping failed")
+	return redis.NewClient(options), nil
+}
+
+// redisStartupPause separates two attempts of the startup check.
+const redisStartupPause = 50 * time.Millisecond
+
+// pingRedis checks that Redis answers within the timeouts used for requests.
+// It asks again after a timeout, because one slow answer says little about a
+// service that is about to run for days. Any other failure is final. It pauses
+// between attempts because the client can answer from a stored dial error
+// without waiting.
+func pingRedis(ctx context.Context, client *redis.Client) error {
+	for {
+		err := client.Ping(ctx).Err()
+		var timeout net.Error
+		if err == nil || ctx.Err() != nil || !errors.As(err, &timeout) || !timeout.Timeout() {
+			return err
+		}
+		pause := time.NewTimer(redisStartupPause)
+		select {
+		case <-ctx.Done():
+			pause.Stop()
+			return err
+		case <-pause.C:
+		}
 	}
-	return redisstorage.NewFromConnectionWithContext(ctx, client), nil
 }
 
 type redisWindow struct {
