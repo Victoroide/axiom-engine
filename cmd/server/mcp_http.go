@@ -68,6 +68,7 @@ func runMCPHTTP(args []string, stdout io.Writer) (err error) {
 		return err
 	}
 	defer func() { _ = app.Close() }()
+	warnPlaintextAPIKey(logger, cfg.LLM)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	signals := make(chan os.Signal, 2)

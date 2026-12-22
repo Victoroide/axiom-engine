@@ -76,3 +76,9 @@ func loadLLM(getenv func(string) string, c *Config) error {
 	c.LLM = l
 	return nil
 }
+
+// PlaintextAPIKey reports whether an API key is sent over plain HTTP to a non-loopback host.
+func (l LLM) PlaintextAPIKey() bool {
+	u, err := url.Parse(l.BaseURL)
+	return l.APIKey != "" && err == nil && u.Scheme == "http" && u.Hostname() != "" && !isLoopbackHost(u.Hostname())
+}

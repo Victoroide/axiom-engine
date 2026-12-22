@@ -26,15 +26,16 @@ func loadLangSmith(getenv func(string) string, c *Config) error {
 	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
 		return fmt.Errorf("LANGSMITH_ENDPOINT must be an absolute HTTPS URL without credentials, query or fragment")
 	}
-	loopback := strings.EqualFold(u.Hostname(), "localhost")
-	if addr, err := netip.ParseAddr(u.Hostname()); err == nil {
-		loopback = addr.IsLoopback()
-	}
-	if u.Scheme != "https" && (u.Scheme != "http" || !loopback) {
+	if u.Scheme != "https" && (u.Scheme != "http" || !isLoopbackHost(u.Hostname())) {
 		return fmt.Errorf("LANGSMITH_ENDPOINT requires HTTPS except on loopback")
 	}
 	if c.LangSmith.Enabled && strings.TrimSpace(c.LangSmith.APIKey) == "" {
 		return fmt.Errorf("LANGSMITH_API_KEY is required when LANGSMITH_TRACING=true")
 	}
 	return nil
+}
+
+func isLoopbackHost(host string) bool {
+	addr, err := netip.ParseAddr(host)
+	return strings.EqualFold(host, "localhost") || (err == nil && addr.IsLoopback())
 }

@@ -184,7 +184,7 @@ export AXIOM_INTERNAL_TOKEN="$(openssl rand -hex 32)"
 make run
 ```
 
-When using non-Bedrock providers, AWS credentials, regions, and SDK retry options are not required and are ignored at startup.
+When using non-Bedrock providers, AWS credentials, regions, and SDK retry options are not required and are ignored at startup. When an API key is sent over plain HTTP to a non-loopback `LLM_BASE_URL`, startup logs one `WARN` record `llm.api_key.plaintext` naming `LLM_BASE_URL` without the address or key, and continues.
 
 ## Release images
 

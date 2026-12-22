@@ -186,4 +186,11 @@ func logStartup(logger *slog.Logger, cfg config.Config, g *graph.InMemoryGraph, 
 		logger.Warn("llm.region.unresolved", "instance_metadata", metadata,
 			"detail", "instance metadata may still supply a region")
 	}
+	warnPlaintextAPIKey(logger, cfg.LLM)
+}
+
+func warnPlaintextAPIKey(logger *slog.Logger, llmCfg config.LLM) {
+	if llmCfg.PlaintextAPIKey() {
+		logger.Warn("llm.api_key.plaintext", "setting", "LLM_BASE_URL")
+	}
 }
