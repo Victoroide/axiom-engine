@@ -3,11 +3,13 @@ package graph
 import (
 	"encoding/json"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
+	"testing/iotest"
 )
 
 func TestDecodeValidation(t *testing.T) {
@@ -61,7 +63,7 @@ func TestDecodeRejectsUnaddressableNames(t *testing.T) {
 					}
 					return
 				}
-				if err == nil || !strings.HasPrefix(err.Error(), "tuple 1 "+field+" ") || !strings.Contains(err.Error(), tc.reason) {
+				if err == nil || !strings.HasPrefix(err.Error(), "tuple 1 at line 1 "+field+" ") || !strings.Contains(err.Error(), tc.reason) {
 					t.Fatalf("expected tuple index, field and %q, got %v", tc.reason, err)
 				}
 			})
@@ -197,5 +199,57 @@ func TestDecodeRejectsFoldedNameCollisions(t *testing.T) {
 func TestDecodeRejectsEmptyCanonicalName(t *testing.T) {
 	if _, err := Decode(strings.NewReader(`[{"subject":"\u200b","relation":"depends_on","object":"Base"}]`)); err == nil {
 		t.Fatal("format-only name was accepted")
+	}
+}
+
+func TestDecodeErrorNamesLineAndField(t *testing.T) {
+	good := []string{`{"subject":"A","relation":"depends_on","object":"B"}`, `{"subject":"B","relation":"depends_on","object":"C"}`}
+	for _, layout := range []struct {
+		name, open, sep, end string
+		line                 int
+	}{
+		{"own lines", "[\n", ",\n", "\n]", 4},
+		{"one line", "[", ",", "]", 1},
+		{"windows line endings", "[\r\n", ",\r\n", "\r\n]", 4},
+		{"blank lines and leading commas", "[\n\n", "\n\n,\n", "\n]", 9},
+	} {
+		for _, tc := range []struct{ name, tuple, want string }{
+			{"empty subject", `{"subject":" ","relation":"depends_on","object":"D"}`, "tuple 2 at line %d has an empty subject"},
+			{"empty relation", `{"subject":"D","relation":"","object":"E"}`, "tuple 2 at line %d has an empty relation"},
+			{"empty object", `{"subject":"D","relation":"depends_on","object":""}`, "tuple 2 at line %d has an empty object"},
+			{"missing field", `{"subject":"D","object":"E"}`, "tuple 2 at line %d has an empty relation"},
+			{"unknown field", `{"subject":"D","relation":"depends_on","object":"E","extra":1}`, `decode graph tuple 2 at line %d: json: unknown field "extra"`},
+			{"broken syntax", `{"subject":"D",}`, "decode graph tuple 2 at line %d: invalid JSON syntax"},
+		} {
+			t.Run(layout.name+"/"+tc.name, func(t *testing.T) {
+				input := layout.open + strings.Join(append(good, tc.tuple), layout.sep) + layout.end
+				want := fmt.Sprintf(tc.want, layout.line)
+				for name, r := range map[string]io.Reader{"whole": strings.NewReader(input), "byte by byte": iotest.OneByteReader(strings.NewReader(input))} {
+					if _, err := Decode(r); err == nil || err.Error() != want {
+						t.Fatalf("%s: got %v, want %s", name, err, want)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestDecodeLineIgnoresHowTheInputIsRead(t *testing.T) {
+	good := []string{`{"subject":"A","relation":"depends_on","object":"B"}`, `{"subject":"B","relation":"depends_on","object":"C"}`}
+	for _, tc := range []struct{ name, input, want string }{
+		{"doubled comma", "[" + good[0] + ",,\n" + good[1] + "]", "decode graph tuple 1 at line 1: invalid JSON syntax"},
+		{"stray comma on a line", "[" + good[0] + ",\n,\n" + good[1] + "]", "decode graph tuple 1 at line 2: invalid JSON syntax"},
+		{"comma before the first tuple", "[,\n" + good[0] + "]", "decode graph tuple 0 at line 1: invalid JSON syntax"},
+		{"commas on several lines", "[" + good[0] + ",\n,\n,\n" + good[1] + "]", "decode graph tuple 1 at line 2: invalid JSON syntax"},
+		{"empty fields", "[" + good[0] + ",\n" + `{"subject":"","relation":"","object":""}` + "]", "tuple 1 at line 2 has an empty subject"},
+		{"empty relation and object", "[" + good[0] + ",\n" + `{"subject":"D","relation":"","object":""}` + "]", "tuple 1 at line 2 has an empty relation"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			for name, r := range map[string]io.Reader{"whole": strings.NewReader(tc.input), "byte by byte": iotest.OneByteReader(strings.NewReader(tc.input))} {
+				if _, err := Decode(r); err == nil || err.Error() != tc.want {
+					t.Fatalf("%s: got %v, want %s", name, err, tc.want)
+				}
+			}
+		})
 	}
 }

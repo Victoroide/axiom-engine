@@ -54,7 +54,8 @@ func decode(r io.Reader, checkCanceled func() error) (*InMemoryGraph, error) {
 		leadingWhitespace: true,
 		checkCanceled:     checkCanceled,
 	}
-	dec := json.NewDecoder(input)
+	var read bytes.Buffer // At most the byte limit; it finds the line of a failing tuple.
+	dec := json.NewDecoder(io.TeeReader(input, &read))
 	dec.DisallowUnknownFields()
 	start, err := dec.Token()
 	if err != nil {
@@ -81,8 +82,9 @@ func decode(r io.Reader, checkCanceled func() error) (*InMemoryGraph, error) {
 			return nil, fmt.Errorf("graph exceeds %d input tuples", maxGraphTuples)
 		}
 		tuple = domain.GraphTuple{}
+		offset := dec.InputOffset()
 		if err := dec.Decode(&tuple); err != nil {
-			return nil, fmt.Errorf("decode graph tuple %d: %w", i, stableJSONError(err))
+			return nil, fmt.Errorf("decode graph tuple %d at line %d: %w", i, tupleLine(read.Bytes(), offset, i), stableJSONError(err))
 		}
 		tuple.Subject = strings.TrimSpace(tuple.Subject)
 		tuple.Relation = strings.TrimSpace(tuple.Relation)
@@ -90,11 +92,12 @@ func decode(r io.Reader, checkCanceled func() error) (*InMemoryGraph, error) {
 		if seen[tuple] {
 			continue
 		}
-		if err := g.validateTuple(tuple); err != nil {
-			return nil, fmt.Errorf("tuple %d %w", i, err)
+		err := g.validateTuple(tuple)
+		if err == nil {
+			err = g.add(tuple)
 		}
-		if err := g.add(tuple); err != nil {
-			return nil, fmt.Errorf("tuple %d %w", i, err)
+		if err != nil {
+			return nil, fmt.Errorf("tuple %d at line %d %w", i, tupleLine(read.Bytes(), offset, i), err)
 		}
 		seen[tuple] = true
 	}
@@ -119,6 +122,18 @@ func decode(r io.Reader, checkCanceled func() error) (*InMemoryGraph, error) {
 		return nil, fmt.Errorf("graph contains a prerequisite cycle: %s", cycleSummary(cycle))
 	}
 	return g, nil
+}
+
+// tupleLine returns the line on which tuple i starts, or of the first bad byte
+// before it. It skips whitespace and, after the first tuple, one separating
+// comma, so it stops at a byte the decoder has already read. It does not use
+// json.SyntaxError.Offset, which depends on how the input was read.
+func tupleLine(read []byte, offset int64, i int) int {
+	rest := bytes.TrimLeft(read[offset:], jsonWhitespace)
+	if i > 0 {
+		rest = bytes.TrimLeft(bytes.TrimPrefix(rest, []byte{','}), jsonWhitespace)
+	}
+	return bytes.Count(read[:len(read)-len(rest)], []byte{'\n'}) + 1
 }
 
 type graphSyntaxError struct {
@@ -203,8 +218,10 @@ func checkGraphEnd(r io.Reader) error {
 }
 
 func (g *InMemoryGraph) validateTuple(t domain.GraphTuple) error {
-	if t.Subject == "" || t.Object == "" || t.Relation == "" {
-		return fmt.Errorf("has an empty field")
+	for _, f := range []struct{ name, value string }{{"subject", t.Subject}, {"relation", t.Relation}, {"object", t.Object}} {
+		if f.value == "" {
+			return fmt.Errorf("has an empty %s", f.name)
+		}
 	}
 	if !prerequisiteRelation(t.Relation) {
 		return fmt.Errorf("has unsupported relation %q", t.Relation)

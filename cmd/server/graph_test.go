@@ -43,6 +43,16 @@ func TestValidateGraphCommand(t *testing.T) {
 	}
 }
 
+func TestValidateGraphNamesLine(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "graph.json")
+	if err := os.WriteFile(path, []byte("[\n  {\"subject\":\"A\",\"relation\":\"depends_on\",\"object\":\"B\"},\n\n  {\"subject\":\"B\",\"relation\":\" \",\"object\":\"C\"}\n]\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := run([]string{"validate-graph", path}, io.Discard); err == nil || err.Error() != "tuple 1 at line 4 has an empty relation" {
+		t.Fatalf("got %v", err)
+	}
+}
+
 func TestValidateGraphProcess(t *testing.T) {
 	dir := t.TempDir()
 	invalid := filepath.Join(dir, "invalid.json")
@@ -56,7 +66,7 @@ func TestValidateGraphProcess(t *testing.T) {
 		{"../../internal/graph/seed.json", "", 0},
 		{"../../examples/graphs/computer-science.json", "", 0},
 		{"", "usage: axiom-server validate-graph <file>", 1},
-		{invalid, `tuple 0 has unsupported relation "unknown"`, 1},
+		{invalid, `tuple 0 at line 1 has unsupported relation "unknown"`, 1},
 		{filepath.Join(dir, "absent.json"), "open graph:", 1},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
