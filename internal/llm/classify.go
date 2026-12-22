@@ -1,8 +1,9 @@
 package llm
 
 import (
-	"fmt"
+	"errors"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -14,16 +15,30 @@ var (
 	bamlException = regexp.MustCompile(`(?m)^[ \t]*source: ([a-z]+)\(`)
 )
 
+var bedrockExceptions = map[string]string{
+	"accessdeniedexception":         "AccessDeniedException",
+	"internalserverexception":       "InternalServerException",
+	"modelerrorexception":           "ModelErrorException",
+	"modelnotreadyexception":        "ModelNotReadyException",
+	"modeltimeoutexception":         "ModelTimeoutException",
+	"resourcenotfoundexception":     "ResourceNotFoundException",
+	"servicequotaexceededexception": "ServiceQuotaExceededException",
+	"serviceunavailableexception":   "ServiceUnavailableException",
+	"throttlingexception":           "ThrottlingException",
+	"validationexception":           "ValidationException",
+}
+
 func classify(err error) error {
 	if err == nil {
 		return nil
 	}
 	message := strings.ToLower(err.Error())
 	header, rest, _ := strings.Cut(message, "\n")
+	detail, _, _ := strings.Cut(rest, "\n")
 	var class error
+	var code int
 	if status := bamlStatus.FindStringSubmatch(header); len(status) == 2 {
-		code, _ := strconv.Atoi(status[1])
-		detail, _, _ := strings.Cut(rest, "\n")
+		code, _ = strconv.Atoi(status[1])
 		switch {
 		case code == 429:
 			class = service.ErrThrottled
@@ -62,5 +77,24 @@ func classify(err error) error {
 	if class == nil {
 		return err
 	}
-	return fmt.Errorf("%w: %w", class, err)
+	failure := &service.UpstreamError{Class: class, Err: err}
+	native := strings.HasPrefix(detail, "message: dispatchfailure(") || strings.HasPrefix(detail, "message: reqwest::error ") || strings.HasPrefix(header, `llm client "planner" timed out`)
+	sources := bamlException.FindAllStringSubmatch(message, -1)
+	switch {
+	case strings.HasPrefix(header, "finish reason error:"):
+		failure.Reason = service.ReasonTokenLimit
+	case errors.Is(class, service.ErrInvalidOutput):
+		failure.Reason = service.ReasonUnreadableReply
+	case native && slices.ContainsFunc(sources, func(m []string) bool {
+		return slices.Contains([]string{"credentialsnotloaded", "invalidconfiguration", "providererror", "timedouterror"}, m[1])
+	}):
+		failure.Reason = service.ReasonCredentials
+	case native:
+		failure.Reason = service.ReasonConnection
+	case strings.HasPrefix(detail, "message: serviceerror(") && len(sources) > 0 && bedrockExceptions[sources[0][1]] != "":
+		failure.Exception = bedrockExceptions[sources[0][1]]
+	case code >= 100:
+		failure.Status = code
+	}
+	return failure
 }
