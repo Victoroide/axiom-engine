@@ -208,6 +208,52 @@ func TestToolsAndSchemas(t *testing.T) {
 	}
 }
 
+func TestToolParametersAreDescribed(t *testing.T) {
+	cs := session(t, successfulPlanner)
+	listed, err := cs.ListTools(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var styles []string
+	for _, tool := range listed.Tools {
+		data, err := json.Marshal(tool.InputSchema)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var schema struct {
+			Properties map[string]struct {
+				Description string
+				Enum        []string
+			}
+		}
+		if err := json.Unmarshal(data, &schema); err != nil {
+			t.Fatal(err)
+		}
+		if len(schema.Properties) == 0 {
+			t.Errorf("tool %s lists no parameters", tool.Name)
+		}
+		for name, property := range schema.Properties {
+			if property.Description == "" {
+				t.Errorf("parameter %s of %s has no description", name, tool.Name)
+			}
+			if name == "vark_profile" {
+				styles = property.Enum
+			} else if property.Enum != nil {
+				t.Errorf("parameter %s of %s accepts only %v", name, tool.Name, property.Enum)
+			}
+		}
+	}
+	if want := []string{"visual", "auditory", "read_write", "kinesthetic"}; !slices.Equal(styles, want) {
+		t.Fatalf("accepted learning styles = %v, want %v", styles, want)
+	}
+	for _, style := range styles {
+		result, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "generate_study_plan", Arguments: PlanInput{FailedTopics: []string{"Recursion"}, VARKProfile: style}})
+		if err != nil || result.IsError {
+			t.Errorf("listed learning style %s was refused: %+v %v", style, result, err)
+		}
+	}
+}
+
 func TestToolCalls(t *testing.T) {
 	cs := session(t, successfulPlanner)
 	g := graph.NewInMemoryGraph()

@@ -10,6 +10,7 @@ import (
 	"strings"
 	"unicode"
 
+	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -23,28 +24,28 @@ import (
 
 // PlanInput describes a study plan request.
 type PlanInput struct {
-	FailedTopics   []string `json:"failed_topics" jsonschema:"Topics to study"`
-	MasteredTopics []string `json:"mastered_topics,omitempty" jsonschema:"Known topics to omit from study items"`
+	FailedTopics   []string `json:"failed_topics" jsonschema:"Curriculum topics the learner failed, named as in list_topics"`
+	MasteredTopics []string `json:"mastered_topics,omitempty" jsonschema:"Curriculum topics the learner knows, named as in list_topics; they get no study item"`
 	VARKProfile    string   `json:"vark_profile" jsonschema:"Learning style: visual, auditory, read_write or kinesthetic"`
-	StudentID      string   `json:"student_id,omitempty"`
-	CourseID       string   `json:"course_id,omitempty"`
+	StudentID      string   `json:"student_id,omitempty" jsonschema:"Optional identifier, returned unchanged"`
+	CourseID       string   `json:"course_id,omitempty" jsonschema:"Optional identifier, returned unchanged"`
 }
 
 // CognitiveGraphInput selects failed concepts and an optional target.
 type CognitiveGraphInput struct {
-	Topics      []string `json:"topics"`
+	Topics      []string `json:"topics" jsonschema:"Curriculum topics the learner failed, named as in list_topics"`
 	Mastered    []string `json:"mastered,omitempty" jsonschema:"Optional known topics; an empty list marks other nodes unassessed"`
-	TargetTopic string   `json:"target_topic,omitempty"`
+	TargetTopic string   `json:"target_topic,omitempty" jsonschema:"Optional topic to center the graph on; must be one of topics"`
 }
 
 // ListTopicsInput optionally filters concepts by canonical substring.
 type ListTopicsInput struct {
-	Q string `json:"q,omitempty"`
+	Q string `json:"q,omitempty" jsonschema:"Optional text; only topics whose name contains it are returned"`
 }
 
 // TopicPathInput selects one concept by canonical name.
 type TopicPathInput struct {
-	Topic string `json:"topic"`
+	Topic string `json:"topic" jsonschema:"Curriculum topic, named as in list_topics"`
 }
 
 // NextTopicsInput selects what a learner has mastered and which goals to work toward.
@@ -72,7 +73,9 @@ func newServer(cfg config.Config, curriculum *graph.Curriculum, planner service.
 		resourceLinks = service.NewResourceLinkChecker(cfg.ResourceLinks.Timeout, policy, recorder)
 	}
 	reasoning := service.NewReasoningServiceWithCurriculum(curriculum, planner, service.Options{Metrics: recorder, ResourceLinks: resourceLinks, PromptBudget: cfg.PromptBudget, PreserveDisplayJoins: cfg.PreserveDisplayJoins, MaxMasteredTopics: cfg.Mastery.MaxTopics, LLMTimeout: cfg.LLMTimeout, MaxFailedTopics: cfg.MaxFailedTopics, MaxConcurrency: cfg.LLMMaxConcurrency, QueueTimeout: cfg.LLMQueueTimeout, Logger: logger})
-	mcp.AddTool(s, newTool("generate_study_plan", "Generate study plan", "Generate a study plan for failed curriculum topics", mcp.ToolAnnotations{DestructiveHint: boolHint(false), OpenWorldHint: boolHint(true)}), func(ctx context.Context, _ *mcp.CallToolRequest, in PlanInput) (*mcp.CallToolResult, domain.PlanResponse, error) {
+	plan := newTool("generate_study_plan", "Generate study plan", "Generate a prerequisite-ordered study plan for curriculum topics a learner failed. Calls a language model and can take many seconds.", mcp.ToolAnnotations{DestructiveHint: boolHint(false), OpenWorldHint: boolHint(true)})
+	plan.InputSchema = planInputSchema()
+	mcp.AddTool(s, plan, func(ctx context.Context, _ *mcp.CallToolRequest, in PlanInput) (*mcp.CallToolResult, domain.PlanResponse, error) {
 		ctx, cancel := context.WithTimeout(ctx, cfg.RequestTimeout)
 		defer cancel()
 		telemetry.CaptureJSON(ctx, "input.value", struct {
@@ -85,11 +88,11 @@ func newServer(cfg config.Config, curriculum *graph.Curriculum, planner service.
 		}
 		return nil, out, toolError(ctx, err)
 	})
-	mcp.AddTool(s, readOnlyTool("get_cognitive_graph", "Get cognitive graph", "Explore failed concepts and their prerequisite neighborhood"), func(ctx context.Context, _ *mcp.CallToolRequest, in CognitiveGraphInput) (*mcp.CallToolResult, domain.CognitiveGraphResponse, error) {
+	mcp.AddTool(s, readOnlyTool("get_cognitive_graph", "Get cognitive graph", "Show failed topics with their neighbors in the curriculum and a state for each: failed, learning, mastered or unassessed"), func(ctx context.Context, _ *mcp.CallToolRequest, in CognitiveGraphInput) (*mcp.CallToolResult, domain.CognitiveGraphResponse, error) {
 		out, err := service.CognitiveGraphContext(ctx, in.Topics, []string{in.TargetTopic}, in.Mastered, cfg.MaxFailedTopics, cfg.Mastery.MaxTopics, curriculum.Current().Graph())
 		return nil, out, toolError(ctx, err)
 	})
-	mcp.AddTool(s, readOnlyTool("list_topics", "List topics", "List curriculum topics and direct prerequisites and dependents"), func(ctx context.Context, _ *mcp.CallToolRequest, in ListTopicsInput) (*mcp.CallToolResult, domain.TopicsResponse, error) {
+	mcp.AddTool(s, readOnlyTool("list_topics", "List topics", "List curriculum topics with their direct prerequisites and dependents. The other tools accept these names."), func(ctx context.Context, _ *mcp.CallToolRequest, in ListTopicsInput) (*mcp.CallToolResult, domain.TopicsResponse, error) {
 		topics, err := curriculum.Current().Graph().TopicsContext(ctx, in.Q)
 		return nil, domain.TopicsResponse{Topics: topics}, toolError(ctx, err)
 	})
@@ -107,6 +110,18 @@ func newServer(cfg config.Config, curriculum *graph.Curriculum, planner service.
 	}
 	s.AddReceivingMiddleware(withToolRequestID)
 	return s
+}
+
+// planInputSchema adds the accepted learning styles to the schema of PlanInput,
+// because a struct tag can hold only a description. Like mcp.AddTool, it panics
+// if the type has no schema.
+func planInputSchema() *jsonschema.Schema {
+	schema, err := jsonschema.For[PlanInput](nil)
+	if err != nil {
+		panic(fmt.Sprintf("mcpserver: input schema of generate_study_plan: %v", err))
+	}
+	schema.Properties["vark_profile"].Enum = []any{"visual", "auditory", "read_write", "kinesthetic"}
+	return schema
 }
 
 // newTool builds a tool whose title is sent both as the tool title and as

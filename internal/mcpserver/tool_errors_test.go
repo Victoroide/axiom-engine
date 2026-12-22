@@ -43,6 +43,7 @@ func TestArgumentErrorsNameTheArgument(t *testing.T) {
 		{"unknown argument", "generate_study_plan", `{"failed_topics":["Recursion"],"vark_profile":"visual","telemetry":{}}`, `invalid tool arguments: unexpected additional properties ["telemetry"]`},
 		{"null", "generate_study_plan", `{"failed_topics":["Recursion"],"vark_profile":"visual","student_id":null}`, `invalid tool arguments: validating /properties/student_id: type: null has type "null", want "string"`},
 		{"wrong type", "list_topics", `{"q":42}`, `invalid tool arguments: validating /properties/q: type: 42 has type "integer", want "string"`},
+		{"value that is not accepted", "generate_study_plan", `{"failed_topics":["Recursion"],"vark_profile":"Visual"}`, `invalid tool arguments: validating /properties/vark_profile: enum: Visual does not equal any of: [visual auditory read_write kinesthetic]`},
 		// The range of limit is not part of the schema, so its own text stays.
 		{"limit out of range", "get_next_topics", `{"limit":0}`, `limit must be between 1 and 100`},
 	} {
