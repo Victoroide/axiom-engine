@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Security
 
+- Update the Debian runtime image to ship `libc6` 2.41-12+deb13u6 and `libssl3t64` 3.5.10-1~deb13u1 on amd64 and arm64 to resolve the reported glibc and OpenSSL vulnerabilities.
 - Build the service and development tools with Go 1.27.5 and update `golang.org/x/net` to v0.65.0 in both modules to resolve GO-2026-7037, GO-2026-7038, GO-2026-7039, GO-2026-7049, GO-2026-7051, and GO-2026-7052.
 - Update the runtime image to Debian's `libzstd1` 1.5.7+dfsg-1+deb13u1 on amd64 and arm64 to fix CVE-2026-124851.
 - Update `github.com/klauspost/compress` to v1.20.2 in the developer tools module to fix GO-2026-6865.
