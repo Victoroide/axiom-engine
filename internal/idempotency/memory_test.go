@@ -2,6 +2,9 @@ package idempotency
 
 import (
 	"context"
+	"fmt"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
@@ -112,4 +115,181 @@ func TestMemoryOwnsResponseContentType(t *testing.T) {
 	if err != nil || state != Replay || replay.Response.ContentType != "application/json; charset=utf-8" {
 		t.Fatalf("state=%d content_type=%q err=%v", state, replay.Response.ContentType, err)
 	}
+}
+
+func TestMemoryRunningReservationSurvivesEviction(t *testing.T) {
+	ctx := context.Background()
+	store := NewMemory(time.Hour, 1)
+
+	resA, state, err := store.Begin(ctx, "a", "body-a")
+	if err != nil || state != Acquired {
+		t.Fatalf("begin a: state=%d err=%v", state, err)
+	}
+	resB, state, err := store.Begin(ctx, "b", "body-b")
+	if err != nil || state != Acquired {
+		t.Fatalf("begin b: state=%d err=%v", state, err)
+	}
+	if err := store.Complete(ctx, "b", resB.Token, Response{Status: 200, Body: []byte("plan-b")}); err != nil {
+		t.Fatal(err)
+	}
+
+	_, state, err = store.Begin(ctx, "a", "body-a")
+	if err != nil || state != InProgress {
+		t.Fatalf("retry a while running: state=%d err=%v (want InProgress=%d)", state, err, InProgress)
+	}
+	if err := store.Complete(ctx, "a", resA.Token, Response{Status: 200, Body: []byte("plan-a")}); err != nil {
+		t.Fatal(err)
+	}
+
+	replayA, state, err := store.Begin(ctx, "a", "body-a")
+	if err != nil || state != Replay || string(replayA.Response.Body) != "plan-a" {
+		t.Fatalf("replay a: state=%d body=%q err=%v", state, replayA.Response.Body, err)
+	}
+	_, state, err = store.Begin(ctx, "b", "body-b")
+	if err != nil || state != Acquired {
+		t.Fatalf("begin b after eviction: state=%d err=%v (want Acquired=%d)", state, err, Acquired)
+	}
+}
+
+func TestMemoryManyRunningReservationsExceedingLimit(t *testing.T) {
+	ctx := context.Background()
+	store := NewMemory(time.Hour, 1)
+	const total = 100
+
+	reservations := make([]Reservation, total)
+	for i := range total {
+		key := fmt.Sprintf("key-%03d", i)
+		res, state, err := store.Begin(ctx, key, "body")
+		if err != nil || state != Acquired {
+			t.Fatalf("begin %s: state=%d err=%v", key, state, err)
+		}
+		reservations[i] = res
+	}
+	for i := range total {
+		key := fmt.Sprintf("key-%03d", i)
+		_, state, err := store.Begin(ctx, key, "body")
+		if err != nil || state != InProgress {
+			t.Fatalf("retry %s while running: state=%d err=%v", key, state, err)
+		}
+	}
+
+	var wg sync.WaitGroup
+	errs := make(chan error, total)
+	for i := range total {
+		wg.Add(1)
+		go func(i int) {
+			defer wg.Done()
+			key := fmt.Sprintf("key-%03d", i)
+			if err := store.Complete(ctx, key, reservations[i].Token, Response{Status: 200, Body: []byte(key)}); err != nil {
+				errs <- err
+			}
+		}(i)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		t.Fatal(err)
+	}
+
+	if len(store.entries) != 1 || len(store.order) != 1 {
+		t.Fatalf("entries=%d order=%d (want 1 stored response)", len(store.entries), len(store.order))
+	}
+	kept := store.order[0]
+	replay, state, err := store.Begin(ctx, kept, "body")
+	if err != nil || state != Replay || string(replay.Response.Body) != kept {
+		t.Fatalf("replay %s: state=%d body=%q err=%v", kept, state, replay.Response.Body, err)
+	}
+}
+
+func TestMemoryReusedExpiredKeyAppearsOnceInOrder(t *testing.T) {
+	ctx := context.Background()
+	now := time.Now()
+	store := NewMemory(time.Hour, 4)
+	store.now = func() time.Time { return now }
+
+	resA, state, err := store.Begin(ctx, "a", "body")
+	if err != nil || state != Acquired {
+		t.Fatalf("first begin a: state=%d err=%v", state, err)
+	}
+	if err := store.Complete(ctx, "a", resA.Token, Response{Status: 200, Body: []byte("a-1")}); err != nil {
+		t.Fatal(err)
+	}
+
+	now = now.Add(10 * time.Minute)
+	resB, state, err := store.Begin(ctx, "b", "body")
+	if err != nil || state != Acquired {
+		t.Fatalf("begin b: state=%d err=%v", state, err)
+	}
+	if err := store.Complete(ctx, "b", resB.Token, Response{Status: 200, Body: []byte("b-1")}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Advance past a's expiry while b is still live.
+	now = now.Add(50 * time.Minute)
+	resA2, state, err := store.Begin(ctx, "a", "body")
+	if err != nil || state != Acquired {
+		t.Fatalf("second begin a: state=%d err=%v", state, err)
+	}
+	if err := store.Complete(ctx, "a", resA2.Token, Response{Status: 200, Body: []byte("a-2")}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(store.order, []string{"b", "a"}) {
+		t.Fatalf("order=%v, want [b a]", store.order)
+	}
+
+	// Advance past both expiries and reuse a again.
+	now = now.Add(2 * time.Hour)
+	resA3, state, err := store.Begin(ctx, "a", "body")
+	if err != nil || state != Acquired {
+		t.Fatalf("third begin a: state=%d err=%v", state, err)
+	}
+	if err := store.Complete(ctx, "a", resA3.Token, Response{Status: 200, Body: []byte("a-3")}); err != nil {
+		t.Fatal(err)
+	}
+	if !slices.Equal(store.order, []string{"a"}) {
+		t.Fatalf("order=%v, want [a]", store.order)
+	}
+	replay, state, err := store.Begin(ctx, "a", "body")
+	if err != nil || state != Replay || string(replay.Response.Body) != "a-3" {
+		t.Fatalf("replay a: state=%d body=%q err=%v", state, replay.Response.Body, err)
+	}
+}
+
+func TestMemoryRunningReservationsDoNotEvictStoredResponses(t *testing.T) {
+	ctx := t.Context()
+	store := NewMemory(time.Hour, 2)
+	mustAcquire(t, store, "a")
+	stored := mustAcquire(t, store, "b")
+	if err := store.Complete(ctx, "b", stored.Token, Response{Status: 200, Body: []byte("plan-b")}); err != nil {
+		t.Fatal(err)
+	}
+	mustAcquire(t, store, "c")
+	replay, state, err := store.Begin(ctx, "b", "body")
+	if err != nil || state != Replay || string(replay.Response.Body) != "plan-b" {
+		t.Fatalf("retry b: state=%d body=%q err=%v, want a replay of plan-b", state, replay.Response.Body, err)
+	}
+}
+
+func TestMemoryCompletesAReservationOnce(t *testing.T) {
+	ctx := t.Context()
+	store := NewMemory(time.Hour, 2)
+	reservation := mustAcquire(t, store, "a")
+	for _, body := range []string{"first", "second"} {
+		if err := store.Complete(ctx, "a", reservation.Token, Response{Status: 200, Body: []byte(body)}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	replay, state, err := store.Begin(ctx, "a", "body")
+	if err != nil || state != Replay || string(replay.Response.Body) != "first" || len(store.order) != 1 {
+		t.Fatalf("state=%d body=%q order=%v err=%v, want one stored first response", state, replay.Response.Body, store.order, err)
+	}
+}
+
+func mustAcquire(t *testing.T, store *Memory, key string) Reservation {
+	t.Helper()
+	reservation, state, err := store.Begin(t.Context(), key, "body")
+	if err != nil || state != Acquired {
+		t.Fatalf("begin %s: state=%d err=%v", key, state, err)
+	}
+	return reservation
 }
