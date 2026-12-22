@@ -152,7 +152,7 @@ Build requirements: the Go version in `go.mod` and a C compiler (`gcc` or `clang
    docker compose up --build
    ```
 
-The container runs as non-root UID/GID `65532:65532` and binds port 8080 to loopback (`http://127.0.0.1:8080`).
+The container runs as non-root UID/GID `65532:65532` with a read-only filesystem, dropped capabilities and port 8080 bound to loopback (`http://127.0.0.1:8080`); see [Docker Compose](docs/deployment.md#docker-compose).
 
 ### Local Development
 

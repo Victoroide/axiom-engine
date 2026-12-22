@@ -21,7 +21,7 @@ The service is packaged using a multi-stage [Dockerfile](../Dockerfile) that pro
      - `BAML_LIBRARY_DISABLE_DOWNLOAD=true`
      - `BAML_LOG=off`
    - Executes under non-root numeric user and group `65532:65532`.
-   - Supports execution with a read-only root filesystem and `/tmp` mounted as tmpfs.
+   - Supports execution with a read-only root filesystem, all Linux capabilities dropped and `no-new-privileges` enabled, with no writable mount.
    - Exposes port `8080`.
    - Configures container health check: `CMD ["/app/axiom-server", "healthcheck"]`.
    - Sets entrypoint to `["/app/axiom-server"]`.
@@ -44,7 +44,8 @@ Then start the container. `-p 127.0.0.1:8080:8080` publishes the port on loopbac
 docker run -d \
   --name axiom-engine \
   --read-only \
-  --tmpfs /tmp \
+  --cap-drop ALL \
+  --security-opt no-new-privileges:true \
   --user 65532:65532 \
   -p 127.0.0.1:8080:8080 \
   -e AXIOM_INTERNAL_TOKEN \
@@ -67,7 +68,13 @@ Compose reads configuration from an optional `.env` file in the repository root:
 - Shared mode: set `AXIOM_INTERNAL_TOKEN` in `.env`.
 - Verified mode: set the [issuer, API audience and key set URL](#verified-access-tokens).
 
-The service port binds to loopback only (`127.0.0.1:8080:8080`). Other network hosts cannot reach it unless you change `ports` (see [Quick Start](../README.md#quick-start)).
+The service runs with `read_only: true`, `cap_drop: [ALL]` and `security_opt: [no-new-privileges:true]`, with no writable mount, and binds port 8080 to loopback only (`127.0.0.1:8080:8080`). Compose fixes container port 8080 and ignores `PORT` in `.env`; to publish another host port instead of 8080, for example 9090, write this into `docker-compose.override.yml` (Compose 2.24.4 or later):
+
+```yaml
+services:
+  axiom-engine:
+    ports: !override ["127.0.0.1:9090:8080"]
+```
 
 ## Local and OpenAI-compatible providers
 
@@ -235,7 +242,7 @@ Releases can include a supplemental `baml-native.cdx.json` alongside the native 
 
 The signed archive checksums cover the embedded inventory and library bytes. For images, the signed index digest covers the platform manifests and their layers, including both files. AxiomEngine's signatures establish the identity of the AxiomEngine release workflow. The upstream URL and pinned digest identify the bytes AxiomEngine used. Establishing upstream publisher identity requires a verifiable upstream signature or attestation for that exact BAML asset.
 
-To inspect an image inventory, verify the release and use the verified index digest to select the platform. The following commands copy the inventory and library from a stopped container, then compare the library with the reported hash.
+To inspect an image inventory, verify the release and use the verified index digest to select the platform. The following commands require `jq`; they copy the inventory and library from a stopped container, then compare the library with the reported hash.
 
 ```sh
 (
@@ -316,7 +323,7 @@ cosign verify-blob-attestation \
 
 Verify signatures, checksums, and provenance before extracting or running any release archive.
 
-For an archive that contains `baml-native.cdx.json`, check that the target matches the archive platform and compare the listed SHA-256 with the native file after extraction. For example, in the extracted Linux amd64 archive run the following.
+For an archive that contains `baml-native.cdx.json`, check that the target matches the archive platform and compare the listed SHA-256 with the native file after extraction (requires `jq`). For example, in the extracted Linux amd64 archive run the following.
 
 ```sh
 jq -er '.components[0] | select(any(.properties[]; .name == "axiom-engine:target" and .value == "linux/amd64")) | .name as $asset | .hashes[] | select(.alg == "SHA-256") | .content + "  " + $asset' baml-native.cdx.json |
