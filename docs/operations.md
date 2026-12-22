@@ -77,7 +77,7 @@ AxiomEngine limits concurrent planner calls in each HTTP, stdio MCP or `mcp-http
 - A planning topic that waits longer than `LLM_QUEUE_TIMEOUT` is evicted from the queue and fails.
 - The JSON plan route returns HTTP 503 `service_unavailable` with `Retry-After: 1`.
 - An active SSE stream keeps HTTP 200 and reports the queue failure in a terminal `error` event with `error` set to `service_unavailable` and `status` set to `503`. The `Retry-After` header applies to the JSON route.
-- The MCP plan tool, over stdio and in `mcp-http`, sets `isError` to `true` and returns `error` set to `service_unavailable` and `details` in structured content.
+- The MCP plan tool, over stdio and in `mcp-http`, sets `isError` to `true` and returns `error` set to `service_unavailable` and `details` as JSON text.
 - After dispatch, a deadline or cancellation can end the service's wait while the planner is still running. The slot stays occupied until the planner returns or unwinds after a panic.
 - The provider may keep processing and charging for a call after the wait ends. See [Cost Controls](#cost-controls).
 

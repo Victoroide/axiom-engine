@@ -6,13 +6,21 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+**Upgrade considerations:**
+
+- **MCP tool errors:** MCP tool errors no longer have `structuredContent`. Read the same JSON from the text content.
+
 ### Added
 
 - Add `MCP_METRICS_ADDR`, which opens a second, plaintext listener for `GET /metrics` with `axiom-server mcp-http`. It is off by default and requires `METRICS_ENABLED=true`. It has no authentication, so bind it to loopback or to a private address. With `METRICS_ENABLED=true` and no address, the command starts as before and logs `mcp.metrics_off`. See [Remote MCP metrics](docs/deployment.md#remote-mcp-metrics).
 - Add example Prometheus alert rules in [examples/prometheus/axiom-engine.rules.yml](examples/prometheus/axiom-engine.rules.yml) covering target availability, HTTP 5xx share, model call failures, circuit breaker state, throttling, queue timeouts, calls outliving canceled requests, and curriculum reload failures for both the HTTP API and remote MCP jobs. Thresholds are starting points; see [Alert rules](docs/operations.md#alert-rules).
+- Describe every parameter of the MCP tools in `tools/list`, say that topic names come from `list_topics`, and list the accepted values of `vark_profile`. No input that was valid before is refused.
 
 ### Fixed
 
+- Every MCP client can now read the reason of a failed tool call. The structured copy of the error did not match the output schema of the tool, so some clients, such as the 1.x TypeScript client, reported a schema error instead of, for example, `unknown topic: "Recusion"`. The structured copy is gone over stdio and `mcp-http`.
+- An MCP tool error for wrong arguments now names the argument and what is wrong with it, for example `invalid tool arguments: required: missing properties: ["vark_profile"]`. Before, `details` was always `invalid tool arguments`.
+- With `axiom-server mcp-http`, a tool call that reaches `REQUEST_TIMEOUT` now returns `gateway_timeout`, and a call that shutdown cuts off returns `service_unavailable` with `server shutting down`. Before, the client could get an empty HTTP 200 response.
 - Accept about 8 KiB of request headers over HTTP/2 with `HTTP_LISTENER=net-http`. The limit was about 4 KiB, about half of the HTTP/1.1 limit, so a request with a larger valid access token received HTTP 431 or a closed connection. The HTTP/1.1 limit of this listener rises from about 8 to about 12 KiB. The configuration guide now states the limits.
 - Correct the security guide: `RESOURCE_LINK_CHECK=true` also makes `axiom-server mcp-http` send requests to resource links.
 - Startup errors name the setting and the cause:
