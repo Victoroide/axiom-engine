@@ -2,83 +2,177 @@
 
 Settings are read once at startup by `internal/config`. The service fails immediately during initialization if any variable violates format constraints, boundaries, or relational rules.
 
-This document is the authoritative reference for all environment variables supported by AxiomEngine.
-
----
-
 ## Environment Variables
 
-| Variable | Type | Default | Accepted Values | Effect |
-|---|---|---|---|---|
-| `PORT` | Integer | `8080` | `1` to `65535` | TCP port on which the HTTP server listens. |
-| `HTTP_LISTENER` | Enum | `fiber` | `fiber` or `net-http` | Selects the HTTP listener. An unset or empty value uses Fiber. |
-| `AXIOM_AUTH_MODE` | String | Unset | `shared` or `verified` | Selects shared-token or [verified access-token authentication](#verified-http-authentication). An unset mode defaults to shared unless `AXIOM_AUTH_DISABLED=true`. |
-| `AXIOM_AUTH_DISABLED` | Boolean | `false` | `true` or `false` | With `true`, the API accepts requests without authentication and logs `auth.disabled` at startup. Leave the mode, both shared tokens and all verified-mode settings unset. |
-| `AXIOM_INTERNAL_TOKEN` | String | Unset | At least 32 visible ASCII characters (`0x21`–`0x7E`) | Required verbatim in shared mode. Callers send it in `X-Internal-Token` or `Authorization: Bearer`. |
-| `AXIOM_INTERNAL_TOKEN_PREVIOUS` | String | Unset | Same format as the current token, with a different value | Optional second credential for [shared-token rotation](deployment.md#token-rotation). |
-| `CORS_ALLOWED_ORIGINS` | String | `""` (unset) | `*` alone, or comma-separated list of `http://` or `https://` URLs | Configures allowed origins for cross-origin requests. URLs must not include paths, query parameters, or fragments. When unset or empty, CORS middleware is disabled. |
-| `RATE_LIMIT_MAX` | Integer | `50` | Positive integer (`> 0`) | Maximum number of authenticated `/api/v1` requests (every request when `AXIOM_AUTH_DISABLED=true`) allowed from a client IP within `RATE_LIMIT_WINDOW`. When `REDIS_URL` is unset, budgets are held in memory per process replica and are never shared across instances; IPv6 addresses in the same `/64` subnet share a single bucket (see [Rate Limiting](api.md#rate-limiting)). When `REDIS_URL` is configured, request quotas are tracked in Redis and shared across replicas. Exceeding requests receive HTTP 429 `rate_limit_exceeded`. |
-| `RATE_LIMIT_WINDOW` | Duration | `1m` | Positive Go duration string (e.g. `30s`, `1m`, `5m`) | Sliding window duration for IP rate limiting. When `REDIS_URL` is configured, Redis whole-second sliding windows enforce this duration across all replicas; when `REDIS_URL` is unset, an in-memory sliding window is evaluated per process replica. |
-| `AXIOM_TENANT_QUOTA_ENABLED` | Boolean | `false` | `true` or `false` | Enable [shared tenant quotas](#shared-tenant-quotas) with verified authentication and Redis. |
-| `AXIOM_TENANT_QUOTA_MAX` | Integer | `50` | `1` to `100000` | Default maximum protected actions per verified tenant within the tenant window. |
-| `AXIOM_TENANT_QUOTA_WINDOW` | Duration | `1m` | Whole-second Go duration from `1s` to `1h` | Shared sliding-window duration for the default limit and all overrides. |
-| `AXIOM_TENANT_QUOTA_OVERRIDES` | JSON object | `{}` | Up to 256 distinct tenant IDs and 64 KiB total | Maps tenant IDs to integer maxima from `1` to `100000` for the configured issuer. |
-| `IDEMPOTENCY_TTL` | Duration | `24h` | Non-negative Go duration string (`0s` disables) | Duration successful plan responses are retained for replay when an `Idempotency-Key` is supplied. `0s` disables plan replay and header handling. Response TTL starts on successful completion and does not time out a running reservation. Process-local bounded retention evicts expired entries before oldest entries. |
-| `IDEMPOTENCY_MAX_ENTRIES` | Integer | `10000` | Positive integer (`> 0`) | Maximum number of plan responses retained in memory per process replica for idempotency replay. When capacity is reached, expired entries are evicted before oldest entries. |
-| `REDIS_URL` | String | `""` (unset) | Valid `redis://` or `rediss://` URL | Optional shared request storage URL. When configured, sliding-window rate limit counters and adaptive plan idempotency records are stored in Redis under the `axiom:` prefix, sharing quotas and responses across replicas. Startup ping is bounded by 3 seconds, disables retries, and bounds individual runtime operations to 500 ms. Pending idempotency reservations are leased for `REQUEST_TIMEOUT + 3s`; successful responses are retained for `IDEMPOTENCY_TTL`. Connection error logs omit credentials and URLs. When unset, process-local in-memory storage is used. |
-| `TRUSTED_PROXIES` | String | `""` (unset) | Comma-separated list of IPv4/IPv6 addresses or CIDRs | Proxies trusted by Fiber to extract the client IP from `X-Forwarded-For`. When unset, proxy headers are ignored. |
-| `REQUEST_TIMEOUT` | Duration | `20s` | Positive Go duration string | Total timeout deadline for servicing incoming HTTP requests in the reasoning pipeline. Must be greater than or equal to `LLM_TIMEOUT`. |
-| `LLM_PROVIDER` | String | `aws-bedrock` | `aws-bedrock`, `openai`, `anthropic`, `google-ai`, `ollama`, `openai-generic` | Selects the LLM provider for the reasoning planner. |
-| `LLM_MODEL` | String | `amazon.nova-micro-v1:0` (`aws-bedrock` only) | Non-empty string without surrounding whitespace | Model identifier passed to the configured provider. Required for all providers other than `aws-bedrock`. |
-| `LLM_BASE_URL` | String | `""` (except `http://localhost:11434/v1` for `ollama`) | Absolute HTTP or HTTPS URL without credentials, query, or fragment | Custom API base URL for `openai`, `ollama`, or `openai-generic`. Required for `openai-generic`, optional for `openai` and `ollama`, disallowed for other providers. |
-| `OPENAI_API_KEY` | String | `""` (unset) | Non-empty string | API key for OpenAI model calls. Required when `LLM_PROVIDER=openai`. |
-| `ANTHROPIC_API_KEY` | String | `""` (unset) | Non-empty string | API key for Anthropic model calls. Required when `LLM_PROVIDER=anthropic`. |
-| `GOOGLE_API_KEY` | String | `""` (unset) | Non-empty string | API key for Google AI model calls. Required when `LLM_PROVIDER=google-ai`. |
-| `LLM_API_KEY` | String | `""` (unset) | String | Optional API key sent to `openai-generic` endpoints. |
-| `LLM_MAX_CONCURRENCY` | Integer | `16` | `1` to `1024` | Maximum simultaneous in-flight provider calls across the entire process. |
-| `LLM_MAX_CONTEXT_EDGES` | Integer | `256` | Positive integer | Maximum distinct tuples in the shared local neighborhood, including edges touching depth-two nodes. |
-| `LLM_MAX_PREREQUISITES` | Integer | `12` | Positive integer | Maximum prerequisite entries sent per topic after excluding mastered prerequisites. |
-| `LLM_MAX_TOPIC_INPUT_BYTES` | Integer | `16384` or `4480` for Ollama at `4096` context tokens | Integer at least `3094`; Ollama also applies its context ceiling | Maximum accounted input bytes for one topic. |
-| `LLM_MAX_REQUEST_INPUT_BYTES` | Integer | `131072` | Integer at least `LLM_MAX_TOPIC_INPUT_BYTES` | Maximum combined accounted input bytes across topics in one plan request. |
-| `LLM_OLLAMA_CONTEXT_TOKENS` | Integer | `4096` | Integer at least `2710` | Provisioned Ollama context used to bound the topic budget when `LLM_PROVIDER=ollama`. Set the same context on the Ollama server. |
-| `LLM_QUEUE_TIMEOUT` | Duration | `min(2s, LLM_TIMEOUT / 2)` (`2s` with the default `LLM_TIMEOUT`) | Positive Go duration less than `LLM_TIMEOUT` when set | Maximum wait for a topic's concurrency permit. On queue timeout the JSON plan route returns HTTP 503 `service_unavailable` with `Retry-After: 1`. See [Queue Saturation](operations.md#queue-saturation). |
-| `LLM_TIMEOUT` | Duration | `15s` | Positive Go duration string | Maximum wait for an individual planner result after dispatch. Must fit within `REQUEST_TIMEOUT`. |
-| `MAX_FAILED_TOPICS` | Integer | `10` | Positive integer (`> 0`) | Maximum number of unique failed topics accepted in a single adaptive plan or cognitive graph request. |
-| `MAX_MASTERED_TOPICS` | Integer | `100` | Positive integer (`> 0`) | Maximum number of unique mastered topics accepted in a single adaptive plan or cognitive graph request. |
-| `PRESERVE_DISPLAY_JOINS` | Boolean | `false` | `true` or `false` | Preserves contextual joiners and truncates at extended grapheme boundaries in HTTP and MCP resource titles and explanations. Empty or unset uses the default. See the [response contract](api.md#response-contract). |
-| `RESOURCE_LINK_CHECK` | Boolean | `false` | `true` or `false` | When `true`, enables outbound HTTP reachability checks on learning resource URLs before returning plans; invalid URLs, timeouts, non-2xx statuses, and refused destinations drop the resource. Accepts exactly `true` or `false`. Both `RESOURCE_LINK_CHECK` and `RESOURCE_LINK_TIMEOUT` are validated at startup even when checking is disabled. |
-| `RESOURCE_LINK_TIMEOUT` | Duration | `3s` | Positive Go duration string | Budget for each distinct URL, starting when the plan's links are queued. Includes waiting for a permit, redirects, HEAD, and fallback GET. The overall request deadline can end a check sooner. Used when `RESOURCE_LINK_CHECK=true` and validated at startup in both modes. |
-| `TRACING_ENABLED` | Boolean | `false` | `true` or `false` | When `true`, enables OpenTelemetry tracing and exports traces over OTLP/HTTP protobuf to `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`. When `false` (default), no generic OTLP exporter is started. Accepts exactly `true` or `false`; empty or unset defaults to `false`, and invalid values fail startup. |
-| `LANGSMITH_TRACING` | Boolean | `false` | `true` or `false` | When `true`, enables OpenTelemetry tracing and exports model traces over OTLP/HTTP protobuf to `LANGSMITH_ENDPOINT/otel/v1/traces`. Requires `LANGSMITH_API_KEY`. Accepts exactly `true` or `false`; empty or unset defaults to `false`, and invalid values fail startup. |
-| `LANGSMITH_API_KEY` | String | `""` (unset) | Non-empty string | API key for LangSmith authentication sent in header `x-api-key`. Required when `LANGSMITH_TRACING=true`. Never logged. |
-| `LANGSMITH_ENDPOINT` | String | `https://api.smith.langchain.com` | Absolute HTTPS URL (or HTTP loopback) | Base URL for LangSmith trace export. Trailing slashes are stripped and `/otel/v1/traces` is appended. Must be an absolute HTTPS URL without credentials, query, or fragment (HTTP permitted only for `localhost` or loopback IPs). |
-| `LANGSMITH_PROJECT` | String | `""` (unset) | String | Optional LangSmith project name sent in header `Langsmith-Project`. When unset or empty, the header is omitted. |
-| `TRACING_CAPTURE_CONTENT` | Boolean | unset (same as `true`) | `true` or `false` | Global switch for rendered model prompts, raw completions, plan request input/output and topic text on trace spans. `false` always wins: no receiver gets content, whatever `TRACING_CONTENT_DESTINATIONS` lists. Unset or `true` grants nothing by itself; a receiver gets content only when `TRACING_CONTENT_DESTINATIONS` names it. Invalid values fail startup. |
-| `TRACING_CONTENT_DESTINATIONS` | List | `""` (unset or empty: no receiver) | Comma-separated `langsmith`, `otlp`, or both | The enabled trace receivers allowed to receive content. `langsmith` requires `LANGSMITH_TRACING=true` and `otlp` requires `TRACING_ENABLED=true`. Names are lower case and may be padded with spaces. Startup fails for an unknown name, a repeated name, an empty entry (as in `langsmith,,otlp` or a trailing comma) or a receiver whose exporter is disabled, even when `TRACING_CAPTURE_CONTENT=false`. |
-| `METRICS_ENABLED` | Boolean | `false` | `true` or `false` | When `true`, serves Prometheus metrics at `GET /metrics` without requiring authentication or consuming rate limit tokens. When `false` (default), `GET /metrics` returns HTTP 404 and collectors are not allocated. Accepts exactly `true` or `false`; empty or unset defaults to `false`, and invalid values fail startup. Restrict access at the network or proxy level. |
-| `GRAPH_FILE` | String | `""` (unset) | Path to readable JSON file within the [curriculum limits](knowledge-graph.md#curriculum-limits) | Custom curriculum knowledge graph file. When unset or empty, the service loads the embedded seed graph from `internal/graph/seed.json`. An optional larger computer science curriculum is available at `examples/graphs/computer-science.json` in source and bundled at `/usr/share/axiom-engine/graphs/computer-science.json` in the runtime container image. |
-| `GRAPH_RELOAD_ENABLED` | Boolean | `false` | `true` or `false` | Enables reload of `GRAPH_FILE` on `SIGHUP` for either HTTP listener, stdio MCP and remote MCP. Requires a valid, readable local regular file and Linux or macOS. Empty or unset loads the curriculum at startup only. [Curriculum rollout](operations.md#curriculum-rollout) |
-| `LOG_LEVEL` | String | `info` | `debug`, `info`, `warn`, `error` (case-insensitive) | Minimum log level for structured JSON logging emitted to standard output via `log/slog`. |
-| `SHUTDOWN_DRAIN_DELAY` | Duration | `0s` | Non-negative Go duration string (≥ `0s`) | Duration to wait after receiving a shutdown signal before closing the TCP listener, during which `/readyz` returns HTTP 503 while the listener continues accepting traffic. Negative, malformed, or overflowing durations fail startup. |
-| `SHUTDOWN_TIMEOUT` | Duration | `max(REQUEST_TIMEOUT + 5s, 11s)` (`25s`) | Go duration of at least `11s` | Maximum duration allowed for draining in-flight HTTP connections during graceful shutdown on `SIGINT` or `SIGTERM`. Also bounds MCP shutdown, draining admitted tool calls before remaining work is canceled and the transport is closed. The HTTP drain delay precedes this window, and trace shutdown flushes within the remaining post-drain deadline. Must be at least `11s` in HTTP mode, so a client that holds an incomplete request until the 10-second read timeout cannot push shutdown past its budget. In HTTP mode, in-flight request work is cancelled 1s before this deadline to reserve time for responses. |
-| `SWAGGER_ENABLED` | Boolean | `true` | `true` or `false` | When `true` (default), registers Swagger UI and OpenAPI documentation routes (`/swagger/*`, `/swagger/doc.json`) with a dedicated Content-Security-Policy header. When `false`, removes Swagger UI, specification, and asset routes so requests return HTTP 404 with the standard `not_found` error envelope. Accepts exactly `true` or `false`; empty or unset defaults to `true`, and invalid values fail startup. |
-| `BEDROCK_REQUIRE_EXPLICIT_REGION` | Boolean | `false` | `true`, `false` | Require and validate `AWS_REGION` at HTTP and MCP startup with `LLM_PROVIDER=aws-bedrock`. Ignored for other providers. |
-| `AWS_REGION` | String | `""` | AWS region identifier (for example, `us-east-1`) | Required at startup when `BEDROCK_REQUIRE_EXPLICIT_REGION=true`. In default mode, it is the first source checked when resolving a region for Bedrock calls. Ignored for other providers. |
-| `AWS_DEFAULT_REGION` | String | `""` (unset) | AWS region identifier (for example, `us-east-1`) | Fallback for Bedrock when `AWS_REGION` is unset or empty and `BEDROCK_REQUIRE_EXPLICIT_REGION` is off. |
-| `AWS_CONFIG_FILE` | String | `$HOME/.aws/config` | Filesystem path | Override path for the shared AWS configuration file. Used during region resolution when `LLM_PROVIDER=aws-bedrock`. |
-| `AWS_ACCESS_KEY_ID` | String | `""` | IAM access key ID | Long-term IAM access key ID with `bedrock:InvokeModel` permissions. Used when `LLM_PROVIDER=aws-bedrock`. |
-| `AWS_SECRET_ACCESS_KEY` | String | `""` | IAM secret access key | Secret access key corresponding to `AWS_ACCESS_KEY_ID`. Used when `LLM_PROVIDER=aws-bedrock`. |
-| `AWS_SESSION_TOKEN` | String | `""` | STS session token string | Temporary session token when using assumed roles or temporary STS credentials. Used when `LLM_PROVIDER=aws-bedrock`. |
-| `AWS_PROFILE` | String | `""` | Named profile string | Selects an AWS profile configured in `~/.aws/credentials` or `~/.aws/config`. Used when `LLM_PROVIDER=aws-bedrock`. |
-| `AWS_MAX_ATTEMPTS` | Integer | `3` (SDK default) | `1` to `4294967295` | Maximum total attempts per Bedrock call, including the initial attempt. Validated before native calls begin when `LLM_PROVIDER=aws-bedrock`; explicitly empty or out-of-range values fail startup. Evaluated by the underlying AWS SDK. Ignored for other providers. |
-| `AWS_RETRY_MODE` | String | `standard` | `standard`, `adaptive` | Retry classification and backoff mode evaluated by the underlying AWS SDK. Validated before native calls begin when `LLM_PROVIDER=aws-bedrock`; explicitly empty or unrecognized modes fail startup. In `adaptive` mode, backoff delays may accumulate up to `LLM_TIMEOUT`. Ignored for other providers. |
-| `BAML_LOG` | String | `off` in archive launcher, container, Compose, and Make | Launcher accepts `off`, `error`, `warn`, `warning` (case-insensitive). The binary also accepts `info`, `debug`, and `trace`. | Controls native BAML logging independently of trace content capture. The archive launcher starts the binary with `off` for all accepted values and rejects other values before startup with exit status 1. On direct launches, the pinned native library uses INFO when the variable is unset or set to `warning`. Failed calls can expose prompts and responses even at `warn`. The binary emits a JSON `server.failed` record and exits 1 for empty, whitespace-padded, or unrecognized values. BAML may emit a native warning before the binary validates configuration. |
-| `BAML_INTERNAL_LOG` | String | `off` in the archive launcher | Native Rust log filter, for example `off`, `debug`, or `trace` | The launcher sets this filter to `off` even when inherited from the shell. On direct launches, `debug` can expose completions and `trace` can expose rendered prompts on stderr. |
-| `BAML_TRACE_FILE`, `BOUNDARY_API_KEY`, `BOUNDARY_SECRET` | String | Unset in the archive launcher | Native trace file path or native tracing credentials | The launcher removes these variables and case variants of the `SECRET` suffix before starting the binary. The native tracing publisher can write or upload prompt and response data on direct launches when enabled. |
-| `BAML_LIBRARY_PATH` | String | `""` (`/app/libbaml_cffi.so` in container) | File path to dynamic shared library | Filesystem path to the compiled BAML CFFI engine binary. Set in `Dockerfile`. |
-| `BAML_LIBRARY_DISABLE_DOWNLOAD` | Boolean | `false` (`true` in container) | `true` or `false` | When true, prevents the BAML runtime from attempting to download shared libraries from the internet at runtime. Set in `Dockerfile`. |
+- Boolean settings accept exactly `true` or `false`, in lower case and without padding. An empty or unset value uses the default and any other value fails startup. The native BAML library reads `BAML_LIBRARY_DISABLE_DOWNLOAD` itself.
+- Durations use Go syntax, such as `30s`, `1m` or `5m`.
 
----
+### Server settings
+
+| Variable | Default | Meaning and bounds |
+|---|---|---|
+| `CORS_ALLOWED_ORIGINS` | `""` (unset) | `*` alone, or comma-separated `http://` or `https://` URLs without path, query or fragment. Unset or empty disables the CORS middleware. |
+| `HTTP_LISTENER` | `fiber` | `fiber` or `net-http`. An unset or empty value uses Fiber. See [HTTP Listener](#http-listener). |
+| `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`, case-insensitive. Minimum level of the structured JSON log that `log/slog` writes to standard output. |
+| `METRICS_ENABLED` | `false` | `true` serves Prometheus metrics at `GET /metrics`. `false` returns HTTP 404 there and allocates no collectors. See the notes below. |
+| `PORT` | `8080` | Integer from `1` to `65535`. TCP port on which the HTTP server listens. |
+| `REQUEST_TIMEOUT` | `20s` | Positive duration. Total deadline for servicing a request in the reasoning pipeline. Must be at least `LLM_TIMEOUT`. |
+| `SHUTDOWN_DRAIN_DELAY` | `0s` | Duration of `0s` or more. Wait after a shutdown signal before the TCP listener closes. See [Shutdown timing](#shutdown-timing). |
+| `SHUTDOWN_TIMEOUT` | `max(REQUEST_TIMEOUT + 5s, 11s)` (`25s` with the default `REQUEST_TIMEOUT`) | Duration of at least `11s` in HTTP mode. Time to drain in-flight work on shutdown. See [Shutdown timing](#shutdown-timing). |
+| `SWAGGER_ENABLED` | `true` | `true` registers Swagger UI and OpenAPI routes. `false` removes them, so requests return HTTP 404. See the notes below. |
+| `TRUSTED_PROXIES` | `""` (unset) | Comma-separated IPv4/IPv6 addresses or CIDRs of proxies that Fiber trusts to supply the client IP in `X-Forwarded-For`. Unset ignores proxy headers. |
+
+- `METRICS_ENABLED=true` serves `GET /metrics` without requiring authentication or consuming rate limit tokens. Restrict access at the network or proxy level.
+- `SWAGGER_ENABLED=true` registers `/swagger/*` and `/swagger/doc.json` with a dedicated Content-Security-Policy header. With `false`, the Swagger UI, specification and asset routes return HTTP 404 with the standard `not_found` error envelope.
+
+#### Shutdown timing
+
+- `SHUTDOWN_DRAIN_DELAY` is the wait after a shutdown signal before the TCP listener closes. During it `/readyz` returns HTTP 503 while the listener continues accepting traffic. Negative, malformed, or overflowing durations fail startup.
+- `SHUTDOWN_TIMEOUT` is the maximum time to drain in-flight HTTP connections during graceful shutdown on `SIGINT` or `SIGTERM`. The drain delay precedes this window, and trace shutdown flushes within the remaining post-drain deadline.
+- In HTTP mode the minimum is `11s`, so a client that holds an incomplete request until the 10-second read timeout cannot push shutdown past its budget. In HTTP mode, in-flight request work is cancelled 1s before this deadline to reserve time for responses.
+- `SHUTDOWN_TIMEOUT` also bounds MCP shutdown. See [MCP Mode Configuration](#mcp-mode-configuration).
+
+### Authentication settings
+
+| Variable | Default | Meaning and bounds |
+|---|---|---|
+| `AXIOM_AUTH_DISABLED` | `false` | `true` accepts requests without authentication and logs `auth.disabled` at startup. Leave the mode, both shared tokens and all verified-mode settings unset. |
+| `AXIOM_AUTH_MODE` | unset | `shared` or `verified`. `verified` selects [verified access-token authentication](#verified-http-authentication). Unset means shared unless `AXIOM_AUTH_DISABLED=true`. |
+| `AXIOM_INTERNAL_TOKEN` | unset | At least 32 visible ASCII characters (`0x21`–`0x7E`). Required verbatim in shared mode, in `X-Internal-Token` or `Authorization: Bearer`. |
+| `AXIOM_INTERNAL_TOKEN_PREVIOUS` | unset | Same format as the current token, with a different value. Optional second credential for [shared-token rotation](deployment.md#token-rotation). |
+
+### Rate limit, replay and storage settings
+
+| Variable | Default | Meaning and bounds |
+|---|---|---|
+| `AXIOM_TENANT_QUOTA_ENABLED` | `false` | `true` enables [shared tenant quotas](#shared-tenant-quotas), which need verified authentication and Redis. |
+| `AXIOM_TENANT_QUOTA_MAX` | `50` | `1` to `100000`. Default maximum protected actions per verified tenant within the tenant window. |
+| `AXIOM_TENANT_QUOTA_OVERRIDES` | `{}` | JSON object with up to 256 distinct tenant IDs and 64 KiB in total. Maps tenant IDs to integer maxima from `1` to `100000` for the configured issuer. |
+| `AXIOM_TENANT_QUOTA_WINDOW` | `1m` | Whole-second duration from `1s` to `1h`. Shared sliding-window duration for the default limit and all overrides. |
+| `IDEMPOTENCY_MAX_ENTRIES` | `10000` | Positive integer. Maximum plan responses retained in memory per process replica for replay. At capacity, expired entries are evicted before oldest entries. |
+| `IDEMPOTENCY_TTL` | `24h` | Duration of `0s` or more. How long successful plan responses are kept for replay when an `Idempotency-Key` is supplied. `0s` disables plan replay and header handling. |
+| `RATE_LIMIT_MAX` | `50` | Positive integer. Maximum requests per client IP within `RATE_LIMIT_WINDOW`. See [Rate limits and Redis](#rate-limits-and-redis). |
+| `RATE_LIMIT_WINDOW` | `1m` | Positive duration. Sliding window of the IP limit. See [Rate limits and Redis](#rate-limits-and-redis). |
+| `REDIS_URL` | `""` (unset) | Valid `redis://` or `rediss://` URL of the optional shared request storage. See [Rate limits and Redis](#rate-limits-and-redis). |
+
+The response TTL of `IDEMPOTENCY_TTL` starts on successful completion and does not time out a running reservation. Process-local bounded retention evicts expired entries before oldest entries.
+
+#### Rate limits and Redis
+
+- `RATE_LIMIT_MAX` counts authenticated `/api/v1` requests, or every request when `AXIOM_AUTH_DISABLED=true`. Requests beyond it receive HTTP 429 `rate_limit_exceeded`.
+- IPv6 addresses in the same `/64` subnet share a single bucket. See [Rate Limiting](api.md#rate-limiting).
+- When `REDIS_URL` is unset, budgets and idempotency records are held in memory per process replica and are never shared across instances. An in-memory sliding window is evaluated per process replica.
+- When `REDIS_URL` is configured, sliding-window rate limit counters and adaptive plan idempotency records are stored in Redis under the `axiom:` prefix. Replicas share quotas and responses, and Redis whole-second sliding windows enforce `RATE_LIMIT_WINDOW` across all of them.
+- The startup ping is bounded by 3 seconds, disables retries, and bounds individual runtime operations to 500 ms.
+- Pending idempotency reservations are leased for `REQUEST_TIMEOUT + 3s`. Successful responses are retained for `IDEMPOTENCY_TTL`.
+- Connection error logs omit credentials and URLs.
+
+### Model provider settings
+
+| Variable | Default | Meaning and bounds |
+|---|---|---|
+| `ANTHROPIC_API_KEY` | `""` (unset) | Non-empty string. API key for Anthropic model calls. Required when `LLM_PROVIDER=anthropic`. |
+| `GOOGLE_API_KEY` | `""` (unset) | Non-empty string. API key for Google AI model calls. Required when `LLM_PROVIDER=google-ai`. |
+| `LLM_API_KEY` | `""` (unset) | Optional API key sent to `openai-generic` endpoints. |
+| `LLM_BASE_URL` | `""` (`http://localhost:11434/v1` for `ollama`) | Absolute HTTP or HTTPS URL without credentials, query or fragment. See the note below. |
+| `LLM_MODEL` | `amazon.nova-micro-v1:0` (`aws-bedrock` only) | Non-empty string without surrounding whitespace. Model identifier passed to the provider. Required for every provider other than `aws-bedrock`. |
+| `LLM_PROVIDER` | `aws-bedrock` | `aws-bedrock`, `openai`, `anthropic`, `google-ai`, `ollama` or `openai-generic`. Selects the LLM provider for the reasoning planner. |
+| `OPENAI_API_KEY` | `""` (unset) | Non-empty string. API key for OpenAI model calls. Required when `LLM_PROVIDER=openai`. |
+
+`LLM_BASE_URL` is the custom API base URL for `openai`, `ollama` and `openai-generic`. It is required for `openai-generic`, optional for `openai` and `ollama`, and not allowed for other providers.
+
+### Planner and request limit settings
+
+| Variable | Default | Meaning and bounds |
+|---|---|---|
+| `LLM_MAX_CONCURRENCY` | `16` | `1` to `1024`. Maximum simultaneous in-flight provider calls across the entire process. |
+| `LLM_MAX_CONTEXT_EDGES` | `256` | Positive integer. Maximum distinct tuples in the shared local neighborhood, including edges touching depth-two nodes. |
+| `LLM_MAX_PREREQUISITES` | `12` | Positive integer. Maximum prerequisite entries sent per topic after excluding mastered prerequisites. |
+| `LLM_MAX_REQUEST_INPUT_BYTES` | `131072` | Integer at least `LLM_MAX_TOPIC_INPUT_BYTES`. Maximum combined accounted input bytes across topics in one plan request. |
+| `LLM_MAX_TOPIC_INPUT_BYTES` | `16384` (`4480` for Ollama at `4096` context tokens) | Integer at least `3094`. Maximum accounted input bytes for one topic. Ollama also applies its context ceiling. |
+| `LLM_OLLAMA_CONTEXT_TOKENS` | `4096` | Integer at least `2710`. Provisioned Ollama context that bounds the topic budget when `LLM_PROVIDER=ollama`. Set the same context on the Ollama server. |
+| `LLM_QUEUE_TIMEOUT` | `min(2s, LLM_TIMEOUT / 2)` (`2s` with the default `LLM_TIMEOUT`) | Positive duration less than `LLM_TIMEOUT` when set. Maximum wait for a topic's concurrency permit. See the notes below. |
+| `LLM_TIMEOUT` | `15s` | Positive duration. Maximum wait for an individual planner result after dispatch. Must fit within `REQUEST_TIMEOUT`. |
+| `MAX_FAILED_TOPICS` | `10` | Positive integer. Maximum unique failed topics accepted in a single adaptive plan or cognitive graph request. |
+| `MAX_MASTERED_TOPICS` | `100` | Positive integer. Maximum unique mastered topics accepted in a single adaptive plan or cognitive graph request. |
+
+- On a queue timeout the JSON plan route returns HTTP 503 `service_unavailable` with `Retry-After: 1`. See [Queue Saturation](operations.md#queue-saturation).
+- The byte limits are explained in [Curriculum prompt budget](#curriculum-prompt-budget).
+
+### Response and resource link settings
+
+| Variable | Default | Meaning and bounds |
+|---|---|---|
+| `PRESERVE_DISPLAY_JOINS` | `false` | `true` preserves contextual joiners and truncates at extended grapheme boundaries in HTTP and MCP resource titles and explanations. |
+| `RESOURCE_LINK_CHECK` | `false` | `true` makes outbound HTTP reachability checks on learning resource URLs before plans return. See the notes below. |
+| `RESOURCE_LINK_TIMEOUT` | `3s` | Positive duration. Budget for each distinct URL, counted from when the plan's links are queued. See the notes below. |
+
+- `PRESERVE_DISPLAY_JOINS` has the effect described in the [response contract](api.md#response-contract).
+- With `RESOURCE_LINK_CHECK=true`, invalid URLs, timeouts, non-2xx statuses and refused destinations drop the resource. Both `RESOURCE_LINK_CHECK` and `RESOURCE_LINK_TIMEOUT` are validated at startup even when checking is disabled.
+- `RESOURCE_LINK_TIMEOUT` includes waiting for a permit, redirects, HEAD and fallback GET. The overall request deadline can end a check sooner. It is used when `RESOURCE_LINK_CHECK=true`.
+
+### Curriculum graph settings
+
+| Variable | Default | Meaning and bounds |
+|---|---|---|
+| `GRAPH_FILE` | `""` (unset) | Path to a readable JSON file within the [curriculum limits](knowledge-graph.md#curriculum-limits). Unset or empty loads the embedded seed graph. |
+| `GRAPH_RELOAD_ENABLED` | `false` | `true` reloads `GRAPH_FILE` on `SIGHUP`. Requires a valid, readable local regular file and Linux or macOS. |
+
+- The embedded seed graph is `internal/graph/seed.json`. An optional larger curriculum is described in [Example Computer Science Curriculum](knowledge-graph.md#example-computer-science-curriculum).
+- Reload works for either HTTP listener, stdio MCP and remote MCP. Empty or unset loads the curriculum at startup only. See [Curriculum rollout](operations.md#curriculum-rollout).
+
+### Tracing settings
+
+| Variable | Default | Meaning and bounds |
+|---|---|---|
+| `LANGSMITH_API_KEY` | `""` (unset) | Secret sent in header `x-api-key`. Required when `LANGSMITH_TRACING=true`; startup fails if missing or whitespace-only. Never logged. |
+| `LANGSMITH_ENDPOINT` | `https://api.smith.langchain.com` | Absolute HTTPS URL without credentials, query or fragment. HTTP is permitted only for `localhost` or loopback IPs. |
+| `LANGSMITH_PROJECT` | `""` (unset) | Optional LangSmith project name sent in header `Langsmith-Project`. Unset or empty omits the header. |
+| `LANGSMITH_TRACING` | `false` | `true` enables OpenTelemetry tracing and exports model traces over OTLP/HTTP protobuf to `LANGSMITH_ENDPOINT/otel/v1/traces`. Requires `LANGSMITH_API_KEY`. |
+| `TRACING_CAPTURE_CONTENT` | unset (same as `true`) | `false` removes content from every receiver. Unset or `true` grants nothing by itself. See [Content Capture](#content-capture). |
+| `TRACING_CONTENT_DESTINATIONS` | `""` (unset or empty: no receiver) | Comma-separated `langsmith`, `otlp`, or both: the enabled receivers allowed to receive content. See [Content Capture](#content-capture). |
+| `TRACING_ENABLED` | `false` | `true` enables OpenTelemetry tracing and exports traces over OTLP/HTTP protobuf to `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`. |
+
+- With `TRACING_ENABLED=false` (the default), no generic OTLP exporter is started. `TRACING_CAPTURE_CONTENT` and `TRACING_CONTENT_DESTINATIONS` are explained in [Content Capture](#content-capture).
+
+### AWS Bedrock settings
+
+These settings apply when `LLM_PROVIDER=aws-bedrock` and are ignored for other providers.
+
+| Variable | Default | Meaning and bounds |
+|---|---|---|
+| `AWS_ACCESS_KEY_ID` | `""` | IAM access key ID. Long-term key with `bedrock:InvokeModel` permissions. |
+| `AWS_CONFIG_FILE` | `$HOME/.aws/config` | Filesystem path. Override path for the shared AWS configuration file, used during region resolution. |
+| `AWS_DEFAULT_REGION` | `""` (unset) | AWS region identifier, for example `us-east-1`. Fallback when `AWS_REGION` is unset or empty and `BEDROCK_REQUIRE_EXPLICIT_REGION` is off. |
+| `AWS_MAX_ATTEMPTS` | `3` (SDK default) | `1` to `4294967295`. Maximum total attempts per Bedrock call, including the initial attempt. See the notes below. |
+| `AWS_PROFILE` | `""` | Named profile. Selects an AWS profile configured in `~/.aws/credentials` or `~/.aws/config`. |
+| `AWS_REGION` | `""` | AWS region identifier, for example `us-east-1`. Required when `BEDROCK_REQUIRE_EXPLICIT_REGION=true`. See [Region Resolution](#region-resolution). |
+| `AWS_RETRY_MODE` | `standard` | `standard` or `adaptive`. Retry classification and backoff mode. See the notes below. |
+| `AWS_SECRET_ACCESS_KEY` | `""` | IAM secret access key that corresponds to `AWS_ACCESS_KEY_ID`. |
+| `AWS_SESSION_TOKEN` | `""` | STS session token. Temporary token for assumed roles or temporary STS credentials. |
+| `BEDROCK_REQUIRE_EXPLICIT_REGION` | `false` | `true` requires and validates `AWS_REGION` at HTTP and MCP startup. See [Region Resolution](#region-resolution). |
+
+- The underlying AWS SDK evaluates `AWS_MAX_ATTEMPTS` and `AWS_RETRY_MODE`. Both are validated before native calls begin. An explicitly empty or out-of-range `AWS_MAX_ATTEMPTS`, and an explicitly empty or unrecognized `AWS_RETRY_MODE`, fail startup.
+- In `adaptive` retry mode, backoff delays may accumulate up to `LLM_TIMEOUT`.
+
+### Native library and logging settings
+
+| Variable | Default | Meaning and bounds |
+|---|---|---|
+| `BAML_INTERNAL_LOG` | `off` in the archive launcher | Native Rust log filter, for example `off`, `debug` or `trace`. See [Native logging](#native-logging). |
+| `BAML_LIBRARY_DISABLE_DOWNLOAD` | `false` (`true` in the container) | `true` prevents the BAML runtime from downloading shared libraries from the internet at runtime. Set in `Dockerfile`. |
+| `BAML_LIBRARY_PATH` | `""` (`/app/libbaml_cffi.so` in the container) | File path to the compiled BAML CFFI engine library. Set in `Dockerfile`. |
+| `BAML_LOG` | `off` in the archive launcher, container, Compose, and Make | Native BAML log level. See [Native logging](#native-logging). |
+| `BAML_TRACE_FILE`, `BOUNDARY_API_KEY`, `BOUNDARY_SECRET` | unset in the archive launcher | Native trace file path or native tracing credentials. See [Native logging](#native-logging). |
+
+#### Native logging
+
+- `BAML_LOG` controls native BAML logging independently of trace content capture. The launcher accepts `off`, `error`, `warn` and `warning` (case-insensitive). The binary also accepts `info`, `debug` and `trace`.
+- The archive launcher starts the binary with `off` for all accepted values and rejects other values before startup with exit status 1.
+- On direct launches, the pinned native library uses INFO when `BAML_LOG` is unset or set to `warning`. Failed calls can expose prompts and responses even at `warn`.
+- The binary emits a JSON `server.failed` record and exits 1 for an empty, whitespace-padded, or unrecognized `BAML_LOG`. BAML may emit a native warning before the binary validates configuration.
+- The launcher sets `BAML_INTERNAL_LOG` to `off` even when inherited from the shell. On direct launches, `debug` can expose completions and `trace` can expose rendered prompts on stderr.
+- The launcher removes `BAML_TRACE_FILE`, `BOUNDARY_API_KEY`, `BOUNDARY_SECRET` and case variants of the `SECRET` suffix before starting the binary. The native tracing publisher can write or upload prompt and response data on direct launches when enabled.
 
 ## Verified HTTP authentication
 
