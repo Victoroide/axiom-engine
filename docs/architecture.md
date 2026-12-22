@@ -268,7 +268,7 @@ The adapter checks the context on entry and again immediately before it invokes 
 
 ## Observability
 
-The service uses an isolated, private Prometheus registry that it creates for each application instance (`internal/metrics/metrics.go`). When metrics are disabled (`METRICS_ENABLED=false`, see [configuration](configuration.md)), the service skips the allocation of collectors and per-call metric state.
+The service uses an isolated, private Prometheus registry that it creates for each application instance (`internal/metrics/metrics.go`). When metrics are disabled (`METRICS_ENABLED=false`, see [configuration](configuration.md)), the service skips the allocation of collectors and per-call metric state. `axiom-server mcp-http` creates them only when `MCP_METRICS_ADDR` is also set.
 
 HTTP request metrics match only registered route templates, not raw request paths, which prevents label cardinality explosion from unknown or malformed paths. Requests rejected by authentication or rate limiting are still counted under their registered route template. Metrics never record raw URLs, query parameters, authorization tokens, learner identifiers, or error messages as labels.
 
@@ -279,6 +279,10 @@ The service exposes these Prometheus metrics:
   - `method` is the registered HTTP method or `unmatched`.
   - `status` is the numeric HTTP response status code.
   - Requests that match no route (404, 405, 501) are counted under the fixed labels `route="unmatched"` and `method="unmatched"`. Raw paths never become labels.
+  - With `mcp-http`, `route` is `/mcp`, `metadata` or `unmatched`. For the first two, `method` is a standard HTTP method, or `_OTHER` for any other name.
+  - With `mcp-http`, a request with a refused `Host` or `Origin` counts as `unmatched` with status 403, even when its path is `/mcp`. If browser clients are missing under `/mcp`, check `MCP_ALLOWED_ORIGINS`.
+  - With `mcp-http`, a request can end before a status is written, and its access record then shows 0. The counter uses 408 for a client that left, 503 for a drain that reached its deadline, and 200 otherwise.
+  - With `mcp-http`, a failed tool call is an HTTP 200 response. `axiom_llm_calls_total` shows the failed model calls.
 - `http_server_request_duration_seconds{route}`: Histogram of HTTP request latency in seconds by route template. Its sample count gives the per-route request volume, and requests that match no registered route use `route="unmatched"`. Buckets are `0.05, 0.1, 0.25, 0.5, 1, 2, 4, 8, 12, 16, 20, 30` seconds.
 - `axiom_auth_previous_token_total`: Counter of `/api/v1` requests authenticated with `AXIOM_INTERNAL_TOKEN_PREVIOUS`. It stays at 0 when no previous token is configured.
 - `axiom_llm_calls_total{outcome}`: Counter of dispatched upstream planner calls by classified outcome.
@@ -297,13 +301,13 @@ The service exposes these Prometheus metrics:
 - `axiom_llm_queue_wait_seconds`: Histogram of the admission wait for an available concurrency slot, including canceled and timed-out waits. Buckets are `0.001, 0.005, 0.01, 0.025, 0.05, 0.1, 0.25, 0.5, 1, 2, 5` seconds.
 - `axiom_llm_queue_timeouts_total`: Counter of concurrency queue waits that exhausted `LLM_QUEUE_TIMEOUT`. It excludes parent cancellation and request deadline expiration.
 - `axiom_graph_reload_success_total` and `axiom_graph_reload_failure_total`: Counters of curriculum replacements that were published and of replacements that failed to load. They exist only when `GRAPH_RELOAD_ENABLED=true`.
-- `axiom_plan_prompt_budget_rejections_total`: Counter of HTTP plan requests rejected before dispatch for exceeding the curriculum prompt budget. It has no labels.
+- `axiom_plan_prompt_budget_rejections_total`: Counter of plan requests rejected before dispatch for exceeding the curriculum prompt budget. It has no labels.
 - `axiom_circuit_breaker_state`: Gauge function, evaluated on each scrape, that returns the circuit breaker state: `0` (closed), `1` (half-open), `2` (open).
 - `axiom_plan_items_dropped_total{reason}`: Counter of plan items removed during pipeline processing. The fixed `reason` labels are:
   - `duplicate`: removed during merge deduplication.
   - `validation`: removed because the topic is unknown to the graph, outside the requested prerequisite closure, or matches a mastered topic.
 - `axiom_plan_resources_dropped_total`: Counter of recommended study resources removed by output policy validation.
-- `axiom_resource_links_checked_total{result}`: Counter of one outcome per distinct sanitized URL in each plan request when `RESOURCE_LINK_CHECK=true` in HTTP mode. The fixed `result` labels are:
+- `axiom_resource_links_checked_total{result}`: Counter of one outcome per distinct sanitized URL in each plan request when `RESOURCE_LINK_CHECK=true`. The fixed `result` labels are:
   - `ok`: successful 2xx response.
   - `status`: non-2xx response or excess redirects.
   - `timeout`: deadline expiration or cancellation, including while queued.

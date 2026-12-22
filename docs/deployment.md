@@ -590,7 +590,7 @@ Run `axiom-server mcp-http` as its own process or container to serve the MCP too
 
 Replicas serve the same public URL and share quota through Redis. The key set rotation steps for verified access tokens apply unchanged. Restart the command to rotate the certificate.
 
-On `SIGTERM` the listener closes and admitted tool calls drain. The server cancels the calls still running one second before `SHUTDOWN_TIMEOUT` ends. `mcp-http` does not use `SHUTDOWN_DRAIN_DELAY`. [Remote endpoint](mcp.md#remote-endpoint) · [Configuration](configuration.md#remote-mcp-endpoint)
+On `SIGTERM` the listener closes and admitted tool calls drain. The server cancels the calls still running one second before `SHUTDOWN_TIMEOUT` ends. `mcp-http` does not use `SHUTDOWN_DRAIN_DELAY`. For metrics, see [Remote MCP metrics](#remote-mcp-metrics). [Remote endpoint](mcp.md#remote-endpoint) · [Configuration](configuration.md#remote-mcp-endpoint)
 
 ### Metrics
 
@@ -605,6 +605,31 @@ scrape_configs:
     static_configs:
       - targets: ['axiom-engine:8080']
 ```
+
+#### Remote MCP metrics
+
+`axiom-server mcp-http` serves `GET /metrics` on a second listener when `METRICS_ENABLED=true` and `MCP_METRICS_ADDR` are set. Its TLS listener never serves metrics. [Settings](configuration.md#remote-mcp-endpoint) · [Labels](architecture.md#observability)
+
+**Warning:** The metrics listener has no TLS and no authentication. Anyone who can reach it can read traffic volume, token use, and Go and process data. Bind it to loopback or to a private address, and do not publish its port.
+
+```yaml
+scrape_configs:
+  - job_name: axiom-engine-mcp
+    static_configs:
+      - targets: ['172.20.0.10:9090']
+```
+
+`172.20.0.10` is the container address from [Remote endpoint in Docker](mcp.md#remote-endpoint-in-docker). Replace it and the port with your `MCP_METRICS_ADDR`.
+
+- The response holds no token, issuer, tenant, caller or learner value.
+- Scrapes use no request budget and write no access record.
+- An address that cannot be bound stops startup with exit code 1. The `error` of `server.failed` then starts with `metrics listen:`.
+- During shutdown the listener answers until admitted tool calls have drained. It then closes every connection at once, so a slow scraper does not delay shutdown.
+
+These log records report the listener:
+- `mcp.metrics_listening` at `INFO`: the listener is bound. `address` is its address and port. The record precedes `mcp.listening`.
+- `mcp.metrics_off` at `WARN`: `METRICS_ENABLED=true` is set without `MCP_METRICS_ADDR`. `detail` names the missing setting.
+- `mcp.metrics_failed` at `ERROR`: the listener stopped while the command was running. `error` is the cause. The endpoint keeps serving tools, so restart the command to restore metrics.
 
 ### Replicas and shared storage
 

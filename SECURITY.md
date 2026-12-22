@@ -103,6 +103,7 @@ Client rendering duty: The service filters unsafe URL schemes and removes contro
 - It requires a scope per tool, checks `Origin` against an exact list and `Host` against the public authority, and ignores forwarded identity headers.
 - It charges the IP budget and the shared tenant budget before any tool runs.
 - Provider credentials stay on the host.
+- Its metrics listener is off by default. It has no TLS and no authentication, and its response holds no token, issuer, tenant, caller or learner value. [Remote MCP metrics](docs/deployment.md#remote-mcp-metrics)
 
 ### Planner timeouts and panics
 
