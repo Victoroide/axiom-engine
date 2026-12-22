@@ -284,7 +284,7 @@ make cover
 Each package suite runs under `make test` (or `go test -race <path>`):
 
 - `evaluation/outcomes`: verifies sample size, effects, intervals, and missing-score handling with synthetic rows; see [unaided learning outcome evaluation](../evaluation/outcomes/README.md) for the partner-run protocol and worked example.
-- `test/docs` (`test/docs/links_test.go`, run directly with `go test ./test/docs`): checks relative file and anchor links across all tracked Markdown files, skipping fenced code blocks, inline code, and external URLs while accepting headings, repeated-heading suffixes, and `<a id>` targets. Without Git metadata the check is skipped.
+- `test/docs` (`test/docs/links_test.go` and `test/docs/install_version_test.go`, run directly with `go test ./test/docs`): checks relative file and anchor links across all tracked Markdown files (skipping fenced code blocks, inline code, and external URLs while accepting headings, repeated-heading suffixes, and `<a id>` targets; skipped without Git metadata) and checks that `CITATION.cff` and the install examples in `README.md` and `docs/deployment.md` name the newest released section in `CHANGELOG.md`.
 - `internal/config`: validates environment variables, timeouts, ports, log levels, CIDR proxy allowlists, origin URLs, learner history limits (`MAX_MASTERED_TOPICS`), and resource link settings (`RESOURCE_LINK_CHECK`, `RESOURCE_LINK_TIMEOUT`).
 - `internal/graph`: tests graph construction, cycle-safe BFS, topological sort, prerequisites, JSON parsing, cognitive shadow states with and without learner history, and legacy response byte-compatibility.
 - `internal/llm`: tests BAML adapter translation, context cancellation propagation, error wrapping, and prompt exclusion of mastered prerequisites.
@@ -658,6 +658,8 @@ This workflow uses `pull_request`, so GitHub reads its definition from the pull 
 Runs on pushed `v*` tags and `workflow_dispatch` (input `dry_run`, default `true`). Enable `native_inventory` on a manual run or set repository variable `RELEASE_NATIVE_INVENTORY` to `true` for pushed tags to verify CycloneDX inventories and pinned native bytes in each checksummed archive and select the `runtime-inventory` image target.
 
 Dry runs verify images from the OCI export; publishing jobs run in the `release` environment and fetch images by pushed digest from the registry. `merge` waits for every archive to pass verification, checks the staged index digest and platform manifests before moving release tags, and passes that digest to `attest` and `sign`.
+
+A release commit updates `CHANGELOG.md`, `CITATION.cff`, and the install examples in `README.md` and `docs/deployment.md` together, checked by `test/docs/install_version_test.go`.
 
 - **`verify`** (`Verify release`): checks publishing runs use a `v*` tag on `main`, checks `CHANGELOG.md` via `scripts/release-notes.sh` (using `CITATION.cff` on non-tag dry runs), stops via `scripts/release-state.sh` if a publishing tag is already published, and runs `make lint test` in every mode; publishing and inventory-enabled dry runs also build and smoke-test the default amd64 image.
 - **`archives`**: builds and smoke-tests native archives on `ubuntu-24.04` (`linux/amd64`), `ubuntu-24.04-arm` (`linux/arm64`), and `macos-15` (`darwin/arm64`), running `release-archive-runtime-test` by default or `release-archive-test` with inventory enabled.
