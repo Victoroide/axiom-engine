@@ -3,6 +3,7 @@ package mcpserver
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -367,7 +368,19 @@ func normalizeStreamablePlanTiming(t *testing.T, result *mcp.CallToolResult) {
 		t.Fatalf("plan content = %+v", result.Content)
 	}
 	var decoded any
-	if err := json.Unmarshal([]byte(text.Text), &decoded); err != nil || !reflect.DeepEqual(decoded, structured) {
+	dec := json.NewDecoder(strings.NewReader(text.Text))
+	dec.UseNumber()
+	err := dec.Decode(&decoded)
+	if err == nil {
+		if trailingErr := dec.Decode(&struct{}{}); !errors.Is(trailingErr, io.EOF) {
+			if trailingErr == nil {
+				err = errors.New("unexpected trailing JSON content")
+			} else {
+				err = trailingErr
+			}
+		}
+	}
+	if err != nil || !reflect.DeepEqual(decoded, structured) {
 		t.Fatalf("plan text = %s, structured content = %+v, error = %v", text.Text, structured, err)
 	}
 	meta, ok := structured["_meta"].(map[string]any)
@@ -375,8 +388,12 @@ func normalizeStreamablePlanTiming(t *testing.T, result *mcp.CallToolResult) {
 		t.Fatalf("invalid plan metadata = %+v", structured["_meta"])
 	}
 	for _, field := range []string{"llm_latency_ms", "total_latency_ms"} {
-		if value, ok := meta[field].(float64); !ok || value < 0 {
+		raw, ok := meta[field].(json.Number)
+		if !ok {
 			t.Fatalf("%s = %+v", field, meta[field])
+		}
+		if value, err := raw.Int64(); err != nil || value < 0 {
+			t.Fatalf("%s = %+v, error = %v", field, meta[field], err)
 		}
 		delete(meta, field)
 	}
