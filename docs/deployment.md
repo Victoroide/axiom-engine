@@ -13,7 +13,7 @@ The service is packaged using a multi-stage [Dockerfile](../Dockerfile) that pro
    - Compiles the stripped service binary with CGO enabled.
 
 2. **`runtime`**:
-   - Uses base image `gcr.io/distroless/cc-debian13:nonroot`, pinned by digest in the [Dockerfile](../Dockerfile).
+   - Starts from the base image named above.
    - Copies the compiled binary and native library to `/app`.
    - Sets environment variables:
      - `PORT=8080`
@@ -62,7 +62,12 @@ The repository includes [docker-compose.yml](../docker-compose.yml) for managing
 docker compose up -d
 ```
 
-For shared mode, set `AXIOM_INTERNAL_TOKEN` in `.env`. For verified mode, set the [issuer, API audience and key set URL](#verified-access-tokens). The service port binds exclusively to loopback (`127.0.0.1:8080:8080`), making it unreachable from other network hosts without modifying `ports` (see [Quick Start](../README.md#quick-start)). Compose reads configuration from an optional `.env` file in the repository root.
+Compose reads configuration from an optional `.env` file in the repository root:
+
+- Shared mode: set `AXIOM_INTERNAL_TOKEN` in `.env`.
+- Verified mode: set the [issuer, API audience and key set URL](#verified-access-tokens).
+
+The service port binds to loopback only (`127.0.0.1:8080:8080`). Other network hosts cannot reach it unless you change `ports` (see [Quick Start](../README.md#quick-start)).
 
 ## Local and OpenAI-compatible providers
 
@@ -110,7 +115,9 @@ Tagging a commit with `v*` or manually dispatching `.github/workflows/release.ym
 
 The release workflow performs the following steps:
 1. **Verification**: runs `make lint test`. A release, or a dry run with native inventories, also runs `make docker-build container-smoke`. A release also confirms that the release commit is an ancestor of `origin/main` (`git merge-base --is-ancestor "$GITHUB_SHA" origin/main`).
-2. **Native platform builds**: builds each image natively on `ubuntu-latest` (`linux/amd64`) and `ubuntu-24.04-arm` (`linux/arm64`) using explicitly installed Docker CE `v29.9.2` without QEMU, loads it into a containerd image store and runs the container smoke test against it. A dry run (`dry_run: true`) then exports an OCI archive and publishes nothing. A release pushes the tested image as `ghcr.io/victoroide/axiom-engine:<commit SHA>-<arch>`, checks that the pushed digest equals the built one, and uploads the digest as an artifact. The two candidate tags stay in the registry.
+2. **Native platform builds**: builds each image natively on `ubuntu-latest` (`linux/amd64`) and `ubuntu-24.04-arm` (`linux/arm64`) with Docker CE installed by the workflow (version pinned in `.github/workflows/release.yml`) and without QEMU. It loads each image into a containerd image store and runs the container smoke test against it.
+   - A dry run (`dry_run: true`) exports an OCI archive and publishes nothing.
+   - A release pushes the tested image as `ghcr.io/victoroide/axiom-engine:<commit SHA>-<arch>`, checks that the pushed digest equals the built one, and uploads the digest as an artifact. The two candidate tags stay in the registry.
 3. **Platform merge**: waits for all three release archives to pass verification, downloads the platform digests and creates the multi-architecture manifest list using `docker buildx imagetools create` with semantic version tags (`:<tag>`, `:<version>`, `:<major>.<minor>` and `:latest`).
 4. **Provenance attestation**: generates and signs SLSA build provenance attestations for the merged index digest using `actions/attest-build-provenance`.
 5. **Cosign signing**: signs the merged index digest using keyless signing with Sigstore Cosign and GitHub Actions OIDC identity.
@@ -266,7 +273,13 @@ export AWS_SECRET_ACCESS_KEY="your-secret-access-key"
 ./axiom-server-launch
 ```
 
-The launcher accepts an unset `BAML_LOG` or `off`, `error`, `warn`, or `warning`, regardless of case. It rejects other values before native initialization. It sets `BAML_LOG=off` and `BAML_INTERNAL_LOG=off` and clears `BAML_TRACE_FILE`, `BOUNDARY_API_KEY`, and `BOUNDARY_SECRET`, including case variants of the `SECRET` suffix. The native library can write prompts and responses to logs and trace files or send them to its trace publisher. Use those same settings when launching `axiom-server` directly without native diagnostics. With the pinned library, an unset `BAML_LOG` or `warning` on the raw binary activates INFO. Even `warn` can expose prompts and responses when a call fails.
+The launcher protects against native logging of prompts and responses:
+
+- It accepts an unset `BAML_LOG` or `off`, `error`, `warn` or `warning`, in any case. It rejects other values before native initialization.
+- It sets `BAML_LOG=off` and `BAML_INTERNAL_LOG=off`.
+- It clears `BAML_TRACE_FILE`, `BOUNDARY_API_KEY` and `BOUNDARY_SECRET`, including case variants of the `SECRET` suffix.
+
+The native library can write prompts and responses to logs and trace files or send them to its trace publisher. Use the same settings when you launch `axiom-server` directly without native diagnostics. On the raw binary, an unset `BAML_LOG` or `warning` activates INFO with the pinned library, and even `warn` can expose prompts and responses when a call fails. See [Native logging](configuration.md#native-logging).
 
 The binary health probe tests liveness against `/livez`, inheriting the exported environment:
 
@@ -274,7 +287,7 @@ The binary health probe tests liveness against `/livez`, inheriting the exported
 ./axiom-server-launch healthcheck
 ```
 
-Sending `SIGTERM` requests a clean process shutdown with exit status 0.
+`SIGTERM` starts a [graceful shutdown](#graceful-shutdown). The process exits with status 0 when in-flight requests finish before the deadline.
 
 ### Check the native library before startup
 
@@ -330,9 +343,9 @@ To reload a curriculum in a running container, mount its directory and set `GRAP
 
 ### Log format
 
-The service writes structured JSON logs to standard output using the Go standard library `log/slog` package. Log level is configured through `LOG_LEVEL` (`debug`, `info`, `warn`, `error`; default is `info`).
+The service writes structured JSON logs to standard output using the Go standard library `log/slog` package. `LOG_LEVEL` sets the level (`debug`, `info`, `warn` or `error`).
 
-During initialization, the structured JSON logger is configured before validating configuration, starting at `INFO` level and switching to the configured `LOG_LEVEL` once configuration is loaded. If configuration parsing, AWS retry validation, health checks, or server initialization fail, the process logs a single `ERROR` record `server.failed` containing `error` before exiting with code 1:
+The JSON logger is configured before the service validates its configuration. It starts at `INFO` and switches to the configured `LOG_LEVEL` once configuration is loaded. If configuration parsing, AWS retry validation, health checks or server initialization fail, the process logs a single `ERROR` record `server.failed` containing `error` and exits with code 1:
 
 ```json
 {"time":"2026-11-02T22:40:57.539156-04:00","level":"ERROR","msg":"server.failed","error":"PORT must be an integer between 1 and 65535"}
@@ -340,7 +353,7 @@ During initialization, the structured JSON logger is configured before validatin
 
 A missing or mismatched BAML CFFI native library aborts during package initialization before `main` runs, resulting in a plain-text panic rather than a JSON log record.
 
-When the service starts successfully, it emits `server.started` and `server.listening` in sequence before serving requests (subject to `LOG_LEVEL`). With curriculum reload enabled, a `graph.reload` record reports the initial revision before these records.
+When the service starts successfully, it emits `server.started` and `server.listening`, in that order, before it serves requests (subject to `LOG_LEVEL`). With curriculum reload enabled, a `graph.reload` record reports the initial revision before these records.
 
 1. `server.started`: reports operational settings and graph metadata while omitting sensitive tokens and secret material. Fields include:
    - `port`: HTTP listener port string.
@@ -352,7 +365,7 @@ When the service starts successfully, it emits `server.started` and `server.list
    - `rate_limit_max`: sliding-window request limit.
    - `rate_limit_window`: rate limit sliding-window duration as a Go duration string.
    - `request_timeout`: request execution timeout duration string.
-   - `llm_timeout` gives the maximum wait for an individual planner result as a Go duration string.
+   - `llm_timeout`: maximum wait for an individual planner result as a Go duration string.
    - `llm_queue_timeout`: queue acquisition timeout duration string.
    - `shutdown_timeout`: graceful shutdown drain timeout duration string.
    - `shutdown_drain_delay`: pre-shutdown listener drain delay duration string.
@@ -363,7 +376,7 @@ When the service starts successfully, it emits `server.started` and `server.list
    - `graph_source`: curriculum graph origin (`embedded` or `file`).
    - `graph_tuples`: count of loaded curriculum graph tuples.
    - `baml_version`: build dependency version string for BAML, or `"unknown"`.
-   - `aws_region_source` reports `AWS_REGION` when explicit region validation is enabled. In default Bedrock mode it reports `AWS_REGION`, `AWS_DEFAULT_REGION`, `profile:<name>` or `""` from static inspection. It is empty for other providers.
+   - `aws_region_source`: with explicit region validation enabled, `AWS_REGION`. In default Bedrock mode, `AWS_REGION`, `AWS_DEFAULT_REGION`, `profile:<name>` or `""` from static inspection. Empty for other providers.
 
 ```json
 {"level":"INFO","msg":"server.started","port":"8080","auth":"token","llm_provider":"aws-bedrock","llm_model":"amazon.nova-micro-v1:0","swagger_enabled":true,"metrics_enabled":false,"rate_limit_max":50,"rate_limit_window":"1m0s","request_timeout":"20s","llm_timeout":"15s","llm_queue_timeout":"2s","shutdown_timeout":"25s","shutdown_drain_delay":"0s","llm_max_concurrency":16,"max_failed_topics":10,"cors_origins_count":0,"trusted_proxies_count":0,"graph_source":"embedded","graph_tuples":20,"baml_version":"v0.226.3","aws_region_source":"AWS_REGION"}
@@ -383,18 +396,16 @@ The `instance_metadata` field reports `disabled` when `AWS_EC2_METADATA_DISABLED
 {"level":"INFO","msg":"server.listening","address":"[::]:8080","listener":"fiber"}
 ```
 
-Requests that reach the application produce an `http.access` log record with these fields.
+Requests that reach the application produce an `http.access` log record with these fields:
 - `request_id`: the client's `X-Request-ID` when it matches `^[A-Za-z0-9._:-]{1,128}$`, otherwise a generated 43-character URL-safe token. A fallback UUID is generated only for errors raised before the request-ID middleware runs.
 - `method`: HTTP method of the request, for example `GET` or `POST`.
 - `path`: the matched route template or `unmatched` when no route was resolved. This applies in every authentication mode and keeps learner identifiers from request paths out of access logs.
 - `status`: HTTP response status code.
-- `duration_ms`: processing duration in milliseconds (for streaming routes, measures the full connection duration until stream close).
+- `duration_ms`: processing duration in milliseconds. For streaming routes the record is emitted when the stream ends, and the duration covers the full connection until the stream closes.
 - `ip`: client IP address resolved according to proxy configuration.
-- `client_disconnected` is true when the opt-in listener observes peer cancellation or an SSE write or flush fails.
+- `client_disconnected`: true when the opt-in listener observes peer cancellation or an SSE write or flush fails. For HTTP/1 it can record a TCP write-half close while the client still reads the response. A server body read timeout records its 408 status without this field.
 
-A recovered HTTP handler panic emits `panic.recovered` and returns HTTP 500 `internal_error`. A recovered planner panic emits `planner.panic`. Each recovery emits one `ERROR` record with `error_class="internal_error"`, the HTTP or MCP `request_id`, and `trace_id` and `span_id` when available. Standard JSON lines for these records are at most 1024 bytes including the newline. The `request_id` is capped at 128 bytes, the recovered value is omitted, and the record contains zero stack frames.
-
-When a recovered planner panic determines the plan failure, the JSON route returns HTTP 500 `internal_error` and stdio MCP returns an `internal_error` tool error. In that case, an open, connected SSE stream keeps HTTP 200 and sends a terminal `error` event with `error="internal_error"` and `status=500`. A deadline, cancellation, or an earlier error from another topic can determine the response first. A late planner panic still emits its correlated record and releases its permit as the call unwinds. See [Planner Panics](operations.md#planner-panics).
+A recovered HTTP handler panic emits `panic.recovered` and returns HTTP 500 `internal_error`. A recovered planner panic emits `planner.panic`. Each recovery emits one `ERROR` record with `error_class="internal_error"`, the HTTP or MCP `request_id`, and `trace_id` and `span_id` when available. Standard JSON lines for these records are at most 1024 bytes including the newline. The `request_id` is capped at 128 bytes, the recovered value is omitted, and the record contains zero stack frames. For the responses to a planner panic, see [Planner Panics](operations.md#planner-panics).
 
 The `request.failed` record for pipeline and upstream failures includes `request_id`, `error_class`, and, when known, `topic` capped at 128 characters. This record omits upstream prompt content and error dumps. When hallucinated topics returned by the planner are dropped, a `stage.validation` warning record is emitted with `request_id` and `items_dropped`. When a requested topic has no usable item, the record carries `request_id` and `topic`.
 
@@ -412,7 +423,7 @@ This record includes standard `time`, `level`, and `msg` fields and is suppresse
 
 The service provides unauthenticated health probe endpoints:
 - `GET /livez`: Liveness probe. Returns HTTP 200 `{"status":"ok"}` when the HTTP server is operational, including during shutdown draining.
-- `GET /readyz`: Readiness probe. Returns HTTP 200 `{"status":"ok"}` when the server is ready to accept traffic, and flips to HTTP 503 `{"status":"draining"}` immediately upon receiving a shutdown signal.
+- `GET /readyz`: Readiness probe. Returns HTTP 200 `{"status":"ok"}` when the server is ready to accept traffic. Flips to HTTP 503 `{"status":"draining"}` as soon as a shutdown signal arrives.
 - `GET /health`: Backwards-compatible alias for `/livez`.
 
 ```sh
@@ -420,23 +431,27 @@ curl http://127.0.0.1:8080/livez
 curl http://127.0.0.1:8080/readyz
 ```
 
-Both probes verify local process state without calling upstream dependencies, bypass rate limiting, and do not evaluate authorization headers. For full endpoint details, see [API reference](api.md).
+Both probes check local process state only. They call no upstream dependency, bypass rate limiting and do not evaluate authorization headers. For full endpoint details, see [API reference](api.md).
 
-The CLI subcommand `axiom-server healthcheck` queries `http://127.0.0.1:<PORT>/livez` with a 3-second timeout. It exits with code 0 on status 200, or code 1 if the request fails or returns a non-200 status code. The Docker image uses this command for container health checks, remaining healthy while draining.
+The CLI subcommand `axiom-server healthcheck` queries `http://127.0.0.1:<PORT>/livez` with a 3-second timeout. It exits with code 0 on status 200, and with code 1 if the request fails or returns another status. The Docker image uses this command for container health checks, so the container stays healthy while draining.
 
-In Kubernetes deployments, configure `livenessProbe` to query `/livez` and `readinessProbe` to query `/readyz`. Configure `SHUTDOWN_DRAIN_DELAY` (see [configuration](configuration.md)) to allow ingress controllers and endpoint slices time to propagate pod removal before the listener closes. If a platform requires an additional pre-stop delay, use native `preStop.sleep` rather than an exec hook, because the distroless container image contains no shell or `sleep` binary.
+In Kubernetes, point `livenessProbe` at `/livez` and `readinessProbe` at `/readyz`. Set `SHUTDOWN_DRAIN_DELAY` (see [configuration](configuration.md)) so ingress controllers and endpoint slices can propagate pod removal before the listener closes.
+
+If the platform needs an additional pre-stop delay, use native `preStop.sleep`. Do not use an exec hook, because the distroless image contains no shell or `sleep` binary.
 
 ### Graceful shutdown
 
-The service captures `SIGINT` and `SIGTERM` signals. On receipt of the initial signal:
-1. Default signal behavior is restored synchronously before canceling the serving context. The server emits a `server.shutdown_started` record (see [Log format](#log-format)) and cancels the serving context.
+The service captures `SIGINT` and `SIGTERM` signals. On receipt of the first signal:
+1. The server restores default signal behavior synchronously, then emits a `server.shutdown_started` record (see [Log format](#log-format)) and cancels the serving context.
 2. The server enters the draining state. `/readyz` immediately returns HTTP 503 `{"status":"draining"}` so load balancers stop routing new traffic.
-3. The TCP listener remains open and continues accepting and serving requests for the configured `SHUTDOWN_DRAIN_DELAY` duration (default `0s`). `/livez` continues returning HTTP 200 `{"status":"ok"}`.
+3. The TCP listener stays open and keeps serving requests for `SHUTDOWN_DRAIN_DELAY` (default `0s`). `/livez` keeps returning HTTP 200.
 4. After `SHUTDOWN_DRAIN_DELAY` elapses, the server closes the TCP listener to reject new connections.
-5. Active requests drain within `SHUTDOWN_TIMEOUT` (see [configuration](configuration.md)). The server cancels in-flight request contexts one second before the shutdown deadline expires to reserve time to send responses. Requests that complete before cancellation retain their normal response. Requests interrupted by cancellation return HTTP 503 `service_unavailable` with `Retry-After: 1`.
-6. The process exits with code 0 once all in-flight requests finish cleanly. If the shutdown deadline expires before in-flight requests complete, the server exits with code 1.
+5. Active requests drain within `SHUTDOWN_TIMEOUT` (see [configuration](configuration.md)). One second before the shutdown deadline, the server cancels in-flight request contexts to reserve time for sending responses. Requests that complete before cancellation keep their normal response. Requests interrupted by cancellation return HTTP 503 `service_unavailable` with `Retry-After: 1`.
+6. The process exits with code 0 once all in-flight requests finish cleanly. If the shutdown deadline expires first, it exits with code 1.
 
-A second `SIGINT` or `SIGTERM` received after shutdown begins terminates the process immediately. In back-to-back signal scenarios (`SIGTERM` followed immediately by `SIGINT`), a second signal queued before default dispositions are restored is re-delivered after restoration, terminating the process immediately without waiting for graceful shutdown. When both signals are pending simultaneously, either signal can trigger immediate termination, and process termination can precede the `server.shutdown_started` log record.
+A second `SIGINT` or `SIGTERM` after shutdown begins terminates the process immediately. This includes a second signal that was queued before the default dispositions were restored, for example `SIGTERM` followed immediately by `SIGINT`. The server re-delivers it after restoration, and the process terminates without waiting for graceful shutdown.
+
+When both signals are pending at the same time, either one can trigger immediate termination. The process can then end before the `server.shutdown_started` record is written.
 
 Set container stop timeouts or Kubernetes `terminationGracePeriodSeconds` to satisfy the shutdown budget formula: `terminationGracePeriodSeconds >= SHUTDOWN_DRAIN_DELAY + SHUTDOWN_TIMEOUT + 5` seconds, plus any additional `preStop` delay.
 
@@ -449,7 +464,8 @@ To rotate shared-mode credentials without downtime:
 1. Generate a new token meeting complexity requirements (`openssl rand -hex 32`).
 2. Deploy the service with the new token configured as `AXIOM_INTERNAL_TOKEN` and the existing token configured as `AXIOM_INTERNAL_TOKEN_PREVIOUS` (see [configuration](configuration.md)).
 3. After every replica runs the new configuration, update callers to send the new token. During rotation, requests bearing either token authenticate successfully via `X-Internal-Token` or `Authorization: Bearer` (an explicit `X-Internal-Token` header takes precedence). Requests with missing or invalid credentials return HTTP 401 `unauthorized`.
-4. Before removing the previous token, check that no caller still sends it. Each replica logs `auth.previous_token_used` at WARN (with the request's `request_id`, at most once per minute per process) while requests authenticate with the previous token. With `METRICS_ENABLED=true`, every such request also increments `axiom_auth_previous_token_total`. When the counter has stopped increasing and no warning has appeared for more than a minute on every replica, remove `AXIOM_INTERNAL_TOKEN_PREVIOUS` and redeploy.
+4. Before removing the previous token, check that no caller still sends it. While requests authenticate with the previous token, each replica logs `auth.previous_token_used` at WARN, with the request's `request_id`, at most once per minute per process. With `METRICS_ENABLED=true`, every such request also increments `axiom_auth_previous_token_total`.
+5. When the counter has stopped increasing and no warning has appeared for more than a minute on every replica, remove `AXIOM_INTERNAL_TOKEN_PREVIOUS` and redeploy.
 
 ### Verified access tokens
 
@@ -462,7 +478,15 @@ export AXIOM_AUTH_AUDIENCE=https://api.example/axiom
 export AXIOM_AUTH_JWKS_URL=https://identity.example/keys
 ```
 
-Configure the issuer to issue signed access tokens for the API audience with stable tenant and caller claims and the scopes required by each client. Allow the server to reach the configured key set URL over HTTPS. The server loads keys on demand, starts refresh attempts at least 30 seconds apart, waits at most two seconds per refresh and expires a cached set after ten minutes. Verified HTTP mode uses zero clock skew. Publish the new key with a distinct key ID before issuing tokens with it. Keep the existing public key available while clients still use tokens signed with that key.
+Configure the issuer to issue signed access tokens for the API audience, with stable tenant and caller claims and the scopes each client needs. Allow the server to reach the configured key set URL over HTTPS.
+
+The server handles the key set as follows:
+- It loads keys on demand.
+- It starts refresh attempts at least 30 seconds apart and waits at most two seconds per refresh.
+- It expires a cached set after ten minutes.
+- Verified HTTP mode uses zero clock skew.
+
+To rotate a signing key, publish the new key with a distinct key ID before you issue tokens with it. Keep the existing public key available while clients still use tokens signed with that key.
 
 Replay survives token rotation for the same issuer, tenant and caller when the new token retains `plan:generate`. The server checks the scopes in the token presented with each request. Previously issued tokens remain usable until expiration while their signing keys are accepted. Each authentication mode uses a separate replay namespace, including on deployments with shared Redis. [Configuration](configuration.md#verified-http-authentication) · [Route scopes](api.md#verified-mode)
 
@@ -472,11 +496,14 @@ Run `axiom-server mcp-http` as its own process or container to serve the MCP too
 
 1. Run the HTTP API in verified mode with `AXIOM_TENANT_QUOTA_ENABLED=true` and one Redis database, as in [Verified access tokens](#verified-access-tokens). Give the endpoint the same issuer, key set, algorithms and claim mappings. `AXIOM_AUTH_AUDIENCE` stays the API's audience.
 2. Choose the public URL, for example `https://mcp.example/mcp`, and configure the issuer to issue tokens for that exact resource with `graph:read`, `plan:generate` or both. The URL is the token audience and must differ from the API audience.
-3. Issue a certificate for the public host and mount the certificate and key. Set `MCP_TLS_CERT_FILE`, `MCP_TLS_KEY_FILE` and `MCP_PUBLIC_URL`. Bind a concrete address with `MCP_BIND_ADDR` (default `127.0.0.1:8443`). Wildcard addresses are rejected. A load balancer or reverse proxy must connect to the TLS listener, send the public host in `Host` and add no unlisted `Origin`. Listing the proxy in `TRUSTED_PROXIES` lets quota use the client address it forwards.
-4. Add every browser origin that may call the endpoint to `MCP_ALLOWED_ORIGINS`. Without it only the endpoint's own origin and native clients without an `Origin` header are allowed.
-5. Start the command. It checks Redis and every setting before it binds. Probe readiness with `GET /.well-known/oauth-protected-resource/mcp` over TLS, which needs no credential and does not use Redis. The image's built-in health check probes the HTTP API port, so start this command with `--no-healthcheck`.
+3. Issue a certificate for the public host and mount the certificate and key. Set `MCP_TLS_CERT_FILE`, `MCP_TLS_KEY_FILE` and `MCP_PUBLIC_URL`.
+4. Bind a concrete address with `MCP_BIND_ADDR` (default `127.0.0.1:8443`). Wildcard addresses are rejected. A load balancer or reverse proxy must connect to the TLS listener, send the public host in `Host` and add no unlisted `Origin`. Listing the proxy in `TRUSTED_PROXIES` lets quota use the client address it forwards.
+5. Add every browser origin that may call the endpoint to `MCP_ALLOWED_ORIGINS`. Without it only the endpoint's own origin and native clients without an `Origin` header are allowed.
+6. Start the command. It checks Redis and every setting before it binds. Probe readiness with `GET /.well-known/oauth-protected-resource/mcp` over TLS, which needs no credential and does not use Redis. The image's built-in health check probes the HTTP API port, so start this command with `--no-healthcheck`.
 
-Replicas serve the same public URL and share quota through Redis. The key set rotation steps for verified access tokens apply unchanged. Restart the command to rotate the certificate. On `SIGTERM` the listener closes, admitted tool calls drain for `SHUTDOWN_TIMEOUT` and the rest are canceled. To withdraw remote access, stop the command. [Remote endpoint](mcp.md#remote-endpoint) · [Configuration](configuration.md#remote-mcp-endpoint)
+Replicas serve the same public URL and share quota through Redis. The key set rotation steps for verified access tokens apply unchanged. Restart the command to rotate the certificate.
+
+On `SIGTERM` the listener closes and admitted tool calls drain. The server cancels the calls still running one second before `SHUTDOWN_TIMEOUT` ends. There is no `SHUTDOWN_DRAIN_DELAY`. [Remote endpoint](mcp.md#remote-endpoint) · [Configuration](configuration.md#remote-mcp-endpoint)
 
 ### Metrics
 
@@ -496,27 +523,41 @@ scrape_configs:
 
 In deployments running multiple service replicas behind a load balancer, configure `REDIS_URL` with a shared Redis endpoint (`redis://` or TLS `rediss://`) reachable by all instances:
 
-- **Shared Quotas**: Replicas share the sliding-window IP rate limit budget (`RATE_LIMIT_MAX` per `RATE_LIMIT_WINDOW`) using an atomic Redis Lua script under key prefix `axiom:rate:`. Quota evaluation uses Redis server time for consistent whole-second window rotation.
-- **Shared Idempotency Records**: Replicas share plan reservations and responses under key prefix `axiom:idempotency:`. A pending reservation is leased for `REQUEST_TIMEOUT + 3s`, ensuring active reasoning executions are not timed out by response TTL while abandoned reservations expire automatically after replica failure. Successful responses are cached for `IDEMPOTENCY_TTL`.
-- Upgrade Redis-backed replicas together so every replica serving traffic can read the new replay record format. Upgraded replicas can replay earlier records for the remainder of their original TTL.
-- Do not roll a replica back to 0.1.1 or earlier while shared or anonymous plan records written by this version remain in Redis. The earlier reader sends the stored body unchanged, so a retry would receive only `items` and `_meta`, without `student_id` and `course_id`. Before an earlier release serves retries, let those records expire after `IDEMPOTENCY_TTL`, give the earlier release a different Redis database, or delete the keys under `axiom:idempotency:` after new keyed requests stop and pending reservations expire. Draining or isolating the records ends replay for them. A retry with the same `Idempotency-Key` then runs a new model inference.
-- **Fail-Closed Availability**. If Redis is unreachable at startup, the process exits 1 after the initial ping fails. At runtime, storage errors return HTTP 503 `service_unavailable` with `Retry-After: 1`. The `storage.failed` log names the operation, such as `rate_limit.consume`, `tenant_quota.consume`, `idempotency.begin`, `idempotency.complete` or `idempotency.abort`. Admission resumes when Redis recovers.
-- **Local Health Endpoints**: Health probes (`/health`, `/livez`, `/readyz`) remain strictly process-local and do not query Redis.
-- **Tenant quotas**. Shared tenant quotas are off by default. With verified HTTP authentication, set `AXIOM_TENANT_QUOTA_ENABLED=true` on all replicas. Keep policy settings and the Redis database consistent across the rollout. The tenant key uses `axiom:tenant-rate:v1:` followed by a SHA-256 digest of the issuer and tenant, each prefixed with its byte length. Redis evaluates IP then tenant in one atomic operation. Each tenant bucket counts admissions in the current window and adds the previous count weighted by the remaining fraction of the current window, rounded up. This whole-second approximation expires buckets after the end of the following window. [Tenant quota settings](configuration.md#shared-tenant-quotas)
+- **Shared quotas**: Replicas share the sliding-window IP rate limit budget (`RATE_LIMIT_MAX` per `RATE_LIMIT_WINDOW`) using an atomic Redis Lua script under key prefix `axiom:rate:`. Quota evaluation uses Redis server time for consistent whole-second window rotation.
+- **Shared idempotency records**: Replicas share plan reservations and responses under key prefix `axiom:idempotency:`. Successful responses are cached for `IDEMPOTENCY_TTL`. A pending reservation is leased for `REQUEST_TIMEOUT + 3s`, so the response TTL does not time out an active reasoning execution, and abandoned reservations expire after a replica fails.
+- **Fail-closed availability**: If Redis is unreachable at startup, the process exits 1 after the initial ping fails. At runtime, storage errors return HTTP 503 `service_unavailable` with `Retry-After: 1`. The `storage.failed` log names the operation, such as `rate_limit.consume`, `tenant_quota.consume`, `idempotency.begin`, `idempotency.complete` or `idempotency.abort`. Admission resumes when Redis recovers.
+- **Local health endpoints**: Health probes (`/health`, `/livez`, `/readyz`) stay process-local and do not query Redis.
+- **Tenant quotas**: Shared tenant quotas are off by default. [Tenant quota settings](configuration.md#shared-tenant-quotas)
+  - With verified HTTP authentication, set `AXIOM_TENANT_QUOTA_ENABLED=true` on all replicas. Keep policy settings and the Redis database consistent across the rollout.
+  - The tenant key uses `axiom:tenant-rate:v1:` followed by a SHA-256 digest of the issuer and tenant, each prefixed with its byte length. Redis evaluates IP then tenant in one atomic operation.
+  - Each tenant bucket counts admissions in the current window and adds the previous count weighted by the remaining fraction of the current window, rounded up. This whole-second approximation expires buckets after the end of the following window.
 
 Planner permits and circuit breakers are process-local with shared Redis. See the [replica concurrency budget](operations.md#replica-concurrency-budget) for provider and gateway sizing.
 
+#### Upgrade and rollback
+
+Upgrade Redis-backed replicas together so every replica serving traffic can read the new replay record format. Upgraded replicas can replay earlier records for the remainder of their original TTL.
+
+**Warning:** Do not roll a replica back to 0.1.1 or earlier while shared or anonymous plan records written by this version remain in Redis. The earlier reader sends the stored body unchanged, so a retry receives only `items` and `_meta`, without `student_id` and `course_id`.
+
+Before an earlier release serves retries, do one of these:
+- Let those records expire after `IDEMPOTENCY_TTL`.
+- Give the earlier release a different Redis database.
+- Delete the keys under `axiom:idempotency:` after new keyed requests stop and pending reservations expire.
+
+Draining or isolating the records ends replay for them. A retry with the same `Idempotency-Key` then runs a new model inference.
+
 ### Production settings
 
-Setting `SWAGGER_ENABLED=false` (see [configuration](configuration.md)) is recommended in production deployments to disable Swagger UI interactive documentation, OpenAPI specification endpoints, and static asset routes. When disabled, `/swagger/index.html`, `/swagger/doc.json`, and static assets are not registered and return HTTP 404 with the standard `not_found` error envelope.
+Set `SWAGGER_ENABLED=false` in production (see [configuration](configuration.md)). It disables the Swagger UI, the OpenAPI specification endpoints and the static asset routes. When disabled, `/swagger/index.html`, `/swagger/doc.json` and the static assets are not registered and return HTTP 404 with the standard `not_found` error envelope.
 
-When enabled (`SWAGGER_ENABLED=true`, default), Swagger routes remain public and deliver a restricted `Content-Security-Policy` header:
+When enabled (`SWAGGER_ENABLED=true`, the default), the Swagger routes stay public and send a restricted `Content-Security-Policy` header:
 
 ```http
 default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'
 ```
 
-This policy blocks third-party Google Fonts requests so the interface renders using native fallback fonts, while local scripts, styles, and the interactive "Try it out" feature remain fully functional. `base-uri 'none'` and `form-action 'self'` stop injected markup from changing the page's base URL or submitting forms to another origin.
+This policy blocks third-party Google Fonts requests, so the interface renders with native fallback fonts. Local scripts, styles and the interactive "Try it out" feature keep working. `base-uri 'none'` and `form-action 'self'` stop injected markup from changing the page's base URL or submitting forms to another origin.
 
 ### Operational runbook
 
