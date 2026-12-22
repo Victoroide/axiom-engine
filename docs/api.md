@@ -178,7 +178,7 @@ All HTTP endpoints (`/livez`, `/readyz`, `/health`, `/swagger/*`, and all `/api/
 Protected `/api/v1/*` routes also share these responses (probes `/livez`, `/readyz`, `/health` and `/swagger/*` bypass authentication and rate limiting and never return 401, 403, or 429):
 - **401 Unauthorized**: Missing or invalid credentials for the configured mode (`unauthorized`, no `Retry-After`).
 - **403 Forbidden**: Verified access token lacks the route's required scope (`insufficient_scope`, no `Retry-After`: `plan:generate` for adaptive-plan routes; `graph:read` for topic and cognitive-graph routes).
-- **408 Request Timeout** (additional cause): Client canceled an adaptive-plan request, or any request while its verified token was being checked (`request_timeout`, details `request canceled`, no `Retry-After`).
+- **408 Request Timeout** (additional cause): Client canceled the request (`request_timeout`, details `request canceled`, no `Retry-After`).
 - **429 Too Many Requests**: IP budget or enabled tenant budget exceeded (`rate_limit_exceeded`, details `too many requests`, `Retry-After` in whole seconds).
 - **500 Internal Server Error**: Unexpected internal failure or recovered panic (`internal_error`, no `Retry-After`; details `Internal Server Error` for route errors, or `reasoning failed` for pipeline errors on adaptive-plan routes).
 
@@ -537,7 +537,7 @@ Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-respo
 - **200 OK**: Cognitive shadow graph calculated and pruned of orphan nodes.
 - **400 Bad Request** (additional causes): Invalid `student_id`, no non-empty topics supplied, more than `MAX_FAILED_TOPICS` unique `topics`, more than `MAX_MASTERED_TOPICS` unique `mastered` topics, topic in both `topics` and `mastered`, repeated `target_topic`, or known `target_topic` outside the resolved `topics` union (`target_topic must be one of topics`).
 - **422 Unprocessable Entity**: Unrecognized topic in `topics`, `mastered`, or `target_topic`.
-- **503 Service Unavailable**: Shared rate-limit storage unavailable or server shutting down during verified token verification (`service_unavailable`, `Retry-After: 1`).
+- **503 Service Unavailable**: Shared rate-limit storage unavailable, or request canceled during graceful shutdown (`service_unavailable`, `Retry-After: 1`).
 
 #### Example
 
@@ -617,7 +617,7 @@ Lists curriculum topics sorted by concept name with direct prerequisites and dir
 Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-responses) (400 malformed request, 401, 403 for `graph:read`, 408, 413, 429, 431, 500; no route-specific 400 errors).
 
 - **200 OK**: Topics retrieved; direct prerequisites and dependents are distinct and sorted, including both `depends_on` and `is_a` relations.
-- **503 Service Unavailable**: Shared rate-limit storage unavailable or server shutting down during verified token verification (`service_unavailable`, `Retry-After: 1`).
+- **503 Service Unavailable**: Shared rate-limit storage unavailable, or request canceled during graceful shutdown (`service_unavailable`, `Retry-After: 1`).
 
 #### Example
 
@@ -669,7 +669,7 @@ Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-respo
 
 - **200 OK**: `prerequisite_chain` contains all transitive prerequisites in topological study order excluding the target topic; `dependents` lists direct dependents in alphabetical order.
 - **422 Unprocessable Entity**: Topic not found in the knowledge graph (`validation_error` with quoted topic name details).
-- **503 Service Unavailable**: Shared rate-limit storage unavailable or server shutting down during verified token verification (`service_unavailable`, `Retry-After: 1`).
+- **503 Service Unavailable**: Shared rate-limit storage unavailable, or request canceled during graceful shutdown (`service_unavailable`, `Retry-After: 1`).
 
 #### Example
 
