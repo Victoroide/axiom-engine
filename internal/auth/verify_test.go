@@ -133,32 +133,59 @@ func TestNewRejectsInvalidConfiguration(t *testing.T) {
 	if _, err := New(base); err != nil {
 		t.Fatal(err)
 	}
-	for name, update := range map[string]func(*Config){
-		"missing audience":          func(c *Config) { c.Audience = "" },
-		"issuer credentials":        func(c *Config) { c.Issuer = "https://user:password@issuer.example" },
-		"issuer query":              func(c *Config) { c.Issuer += "?" },
-		"plaintext endpoint":        func(c *Config) { c.JWKSURL = "http://issuer.example/keys" },
-		"endpoint fragment":         func(c *Config) { c.JWKSURL += "#key" },
-		"unsupported algorithm":     func(c *Config) { c.Algorithms = []string{"HS256"} },
-		"duplicate algorithm":       func(c *Config) { c.Algorithms = []string{"RS256", "RS256"} },
-		"reserved tenant claim":     func(c *Config) { c.Claims.Tenant = "iss" },
-		"overlapping scope claim":   func(c *Config) { c.Claims.Scope = c.Claims.Tenant },
-		"empty client registry":     func(c *Config) { c.Claims.ClientID = "client_id" },
-		"unmapped client registry":  func(c *Config) { c.Claims.RegisteredClients = []string{"registered"} },
-		"excessive clock skew":      func(c *Config) { c.ClockSkew = time.Minute + time.Second },
-		"excessive refresh timeout": func(c *Config) { c.RefreshTimeout = 11 * time.Second },
-		"excessive refresh rate":    func(c *Config) { c.RefreshInterval = time.Second },
-		"interval exceeds key age":  func(c *Config) { c.MaxKeyAge = 20 * time.Second },
-		"excessive key age":         func(c *Config) { c.MaxKeyAge = 25 * time.Hour },
+	for name, tc := range map[string]struct {
+		update func(*Config)
+		want   error
+	}{
+		"missing audience":                   {func(c *Config) { c.Audience = "" }, ErrAudience},
+		"oversized audience":                 {func(c *Config) { c.Audience = strings.Repeat("a", 1025) }, ErrAudience},
+		"audience with space":                {func(c *Config) { c.Audience = "https://resource.example/a b" }, ErrAudience},
+		"plaintext issuer":                   {func(c *Config) { c.Issuer = "http://issuer.example/tenant" }, ErrIssuer},
+		"issuer credentials":                 {func(c *Config) { c.Issuer = "https://user:password@issuer.example" }, ErrIssuer},
+		"issuer query":                       {func(c *Config) { c.Issuer += "?" }, ErrIssuer},
+		"issuer fragment":                    {func(c *Config) { c.Issuer += "#frag" }, ErrIssuer},
+		"plaintext endpoint":                 {func(c *Config) { c.JWKSURL = "http://issuer.example/keys" }, ErrKeyURL},
+		"endpoint credentials":               {func(c *Config) { c.JWKSURL = "https://user:password@issuer.example/keys" }, ErrKeyURL},
+		"endpoint fragment":                  {func(c *Config) { c.JWKSURL += "#key" }, ErrKeyURL},
+		"no algorithms":                      {func(c *Config) { c.Algorithms = nil }, ErrAlgorithms},
+		"unsupported algorithm":              {func(c *Config) { c.Algorithms = []string{"HS256"} }, ErrAlgorithms},
+		"duplicate algorithm":                {func(c *Config) { c.Algorithms = []string{"RS256", "RS256"} }, ErrAlgorithms},
+		"too many algorithms":                {func(c *Config) { c.Algorithms = []string{"RS256", "ES256", "PS256"} }, ErrAlgorithms},
+		"reserved tenant claim":              {func(c *Config) { c.Claims.Tenant = "iss" }, ErrClaims},
+		"overlapping scope claim":            {func(c *Config) { c.Claims.Scope = c.Claims.Tenant }, ErrClaims},
+		"overlapping client claim":           {func(c *Config) { c.Claims.ClientID = "scope"; c.Claims.RegisteredClients = []string{"a"} }, ErrClaims},
+		"empty client registry":              {func(c *Config) { c.Claims.ClientID = "client_id" }, ErrClientPair},
+		"unmapped client registry":           {func(c *Config) { c.Claims.RegisteredClients = []string{"registered"} }, ErrClientPair},
+		"unmapped oversized client registry": {func(c *Config) { c.Claims.RegisteredClients = makeClients(257) }, ErrClientPair},
+		"too many clients":                   {func(c *Config) { c.Claims.ClientID = "client_id"; c.Claims.RegisteredClients = makeClients(257) }, ErrClients},
+		"duplicate client":                   {func(c *Config) { c.Claims.ClientID = "client_id"; c.Claims.RegisteredClients = []string{"a", "a"} }, ErrClients},
+		"malformed client":                   {func(c *Config) { c.Claims.ClientID = "client_id"; c.Claims.RegisteredClients = []string{"bad client"} }, ErrClients},
+		"excessive clock skew":               {func(c *Config) { c.ClockSkew = time.Minute + time.Second }, nil},
+		"excessive refresh timeout":          {func(c *Config) { c.RefreshTimeout = 11 * time.Second }, nil},
+		"excessive refresh rate":             {func(c *Config) { c.RefreshInterval = time.Second }, nil},
+		"interval exceeds key age":           {func(c *Config) { c.MaxKeyAge = 20 * time.Second }, nil},
+		"excessive key age":                  {func(c *Config) { c.MaxKeyAge = 25 * time.Hour }, nil},
 	} {
 		t.Run(name, func(t *testing.T) {
 			config := base
-			update(&config)
-			if _, err := New(config); err == nil {
-				t.Error("invalid configuration was accepted")
+			tc.update(&config)
+			_, err := New(config)
+			if err == nil {
+				t.Fatal("invalid configuration was accepted")
+			}
+			if tc.want != nil && !errors.Is(err, tc.want) {
+				t.Errorf("error = %v, want %v", err, tc.want)
 			}
 		})
 	}
+}
+
+func makeClients(count int) []string {
+	clients := make([]string, count)
+	for i := range count {
+		clients[i] = fmt.Sprintf("client-%d", i)
+	}
+	return clients
 }
 
 func TestVerifySignedAccessToken(t *testing.T) {

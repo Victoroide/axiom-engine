@@ -1,6 +1,7 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -107,10 +108,31 @@ func loadVerifiedAuth(getenv func(string) string, c *Config) error {
 	}
 	verifier, err := auth.New(settings)
 	if err != nil {
-		return fmt.Errorf("AXIOM_AUTH_MODE=verified: %w", err)
+		return verifiedAuthError(err)
 	}
 	c.VerifiedAuth, c.verifiedSettings = verifier, settings
 	return nil
+}
+
+func verifiedAuthError(err error) error {
+	switch {
+	case errors.Is(err, auth.ErrIssuer):
+		return errors.New("AXIOM_AUTH_ISSUER must be an https URL of at most 1024 visible ASCII characters, without credentials, query or fragment")
+	case errors.Is(err, auth.ErrKeyURL):
+		return errors.New("AXIOM_AUTH_JWKS_URL must be an https URL of at most 1024 visible ASCII characters, without credentials or fragment")
+	case errors.Is(err, auth.ErrAudience):
+		return errors.New("AXIOM_AUTH_AUDIENCE must be 1 to 1024 visible ASCII characters")
+	case errors.Is(err, auth.ErrAlgorithms):
+		return errors.New("AXIOM_AUTH_ALGORITHMS must list RS256, ES256 or both, each once")
+	case errors.Is(err, auth.ErrClaims):
+		return errors.New("AXIOM_AUTH_TENANT_CLAIM, AXIOM_AUTH_SCOPE_CLAIM and AXIOM_AUTH_CLIENT_ID_CLAIM must be different names (defaults: tenant_id for the tenant, scope for the scope) of 1 to 128 visible ASCII characters, and none of iss, aud, exp, nbf, iat, sub, jti, cnf")
+	case errors.Is(err, auth.ErrClientPair):
+		return errors.New("AXIOM_AUTH_CLIENT_ID_CLAIM and AXIOM_AUTH_REGISTERED_CLIENTS must be set together")
+	case errors.Is(err, auth.ErrClients):
+		return errors.New("AXIOM_AUTH_REGISTERED_CLIENTS must list at most 256 different client IDs of 1 to 128 visible ASCII characters")
+	default:
+		return fmt.Errorf("AXIOM_AUTH_MODE=verified: %w", err)
+	}
 }
 
 func authCSV(value string) []string {
