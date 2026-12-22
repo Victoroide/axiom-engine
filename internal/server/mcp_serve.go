@@ -13,17 +13,10 @@ import (
 	"github.com/Victoroide/axiom-engine/internal/api"
 )
 
-// Shutdown ends the calls that are still running in two steps before
-// SHUTDOWN_TIMEOUT is over. Tools stop first and have 300 ms to answer while
-// their requests are still open. Then every other request ends. That step needs
-// more than 1.55 s: Go closes an HTTP/2 connection that the client keeps open
-// one second after its last call, and http.Server.Shutdown waits up to 550 ms
-// before it checks again whether all connections are closed. The rest is for a
-// busy host.
-const (
-	mcpToolMargin    = 2100 * time.Millisecond
-	mcpRequestMargin = 1800 * time.Millisecond
-)
+// mcpToolMargin is how long before SHUTDOWN_TIMEOUT the running tools stop. They
+// have 300 ms to answer while their requests are still open. Then every other
+// request ends (see requestMargin).
+const mcpToolMargin = 2100 * time.Millisecond
 
 // Run listens on the configured addresses and serves until ctx is canceled.
 // An address that cannot be bound fails here, before anything is served.
@@ -102,7 +95,7 @@ func (m *MCPHTTP) serve(ctx context.Context, ln, metricsLn net.Listener) error {
 	defer toolTimer.Stop()
 	shutdownCtx, stop := context.WithTimeout(context.WithoutCancel(ctx), m.cfg.ShutdownTimeout)
 	defer stop()
-	cancelTimer := time.AfterFunc(m.cfg.ShutdownTimeout-mcpRequestMargin, func() {
+	cancelTimer := time.AfterFunc(m.cfg.ShutdownTimeout-requestMargin, func() {
 		cancel()
 		// Shutdown asks only the HTTP/2 connections to close that exist when it is
 		// called. Ask again for those whose handshake ended later.

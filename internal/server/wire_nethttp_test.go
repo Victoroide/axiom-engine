@@ -586,7 +586,7 @@ func TestWireReasoningCancellationEnvelopes(t *testing.T) {
 				t.Run(fmt.Sprintf("drain=%t", drain), func(t *testing.T) {
 					cfg := defaultConfig(t)
 					cfg.HTTPListener = listener
-					cfg.ShutdownTimeout = 1500 * time.Millisecond
+					cfg.ShutdownTimeout = 2300 * time.Millisecond // Longer than requestMargin.
 					if !drain {
 						cfg.RequestTimeout, cfg.LLMTimeout = 250*time.Millisecond, 250*time.Millisecond
 					}

@@ -210,7 +210,7 @@ Defaults and bounds of each setting are in [Configuration](configuration.md#envi
 Notes:
 
 - **Idempotency storage**: Redis leases pending reservations for `REQUEST_TIMEOUT + 3s`. A request whose `Idempotency-Key` is still in progress returns HTTP 409, and one that reuses the key with a different body returns HTTP 422.
-- **Shutdown timeout**: In HTTP mode, the minimum is `11s`, and the service cancels in-flight work 1 s before the deadline and answers it with 503 `server shutting down`.
+- **Shutdown timeout**: In HTTP mode, the minimum is `11s`, and the service cancels in-flight work 1 s before the deadline (1.8 s with `HTTP_LISTENER=net-http`) and answers it with 503 `server shutting down`.
 - **Tenant admission**: All replicas that use the same Redis database share a budget keyed by verified issuer and tenant.
 
 ### Timeouts

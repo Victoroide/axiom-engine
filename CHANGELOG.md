@@ -14,6 +14,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Add `prerequisites_missing` to `_meta` in plan answers over HTTP and MCP. It counts the prerequisites that were requested from the model and have no study item, and is left out when zero. The plan is still returned. The service also writes a `stage.validation` warning with the count and adds it to the new counter `axiom_plan_prerequisites_missing_total`. See [POST /api/v1/adaptive-plan](docs/api.md#post-apiv1adaptive-plan).
 
+### Fixed
+
+- With `HTTP_LISTENER=net-http`, the HTTP API no longer ends with `shutdown: context deadline exceeded` when all requests were answered but a client keeps its HTTP/2 connection open. To leave time to close it, shutdown now cuts off running requests 1.8 seconds before `SHUTDOWN_TIMEOUT` instead of one second. The default listener still does so one second before it. Set `SHUTDOWN_TIMEOUT` to at least `12s` if clients use HTTP/2 (see [configuration](docs/configuration.md)).
+
 ## [0.4.0] - 2026-12-22
 
 **Upgrade considerations:**
