@@ -1,6 +1,6 @@
 # Operations Runbook
 
-This guide covers operational monitoring, diagnosis, and incident response procedures for production deployments of AxiomEngine.
+This guide covers monitoring, diagnosis and incident response for production deployments of AxiomEngine.
 
 ## Circuit Breaker Trips
 

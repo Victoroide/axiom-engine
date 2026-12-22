@@ -561,4 +561,4 @@ This policy blocks third-party Google Fonts requests, so the interface renders w
 
 ### Operational runbook
 
-For operational troubleshooting procedures, circuit breaker responses, throttling metrics, region and credential diagnostics, and production telemetry, see the [Operations Runbook](operations.md).
+For troubleshooting, see the [Operations Runbook](operations.md).
