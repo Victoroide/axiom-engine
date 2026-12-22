@@ -261,7 +261,9 @@ func wireRateLimitSharedByPlanRoutes(t *testing.T, cfg config.Config) {
 	}
 	second, body := conn.exchange(t, http.MethodPost, wireStream, wireTopicBody, wireHeaders("wire-quota"))
 	assertWireError(t, second, body, http.StatusTooManyRequests, "rate_limit_exceeded", "too many requests", "wire-quota")
-	if retry, err := strconv.Atoi(second.Header.Get("Retry-After")); err != nil || retry <= 0 || retry > 60 || calls.Load() != 1 {
+	// The sliding-window limiter reports the first second a follow-up request can be admitted, up to twice the window.
+	maxRetryAfter := int((2 * cfg.RateLimitWindow) / time.Second)
+	if retry, err := strconv.Atoi(second.Header.Get("Retry-After")); err != nil || retry <= 0 || retry > maxRetryAfter || calls.Load() != 1 {
 		t.Fatalf("Retry-After=%q planner calls=%d", second.Header.Get("Retry-After"), calls.Load())
 	}
 }

@@ -31,6 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- Report HTTP 429 `Retry-After` from the in-memory limiter as the first second at which a retry can be admitted, up to twice `RATE_LIMIT_WINDOW`.
 - Send structure only by default from both trace exporters. An unset or empty list sends no content, `TRACING_CAPTURE_CONTENT=true` alone grants nothing, and `TRACING_CAPTURE_CONTENT=false` removes content from every receiver. Without an allowed receiver the service no longer builds prompts, completions, input/output JSON or topic names for spans, and no longer reads the model call collector.
 
 ### Security
