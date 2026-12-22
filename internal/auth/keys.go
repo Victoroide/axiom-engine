@@ -8,7 +8,9 @@ import (
 	"crypto/rsa"
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
+	"errors"
 	"io"
+	"net"
 	"net/http"
 	"sync"
 	"time"
@@ -31,10 +33,11 @@ type keyCache struct {
 	timeout, minInterval, maxAge time.Duration
 	client                       *http.Client
 
-	mu                     sync.Mutex
-	keys                   map[string]verificationKey
-	expiresAt, nextRefresh time.Time
-	inFlight               *keyRefresh
+	mu                              sync.Mutex
+	keys                            map[string]verificationKey
+	renewAt, expiresAt, nextRefresh time.Time
+	inFlight                        *keyRefresh
+	observe                         func(RefreshFailure)
 }
 
 type keyRefresh struct {
@@ -49,14 +52,19 @@ func (c *keyCache) lookup(ctx context.Context, now func() time.Time, id, algorit
 	}
 	start := now()
 	if key := c.cachedKey(start, id, algorithm); key != nil {
+		// Renew the set while it is still valid, so that a failed refresh can be
+		// repeated before the keys expire. This caller does not wait for it.
+		if c.inFlight == nil && !start.Before(c.renewAt) && !start.Before(c.nextRefresh) {
+			c.startRefresh(start, now) //nolint:contextcheck // The shared refresh must discard caller values and deadlines.
+		}
 		c.mu.Unlock()
 		return key, nil
 	}
 	refresh := c.inFlight
 	if refresh == nil {
 		if start.Before(c.nextRefresh) {
-			c.mu.Unlock()
-			return nil, ErrInvalidToken
+			defer c.mu.Unlock()
+			return nil, c.missingKey(start)
 		}
 		refresh = c.startRefresh(start, now) //nolint:contextcheck // The shared refresh must discard caller values and deadlines.
 	}
@@ -73,11 +81,21 @@ func (c *keyCache) lookup(ctx context.Context, now func() time.Time, id, algorit
 
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	key := c.cachedKey(now(), id, algorithm)
+	finished := now()
+	key := c.cachedKey(finished, id, algorithm)
 	if key == nil {
-		return nil, ErrInvalidToken
+		return nil, c.missingKey(finished)
 	}
 	return key, nil
+}
+
+// missingKey tells a key that a usable set does not contain from the absence
+// of a usable set. The caller holds c.mu.
+func (c *keyCache) missingKey(now time.Time) error {
+	if now.Before(c.expiresAt) {
+		return ErrInvalidToken
+	}
+	return KeysUnavailableError{RetryAfter: max(time.Second, c.nextRefresh.Sub(now))}
 }
 
 // The caller holds c.mu.
@@ -100,38 +118,65 @@ func (c *keyCache) startRefresh(start time.Time, now func() time.Time) *keyRefre
 	c.inFlight = refresh
 	c.nextRefresh = start.Add(c.minInterval)
 	go func() {
-		defer cancel()
-		keys := c.fetch(ctx)
+		keys, failure := c.fetch(ctx)
 		c.mu.Lock()
-		defer c.mu.Unlock()
-		if keys != nil && ctx.Err() == nil {
+		finished := now()
+		if ctx.Err() != nil {
+			failure = &RefreshFailure{Class: "timeout"}
+		}
+		if failure == nil {
 			c.keys = keys
-			c.expiresAt = now().Add(c.maxAge)
+			c.renewAt = finished.Add(c.maxAge / 2)
+			c.expiresAt = finished.Add(c.maxAge)
+		} else {
+			failure.KeysValid = max(0, c.expiresAt.Sub(finished))
 		}
 		c.inFlight = nil
+		observe := c.observe
+		c.mu.Unlock()
+		// Release the waiting callers before the observer runs.
+		cancel()
+		if failure != nil && observe != nil {
+			observe(*failure)
+		}
 	}()
 	return refresh
 }
 
-func (c *keyCache) fetch(ctx context.Context) map[string]verificationKey {
+func (c *keyCache) fetch(ctx context.Context) (map[string]verificationKey, *RefreshFailure) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url, nil)
 	if err != nil {
-		return nil
+		return nil, requestFailure(err)
 	}
 	req.Header.Set("Accept", "application/jwk-set+json, application/json")
 	resp, err := c.client.Do(req)
 	if err != nil {
-		return nil
+		return nil, requestFailure(err)
 	}
 	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
-		return nil
+		return nil, &RefreshFailure{Class: "status", Status: resp.StatusCode}
 	}
 	data, err := io.ReadAll(io.LimitReader(resp.Body, maxJWKSBytes+1))
-	if err != nil || len(data) > maxJWKSBytes {
-		return nil
+	if err != nil {
+		return nil, requestFailure(err)
 	}
-	return parseKeySet(data)
+	if len(data) <= maxJWKSBytes {
+		if keys := parseKeySet(data); keys != nil {
+			return keys, nil
+		}
+	}
+	return nil, &RefreshFailure{Class: "key_set"}
+}
+
+// requestFailure keeps only the class of err, because its text can name the
+// key endpoint.
+func requestFailure(err error) *RefreshFailure {
+	var timeout net.Error
+	if errors.As(err, &timeout) && timeout.Timeout() {
+		return &RefreshFailure{Class: "timeout"}
+	}
+	return &RefreshFailure{Class: "connection"}
 }
 
 func parseKeySet(data []byte) map[string]verificationKey {

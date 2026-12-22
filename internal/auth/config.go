@@ -33,7 +33,7 @@ type Config struct {
 	ClockSkew       time.Duration // Defaults to zero, at most one minute.
 	RefreshTimeout  time.Duration // Defaults to two seconds, at most ten seconds.
 	RefreshInterval time.Duration // Defaults to thirty seconds.
-	MaxKeyAge       time.Duration // Defaults to ten minutes, at most 24 hours.
+	MaxKeyAge       time.Duration // Defaults to ten minutes, at most 24 hours. Requests renew the keys after half of it.
 
 	// Transport can supply an issuer-specific TLS trust store.
 	Transport http.RoundTripper
