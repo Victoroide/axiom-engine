@@ -15,6 +15,7 @@ import (
 
 	"github.com/Victoroide/axiom-engine/internal/config"
 	"github.com/Victoroide/axiom-engine/internal/graph"
+	"github.com/Victoroide/axiom-engine/internal/metrics"
 	"github.com/Victoroide/axiom-engine/internal/service"
 )
 
@@ -61,6 +62,8 @@ type RemoteOptions struct {
 	ReadTimeout time.Duration
 	// Lifecycle, if set, admits tool calls and cancels them when draining expires.
 	Lifecycle *Lifecycle
+	// Metrics, if set, records model calls and resource link checks.
+	Metrics *metrics.Metrics
 }
 
 // NewRemoteHandler constructs the stateless handler for a protected endpoint.
@@ -74,7 +77,7 @@ func NewRemoteHandler(cfg config.Config, curriculum *graph.Curriculum, planner s
 	s := newServer(cfg, curriculum, planner, logger, version, mcp.ServerOptions{
 		SupportedProtocolVersions: []string{streamableProtocolVersion},
 		Capabilities:              &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
-	}, nil)
+	}, nil, opts.Metrics)
 	if opts.Lifecycle != nil {
 		s.AddReceivingMiddleware(opts.Lifecycle.Middleware)
 	}

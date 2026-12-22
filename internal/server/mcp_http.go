@@ -12,14 +12,18 @@ import (
 	"github.com/google/uuid"
 	"github.com/modelcontextprotocol/go-sdk/oauthex"
 
+	"github.com/Victoroide/axiom-engine/internal/api"
 	"github.com/Victoroide/axiom-engine/internal/config"
 	"github.com/Victoroide/axiom-engine/internal/domain"
 	"github.com/Victoroide/axiom-engine/internal/graph"
 	"github.com/Victoroide/axiom-engine/internal/mcpserver"
+	"github.com/Victoroide/axiom-engine/internal/metrics"
 	"github.com/Victoroide/axiom-engine/internal/telemetry"
 )
 
 const (
+	// unmatchedRoute names every request that reached neither path.
+	unmatchedRoute    = "unmatched"
 	mcpAllowedHeaders = "Authorization, Content-Type, Accept, Mcp-Protocol-Version, Mcp-Method, Mcp-Name"
 	mcpExposedHeaders = "WWW-Authenticate, Retry-After"
 )
@@ -36,6 +40,7 @@ type MCPHTTP struct {
 	proxies   proxyPolicy
 	origins   mcpserver.OriginPolicy
 	endpoint  http.Handler
+	metrics   *metrics.Metrics
 	metadata  []byte
 	authority string
 }
@@ -63,13 +68,21 @@ func NewMCPHTTP(cfg config.Config, remote config.MCPHTTP, deps Dependencies, ver
 		authority: strings.ToLower(remote.Authority()),
 	}
 	logKeyRefreshFailures(remote.Verifier, logger)
+	if remote.MetricsAddr != "" {
+		m.metrics = metrics.New()
+		if deps.GraphReloadCounts != nil {
+			m.metrics.RegisterGraphReload(deps.GraphReloadCounts)
+		}
+	} else if cfg.MetricsEnabled {
+		logger.Warn("mcp.metrics_off", "detail", "METRICS_ENABLED=true has no effect with mcp-http until MCP_METRICS_ADDR is set")
+	}
 	gate := &mcpGate{verifier: remote.Verifier, admission: admission, proxies: m.proxies, metadata: remote.MetadataURL()}
 	curriculum := deps.Curriculum
 	if curriculum == nil {
 		curriculum = graph.StaticCurriculum(deps.Graph)
 	}
 	m.endpoint, err = mcpserver.NewRemoteHandler(cfg, curriculum, deps.Planner, logger, version, mcpserver.RemoteOptions{
-		Gate: gate, Origins: m.origins, RequestTimeout: cfg.RequestTimeout, ReadTimeout: cfg.ReadTimeout, Lifecycle: m.lifecycle,
+		Gate: gate, Origins: m.origins, RequestTimeout: cfg.RequestTimeout, ReadTimeout: cfg.ReadTimeout, Lifecycle: m.lifecycle, Metrics: m.metrics,
 	})
 	if err != nil {
 		_ = admission.Close()
@@ -124,7 +137,7 @@ func (m *MCPHTTP) serveHTTP(rw http.ResponseWriter, r *http.Request) {
 	id := uuid.NewString()
 	w := &mcpResponse{ResponseWriter: rw}
 	info := &mcpRequest{}
-	route := "unmatched"
+	route := unmatchedRoute
 	ctx, method, ip := r.Context(), r.Method, m.proxies.clientIP(r.RemoteAddr, r.Header.Values("X-Forwarded-For"))
 	defer func() {
 		if recovered := recover(); recovered != nil {
@@ -136,7 +149,9 @@ func (m *MCPHTTP) serveHTTP(rw http.ResponseWriter, r *http.Request) {
 				writeMCPJSON(w, http.StatusInternalServerError, domain.ErrorResponse{Error: "internal_error", Details: "Internal Server Error"})
 			}
 		}
-		m.logger.InfoContext(ctx, "mcp.access", mcpAccess(id, method, route, w.status, time.Since(start), ip, info)...)
+		elapsed := time.Since(start)
+		m.observe(ctx, route, method, w.status, elapsed)
+		m.logger.InfoContext(ctx, "mcp.access", mcpAccess(id, method, route, w.status, elapsed, ip, info)...)
 	}()
 	h := w.Header()
 	h.Set("X-Request-ID", id)
@@ -205,6 +220,24 @@ func (m *MCPHTTP) hostAllowed(host string) bool {
 	host = strings.ToLower(host)
 	return host == m.authority || (!strings.Contains(m.authority, ":") && host == m.authority+":443") ||
 		(strings.HasPrefix(m.authority, "[") && strings.HasSuffix(m.authority, "]") && host == m.authority+":443")
+}
+
+// observe counts one request under labels that a caller cannot extend. The
+// protocol handler can return without writing a status when the request ends.
+// That is not a server error: the caller left, the server drained, or
+// net/http answered 200.
+func (m *MCPHTTP) observe(ctx context.Context, route, method string, status int, elapsed time.Duration) {
+	label := unmatchedRoute
+	if route != unmatchedRoute {
+		label = traceMethod(method)
+	}
+	if status == 0 {
+		status = http.StatusOK
+		if ctx.Err() != nil {
+			status = api.CancellationFailure(ctx).Status
+		}
+	}
+	m.metrics.ObserveHTTP(route, label, status, elapsed)
 }
 
 func mcpAccess(id, method, route string, status int, elapsed time.Duration, ip string, info *mcpRequest) []any {
