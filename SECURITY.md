@@ -87,7 +87,7 @@ Client rendering duty: The service filters unsafe URL schemes and removes contro
 
 ### Rate limiting and network boundaries
 
-- The HTTP limiter budgets `/api/v1` traffic per client IP, and a Redis failure returns HTTP 503 `service_unavailable` before the handler runs. See [Rate limiting](docs/api.md#rate-limiting).
+- The HTTP limiter budgets `/api/v1` traffic per client IP. If Redis cannot make a rate-limit decision, the request receives HTTP 503 `service_unavailable` before it reaches the handler. See [Rate limiting](docs/api.md#rate-limiting).
 - Optional tenant quotas run after IP admission and use a verified issuer and tenant to share a Redis bucket across replicas. Tenant keys use a versioned SHA-256 digest of the length-prefixed issuer and tenant. Access tokens, tenant and caller strings, and issuer URLs stay out of quota diagnostics and metric labels. [Quota configuration](docs/configuration.md#shared-tenant-quotas)
 - HTTP 401 (missing or invalid credentials) and HTTP 403 (insufficient verified scopes) are returned before the limiter. Public probes, enabled Swagger and metrics, and allowed CORS preflight bypass the limiter.
 - Proxy headers (`X-Forwarded-For`) are trusted only when connections originate from addresses listed in `TRUSTED_PROXIES`. Untrusted clients cannot bypass rate limiting by spoofing proxy headers.

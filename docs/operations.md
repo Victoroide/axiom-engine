@@ -138,8 +138,7 @@ AxiomEngine executes Bedrock calls via BAML's native CFFI engine, which resolves
 
 ### Symptoms and Behavior
 
-- **Startup region source**. With `BEDROCK_REQUIRE_EXPLICIT_REGION=true`, HTTP and MCP startup require a valid `AWS_REGION`. In default Bedrock mode, startup inspects `AWS_REGION`, `AWS_DEFAULT_REGION` and the selected profile. When none provides a region, startup logs `llm.region.unresolved`. Non-Bedrock providers skip AWS region inspection.
-- **Region lifetime**. With `BEDROCK_REQUIRE_EXPLICIT_REGION=true`, the validated startup region is used for every call until restart. In default mode, the native chain resolves the region on each call, so a changed environment, profile file or metadata reply can change the signing region for later calls.
+- **Region source and lifetime**: [Region Resolution](configuration.md#region-resolution) describes how startup inspects the region and whether a later call can change it.
 - **IMDS latency**. If a Bedrock call needs a region and the environment and selected profile provide none, the service tries IMDSv2. Lookup time depends on the metadata endpoint and the call deadline. The native credential chain can also contact metadata when it needs credentials. [AWS SDK support for IMDS credentials](https://docs.aws.amazon.com/sdkref/latest/guide/feature-imds-credentials.html).
 - **Credential Errors**: Missing or expired credentials cause upstream Bedrock calls to fail with native engine errors (for example, `Unspecified error code: 2` or `NoCredentialsError`), returned to the client as HTTP 502 `bad_gateway`. Repeated failures open the breaker (see [Circuit Breaker Trips](#circuit-breaker-trips)).
 
