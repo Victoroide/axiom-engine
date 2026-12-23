@@ -5,6 +5,7 @@ import (
 	"context"
 	"os"
 	"strings"
+	"time"
 
 	runtime "github.com/boundaryml/baml/engine/language_client_go/pkg"
 	"go.opentelemetry.io/otel/attribute"
@@ -119,6 +120,9 @@ func nativeTraceOverrides() map[string]string {
 
 const plannerTemperature = 0.1
 
+// nativeLimitMargin is how long after LLM_TIMEOUT the native client ends a call.
+const nativeLimitMargin = 5 * time.Second
+
 // sendsTemperature reports whether requests carry plannerTemperature. OpenAI
 // reasoning models and Claude 4.7 and later refuse it. On Bedrock, these are the
 // Claude and GPT models, but not gpt-oss.
@@ -137,6 +141,13 @@ func sendsTemperature(cfg config.LLM) bool {
 
 func clientOptions(cfg config.LLM) map[string]any {
 	opts := map[string]any{"model": cfg.Model}
+	if cfg.Timeout > 0 {
+		// By default the native client ends each call after five minutes. LLM_TIMEOUT
+		// must end it first, so this limit is later. It is not off, because the client
+		// loses a cancellation that arrives before it has registered the call, and that
+		// call would keep its permit for as long as the provider is silent.
+		opts["http"] = map[string]any{"request_timeout_ms": (cfg.Timeout + nativeLimitMargin).Milliseconds()}
+	}
 	// The native client returns what it can read of an unfinished reply, so only a
 	// normal end passes, and a missing finish reason except on Bedrock.
 	const complete = "finish_reason_allow_list"

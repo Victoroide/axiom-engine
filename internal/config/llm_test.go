@@ -4,6 +4,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLLMRejectsInvalidConfiguration(t *testing.T) {
@@ -83,6 +84,17 @@ func TestDefaultLLMMatchesLoadedConfiguration(t *testing.T) {
 	}
 	if c.LLM != DefaultLLM() {
 		t.Fatalf("loaded=%+v default=%+v", c.LLM, DefaultLLM())
+	}
+}
+
+func TestPlannerSettingsCarryTimeout(t *testing.T) {
+	env := map[string]string{"AXIOM_AUTH_DISABLED": "true", "LLM_TIMEOUT": "10m", "REQUEST_TIMEOUT": "10m20s"}
+	c, err := Load(func(k string) string { return env[k] })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c.LLM.Timeout != 10*time.Minute || c.LLMTimeout != c.LLM.Timeout {
+		t.Fatalf("planner timeout = %s, LLM_TIMEOUT = %s, want 10m", c.LLM.Timeout, c.LLMTimeout)
 	}
 }
 

@@ -168,12 +168,15 @@ func (f *providerFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Req
 			return
 		}
 		return
-	case "closed":
+	case "closed", "cut":
 		conn, _, err := http.NewResponseController(w).Hijack()
 		if err != nil {
 			t.Errorf("hijack provider connection: %v", err)
 			w.WriteHeader(http.StatusInternalServerError)
 			return
+		}
+		if mode == "cut" {
+			_, _ = io.WriteString(conn, "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 5000\r\n\r\n{")
 		}
 		if err := conn.Close(); err != nil {
 			t.Errorf("close provider connection: %v", err)

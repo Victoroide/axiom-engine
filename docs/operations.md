@@ -34,7 +34,7 @@ Each process has one in-memory circuit breaker (`gobreaker`) for its configured 
 | `status` 402 | Credit and billing of the provider account |
 | `throttled`, `ServiceQuotaExceededException` (outcome `rejected`) | Quota of the provider, then `LLM_MAX_CONCURRENCY` |
 | `status` 500 or higher, `InternalServerException`, `ServiceUnavailableException`, `ModelTimeoutException`, `ModelErrorException` | Status page or log of the provider |
-| `connection` | `LLM_BASE_URL`, DNS, outbound network. In a container with an AWS role, also the credential endpoint |
+| `connection` | `LLM_BASE_URL`, DNS, outbound network. A `duration_ms` near 10,000 means that no connection opened within the fixed 10 seconds. With a longer one, the connection can have broken during the answer: check the log of the model server and the time limit of a proxy in between. In a container with an AWS role, also the credential endpoint |
 | `token_limit` | Number of prerequisites of the topic, and `LLM_MAX_OUTPUT_TOKENS`, which also covers the reasoning of a model that reasons. Raise `LLM_TIMEOUT` and `REQUEST_TIMEOUT` with it |
 | `unfinished_reply` | The provider ended the reply before it was complete: check its content filter or guardrail against the topic names, then the context window of the model. With `openai` and `LLM_BASE_URL`, also whether the server ends a complete reply with `stop` |
 | `unreadable_reply` | The model: its reply was not the requested JSON. A reply that ended before its first text can look the same, because of a filter or because the reasoning of an Anthropic, Bedrock or Google model used up `LLM_MAX_OUTPUT_TOKENS` |

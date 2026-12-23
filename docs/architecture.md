@@ -216,7 +216,7 @@ On Linux and macOS the opt-in HTTP/1 listener checks TCP shutdown without readin
 The reasoning service enforces these deadlines:
 
 - **Request deadline**: Handlers enforce `REQUEST_TIMEOUT` with context deadlines. Exceeding it returns HTTP 504 `gateway_timeout`.
-- **LLM deadline**: `LLM_TIMEOUT` bounds how long the service waits for an individual planner result. The service passes a deadline context to `planner.GenerateTopic` in a separate goroutine. If the deadline expires while the planner still runs, the service returns `context.DeadlineExceeded`, which maps to HTTP 504 `gateway_timeout`.
+- **LLM deadline**: `LLM_TIMEOUT` bounds how long the service waits for an individual planner result. The service passes a deadline context to `planner.GenerateTopic` in a separate goroutine. If the deadline expires while the planner still runs, the service returns `context.DeadlineExceeded`, which maps to HTTP 504 `gateway_timeout`. The native client has its own limit for the whole call, except with `aws-bedrock`. It is set to 5 seconds after `LLM_TIMEOUT`, so it only ends a call that missed its cancellation.
 - **Concurrency permit**: A dispatched planner call holds its permit (`LLM_MAX_CONCURRENCY`) until it returns or unwinds after a panic. This also applies after a deadline or cancellation ends the request's wait. If the breaker rejects a queued topic after it acquires a permit, the service releases the permit without dispatching the planner.
 
 ### Circuit Breaker Settings

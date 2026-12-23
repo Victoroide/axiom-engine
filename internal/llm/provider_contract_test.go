@@ -60,6 +60,20 @@ func TestAdapterProviderResponses(t *testing.T) {
 
 const providerCancelTolerance = 250 * time.Millisecond
 
+// A connection that breaks after the answer has begun is a connection failure, not a
+// reply of the model. The circuit breaker counts only the first.
+func TestAdapterBrokenAnswer(t *testing.T) {
+	for _, provider := range nativeProviders {
+		t.Run(provider, func(t *testing.T) {
+			_, err := New(newProviderFixture(t, provider, "cut").settings).GenerateTopic(t.Context(), topicRequest())
+			var upstream *service.UpstreamError
+			if !errors.As(err, &upstream) || !errors.Is(err, service.ErrUpstreamUnavailable) || upstream.Reason != service.ReasonConnection {
+				t.Fatalf("error = %v, want unavailable with reason connection", err)
+			}
+		})
+	}
+}
+
 func TestAdapterProviderCancellation(t *testing.T) {
 	const budget = 500 * time.Millisecond
 	for _, provider := range nativeProviders {
