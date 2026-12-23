@@ -130,6 +130,39 @@ func TestGraphReloadKeepsLastGood(t *testing.T) {
 	}
 }
 
+func TestGraphReloadChangesApprovedLinks(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "graph.json")
+	oldRevision := replaceCurriculum(t, path, linkedCurriculum("https://example.com/old"))
+	cfg := config.Config{GraphFile: path, GraphReloadEnabled: true}
+	curriculum, err := loadServingCurriculum(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	logs := &processRecords{messages: make(chan map[string]any, 16), shutdown: make(chan struct{})}
+	r := startGraphReload(cfg, curriculum, slog.New(slog.NewJSONHandler(logs, nil)))
+	defer func() {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+		if err := r.close(ctx); err != nil {
+			t.Error(err)
+		}
+	}()
+	check := func(outcome, revision, want string, published, failed int) {
+		t.Helper()
+		assertGraphReloadLog(t, logs, outcome, revision, published, failed)
+		if links := curriculum.Current().Graph().ApprovedLinks("Recursion"); len(links) != 1 || links[0].URL != want {
+			t.Fatalf("after %s the links are %v, want %s", outcome, links, want)
+		}
+	}
+	check("loaded", oldRevision, "https://example.com/old", 0, 0)
+	newRevision := replaceCurriculum(t, path, linkedCurriculum("https://example.com/new"))
+	r.signals <- syscall.SIGHUP
+	check("published", newRevision, "https://example.com/new", 1, 0)
+	replaceCurriculum(t, path, linkedCurriculum("ftp://example.com/bad"))
+	r.signals <- syscall.SIGHUP
+	check("failed", newRevision, "https://example.com/new", 1, 1)
+}
+
 func TestGraphReloadCoalescesAndCancels(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "graph.json")
 	replaceCurriculum(t, path, curriculumJSON("Old Root"))

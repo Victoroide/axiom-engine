@@ -498,13 +498,14 @@ When the service starts successfully, it emits `server.started` and `server.list
    - `trusted_proxies_count`: integer count of configured trusted proxies.
    - `graph_source`: curriculum graph origin (`embedded` or `file`).
    - `graph_tuples`: count of loaded curriculum graph tuples.
+   - `approved_links`: count of [approved links](knowledge-graph.md#approved-links) in the curriculum.
    - `baml_version`: build dependency version string for BAML, or `"unknown"`.
    - `aws_region_source`: with explicit region validation enabled, `AWS_REGION`. In default Bedrock mode, `AWS_REGION`, `AWS_DEFAULT_REGION`, `profile:<name>` or `""` from static inspection. Empty for other providers.
    - `axiom-server mcp` leaves out `port`, `auth`, `swagger_enabled`, `metrics_enabled`, `rate_limit_max`, `rate_limit_window`, `shutdown_drain_delay`, `cors_origins_count` and `trusted_proxies_count`.
    - `axiom-server mcp-http` leaves out `port`, `swagger_enabled`, `shutdown_drain_delay` and `cors_origins_count`. There `auth` is always `verified`, and `metrics_enabled` is `true` only when `MCP_METRICS_ADDR` serves metrics. The record holds no address, host or key. After this record it writes `mcp.listening` instead of `server.listening`.
 
 ```json
-{"level":"INFO","msg":"server.started","version":"v0.8.0","port":"8080","auth":"token","llm_provider":"aws-bedrock","llm_model":"amazon.nova-micro-v1:0","swagger_enabled":true,"metrics_enabled":false,"rate_limit_max":50,"rate_limit_window":"1m0s","request_timeout":"20s","llm_timeout":"15s","llm_queue_timeout":"2s","shutdown_timeout":"25s","shutdown_drain_delay":"0s","llm_max_concurrency":16,"llm_max_output_tokens":2048,"max_failed_topics":10,"cors_origins_count":0,"trusted_proxies_count":0,"graph_source":"embedded","graph_tuples":20,"baml_version":"v0.226.3","aws_region_source":"AWS_REGION"}
+{"level":"INFO","msg":"server.started","version":"v0.8.0","port":"8080","auth":"token","llm_provider":"aws-bedrock","llm_model":"amazon.nova-micro-v1:0","swagger_enabled":true,"metrics_enabled":false,"rate_limit_max":50,"rate_limit_window":"1m0s","request_timeout":"20s","llm_timeout":"15s","llm_queue_timeout":"2s","shutdown_timeout":"25s","shutdown_drain_delay":"0s","llm_max_concurrency":16,"llm_max_output_tokens":2048,"max_failed_topics":10,"cors_origins_count":0,"trusted_proxies_count":0,"graph_source":"embedded","graph_tuples":20,"approved_links":0,"baml_version":"v0.226.3","aws_region_source":"AWS_REGION"}
 ```
 
 In default Bedrock mode, an empty `aws_region_source` produces the `llm.region.unresolved` warning at `WARN`, subject to `LOG_LEVEL`. Set `BEDROCK_REQUIRE_EXPLICIT_REGION=true` to require `AWS_REGION` before startup can succeed. See [Region Resolution](configuration.md#region-resolution).

@@ -151,6 +151,8 @@ Before you start each HTTP or MCP replica, set `GRAPH_RELOAD_ENABLED=true` and p
 2. Atomically rename the staged file over `GRAPH_FILE`. Distribute the same bytes. After its file is in place, send `kill -HUP <pid>` to **each** enabled replica. Operators or the deployment system own both steps. A replica without `GRAPH_RELOAD_ENABLED=true` shuts down on this signal.
 3. Within **60 seconds from the start of the fleet rollout**, verify that each serving replica reports the expected `graph_revision` in its `graph.reload` log. If any replica still differs at the deadline, stop the rollout and drain it, or restore the previous file by rename and signal the affected replicas.
 
+Versions before 0.9.0 refuse a file with [approved links](knowledge-graph.md#approved-links). Upgrade every replica before you add the first link, and keep a file without links for a return to an older version.
+
 The revision is the SHA-256 of the complete file, including whitespace. The `graph.reload` record reports one of these outcomes:
 - `loaded` at startup.
 - `published` after a successful swap.

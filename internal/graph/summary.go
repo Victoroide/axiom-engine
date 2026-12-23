@@ -11,13 +11,16 @@ type Summary struct {
 	Relations    map[string]int `json:"relations"`
 	Roots        []string       `json:"roots"`
 	LongestChain []string       `json:"longest_chain"`
+
+	// ApprovedLinks is absent for a curriculum without approved links.
+	ApprovedLinks *LinkSummary `json:"approved_links,omitempty"`
 }
 
 // Summary returns counts, sorted roots and one longest prerequisite chain.
 // Relations holds both relation types, 0 for a type without tuples.
 // Equal-length chains are selected deterministically by sorted concept names.
 func (g *InMemoryGraph) Summary() Summary {
-	summary := Summary{Concepts: len(g.nodes), Relations: map[string]int{relationDependsOn: 0, relationIsA: 0}, Roots: []string{}, LongestChain: []string{}}
+	summary := Summary{Concepts: len(g.nodes), Relations: map[string]int{relationDependsOn: 0, relationIsA: 0}, Roots: []string{}, LongestChain: []string{}, ApprovedLinks: g.linkSummary()}
 	for _, edge := range g.all {
 		summary.Relations[edge.Relation]++
 	}

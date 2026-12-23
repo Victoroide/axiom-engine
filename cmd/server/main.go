@@ -211,7 +211,7 @@ func logStartup(logger *slog.Logger, cfg config.Config, g *graph.InMemoryGraph, 
 		httpOnly("shutdown_drain_delay", cfg.ShutdownDrainDelay.String()),
 		[]any{"llm_max_concurrency", cfg.LLMMaxConcurrency, "llm_max_output_tokens", cfg.LLM.OutputTokens(), "max_failed_topics", cfg.MaxFailedTopics},
 		httpOnly("cors_origins_count", len(cfg.CORSAllowedOrigins)), network("trusted_proxies_count", len(cfg.TrustedProxies)),
-		[]any{"graph_source", source, "graph_tuples", len(g.All()), "baml_version", version,
+		[]any{"graph_source", source, "graph_tuples", len(g.All()), "approved_links", g.ApprovedLinkCount(), "baml_version", version,
 			"aws_region_source", regionSource})...)
 	if cfg.LLM.Provider == "aws-bedrock" && regionSource == "" {
 		metadata := "enabled"

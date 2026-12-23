@@ -31,12 +31,14 @@ type bfsEntry struct {
 //   - reverse: object  -> []GraphTuple (incoming edges)
 //   - nodes:   set of all unique node names
 //   - canonical: normalized names -> stored node names
+//   - links:   stored node name -> approved links
 type InMemoryGraph struct {
 	forward   map[string][]domain.GraphTuple // subject → tuples
 	reverse   map[string][]domain.GraphTuple // object  → tuples
 	nodes     map[string]bool                // all unique node names
 	canonical map[string]string
 	all       []domain.GraphTuple
+	links     map[string][]domain.Resource
 }
 
 // NewInMemoryGraph returns the embedded curriculum graph.

@@ -81,6 +81,40 @@ func TestValidateGraphWarnings(t *testing.T) {
 	}
 }
 
+// linkedCurriculum is a curriculum of three topics with approved links for one.
+func linkedCurriculum(urls ...string) string {
+	links := make([]string, len(urls))
+	for i, url := range urls {
+		links[i] = fmt.Sprintf(`{"title":"T","url":%q,"resource_type":"video"}`, url)
+	}
+	return `[{"subject":"Merge Sort","relation":"depends_on","object":"Recursion"},{"subject":"Recursion","relation":"depends_on","object":"Functions"},` +
+		`{"topic":"Recursion","resources":[` + strings.Join(links, ",") + `]}]`
+}
+
+func TestValidateGraphShowsApprovedLinks(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "graph.json")
+	validate := func(contents string) (string, error) {
+		if err := os.WriteFile(path, []byte(contents), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		err := run([]string{"validate-graph", path}, &out)
+		return out.String(), err
+	}
+	const want = `{"concepts":3,"relations":{"depends_on":2,"is_a":0},"roots":["Functions"],"longest_chain":["Functions","Recursion","Merge Sort"],"approved_links":{"topics":1,"links":2,"topics_without":["Functions","Merge Sort"]},"warnings":[]}` + "\n"
+	if got, err := validate(linkedCurriculum("https://example.com/a", "https://example.com/b")); err != nil || got != want {
+		t.Fatalf("error %v, output\n%s want\n%s", err, got, want)
+	}
+	const all = `[{"subject":"A","relation":"is_a","object":"B"},{"topic":"A","resources":[{"title":"T","url":"https://example.com","resource_type":"lab"}]},{"topic":"B","resources":[{"title":"T","url":"https://example.com","resource_type":"lab"}]}]`
+	if got, err := validate(all); err != nil || !strings.Contains(got, `"approved_links":{"topics":2,"links":2,"topics_without":[]}`) {
+		t.Fatalf("every topic has links: error %v, output %s", err, got)
+	}
+	got, err := validate(linkedCurriculum("https://user:hunter2@example.com/"))
+	if err == nil || got != "" || !strings.HasPrefix(err.Error(), "entry 2 at line 1 resource 0 url must be an absolute http or https URL") || strings.Contains(err.Error(), "hunter2") {
+		t.Fatalf("a password in the url: error %v, output %s", err, got)
+	}
+}
+
 func TestValidateGraphNamesLine(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "graph.json")
 	if err := os.WriteFile(path, []byte("[\n  {\"subject\":\"A\",\"relation\":\"depends_on\",\"object\":\"B\"},\n\n  {\"subject\":\"B\",\"relation\":\" \",\"object\":\"C\"}\n]\n"), 0o600); err != nil {

@@ -31,7 +31,7 @@ Motion follows `cmd/server` through `internal/server`, `internal/api` and `inter
 | `internal/api` | HTTP handler registration, request binding, parameter validation, and status code translation. |
 | `internal/auth` | [Access token verifier](development.md#access-token-verifier) for a configured issuer and resource audience. |
 | `internal/config` | Environment variable parsing, validation bounds, and fallback defaults. |
-| `internal/domain` | Data transfer objects (DTOs), API models, graph tuples, telemetry structures, and error envelopes. |
+| `internal/domain` | Data transfer objects (DTOs), API models, graph tuples, the rules for resource URLs and types, telemetry structures, and error envelopes. |
 | `internal/graph` | In-memory directed graph with forward and reverse adjacency indexes, seed loader, BFS subgraphs, DFS prerequisite chains, and cognitive shadow computation. |
 | `internal/idempotency` | Idempotency key reservation lifecycle, TTL expiration, bounded in-memory store, and distributed Redis storage. |
 | `internal/llm` | Adapter between domain structures and generated BAML types. Runs model calls through a dynamic client registry across supported providers. |
