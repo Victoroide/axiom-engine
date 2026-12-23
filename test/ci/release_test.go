@@ -289,6 +289,7 @@ const fakeDocker = `#!/usr/bin/env bash
 set -euo pipefail
 printf 'docker %s\n' "$*" >> "$GH_LOG"
 [[ "$*" != "buildx imagetools inspect "* ]] || printf '%s\n' "${DOCKER_DIGEST:-$DIGEST}"
+[[ "$*" != "image inspect "* ]] || printf '%s@%s\n' "$REGISTRY_IMAGE" "${DOCKER_IMAGE_DIGEST:-}"
 `
 
 const releaseDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
@@ -347,20 +348,39 @@ func TestReleaseWorkflowBehavior(t *testing.T) {
 			}
 		}
 	}
-	for id, want := range map[string]struct {
-		needs []string
-		perms map[string]any
+	type access map[string]any
+	publishing := map[string]struct {
+		needs     []string
+		perms     access
+		checkouts int
 	}{
-		"release":          {[]string{"verify", "sign", "checksums"}, map[string]any{"contents": "write"}},
-		"publish-archives": {[]string{"verify", "release", "checksums"}, map[string]any{"contents": "write", "id-token": "write"}},
-		"provenance":       {[]string{"verify", "publish-archives"}, map[string]any{"id-token": "write", "attestations": "write", "contents": "write"}},
-		"publish-release":  {[]string{"verify", "merge", "provenance"}, map[string]any{"contents": "write", "packages": "write"}},
-	} {
+		"build":            {[]string{"verify"}, access{"contents": "read", "packages": "write"}, 1},
+		"merge":            {[]string{"verify", "build", "checksums"}, access{"contents": "read", "packages": "write"}, 0},
+		"attest":           {[]string{"verify", "merge"}, access{"contents": "read", "packages": "write", "id-token": "write", "attestations": "write"}, 0},
+		"sign":             {[]string{"verify", "merge", "attest"}, access{"contents": "read", "packages": "write", "id-token": "write"}, 0},
+		"release":          {[]string{"verify", "sign", "checksums"}, access{"contents": "write"}, 1},
+		"publish-archives": {[]string{"verify", "release", "checksums"}, access{"contents": "write", "id-token": "write"}, 1},
+		"provenance":       {[]string{"verify", "publish-archives"}, access{"id-token": "write", "attestations": "write", "contents": "write"}, 1},
+		"publish-release":  {[]string{"verify", "merge", "provenance"}, access{"contents": "write", "packages": "write"}, 1},
+	}
+	for id, want := range publishing {
 		j, ok := wf.Jobs[id]
 		if !ok || !slices.Equal(j.needsList(), want.needs) || j.If != "needs.verify.outputs.publish == 'true'" ||
-			j.Environment != "release" || !reflect.DeepEqual(j.Permissions, want.perms) || len(j.steps("actions/checkout@")) != 1 {
+			j.Environment != "release" || !reflect.DeepEqual(j.Permissions, map[string]any(want.perms)) || len(j.steps("actions/checkout@")) != want.checkouts {
 			t.Fatalf("%s metadata mismatch: needs=%v if=%q env=%q perms=%v", id, j.needsList(), j.If, j.Environment, j.Permissions)
 		}
+	}
+	if !reflect.DeepEqual(wf.Permissions, map[string]any{"contents": "read"}) {
+		t.Errorf("workflow permissions = %v, want contents: read", wf.Permissions)
+	}
+	for id, j := range wf.Jobs {
+		if _, ok := publishing[id]; !ok && (j.Permissions != nil || j.Environment != "") {
+			t.Errorf("%s has permissions %v and environment %q; add it to the publishing jobs", id, j.Permissions, j.Environment)
+		}
+	}
+	if push, ok := wf.On["push"].(map[string]any); !ok || len(wf.On) != 2 || wf.On["workflow_dispatch"] == nil ||
+		!reflect.DeepEqual(push, map[string]any{"tags": []any{"v*"}}) {
+		t.Errorf("triggers = %v, want pushed v* tags and workflow_dispatch only", wf.On)
 	}
 	verify := wf.Jobs["verify"]
 	notesIdx := verify.indexWhere(func(s step) bool { return strings.Contains(s.Run, "./scripts/release-notes.sh") })
