@@ -266,6 +266,7 @@ Supplying `Idempotency-Key` enables replay of successful HTTP 200 responses for 
   - Responses use the stored graph node names. Model recommendations are matched canonically, deduplicated and mapped to those names. Unknown topics return HTTP 422 `validation_error`.
 - **`mastered_topics`** (optional): Array of at most `MAX_MASTERED_TOPICS` unique non-null strings listing concepts already mastered by the learner (`mastered_topics must not contain null elements`).
   - Topics resolve canonically and deduplicate in request order before checking `MAX_MASTERED_TOPICS`. Unknown topics return HTTP 422 `validation_error`, and exceeding `MAX_MASTERED_TOPICS` returns HTTP 400 `validation_error`.
+  - A 64 KiB request body holds 500 names of up to about 120 bytes each; for longer names, send only the mastered prerequisites of the failed topics, which gives the same plan, or use `mcp-http`.
   - Any topic in both `failed_topics` and `mastered_topics` returns HTTP 400 `validation_error` (`a topic must not be both failed and mastered: "TOPIC"`).
   - Mastered prerequisites are excluded from the upstream prerequisite order and returned items; requested failed topics always remain, and returned items keep their full graph `prerequisite_chain`.
 - **`vark_profile`** (required): Must be `visual`, `auditory`, `read_write`, or `kinesthetic`.
@@ -541,6 +542,7 @@ Computes a depth-1 concept neighborhood around failed topics for a learner, clas
 - **`mastered`** (query, optional): Comma-separated list and/or repeated query parameters of mastered topic names (for example `mastered=Functions&mastered=Variables`), canonically resolved and deduplicated before validating at most `MAX_MASTERED_TOPICS` unique topics.
   - Unknown topics return HTTP 422 `validation_error` naming `mastered`; exceeding `MAX_MASTERED_TOPICS` returns HTTP 400 `validation_error` naming `mastered`; overlap with `topics` returns HTTP 400 `validation_error` (`a topic must not be both failed and mastered: "TOPIC"`).
   - An explicit empty `mastered=` or `mastered=,` supplies empty history. With `mastered` supplied, precedence is `failed` > `mastered` > `learning` > `unassessed`; without `mastered`, legacy states (`failed`, `learning`, `mastered`) are returned unchanged.
+  - Because `mastered` travels in the URL, it shares the [header size limit](configuration.md#header-size-limits) with the request line and headers: with 25-character ASCII names without spaces, plain commas and a short token, about 300 fit on `fiber` (or `net-http` over HTTP/2) and about 460 on `net-http` over HTTP/1.1. Each letter outside ASCII takes six bytes or more once percent-encoded. Only mastered topics that are in the returned graph change the answer, so you can leave out the others. For longer lists, use `HTTP_LISTENER=net-http` over HTTP/1.1, up to the number above, or the MCP tool `get_cognitive_graph`.
 - **`target_topic`** (query, optional): At most one occurrence is allowed, including empty occurrences; repeated parameters return HTTP 400 `validation_error` (`target_topic must not be repeated`).
   - A single non-empty value centers the depth-1 subgraph on that topic instead of all failed topics; a missing or single empty value centers on all requested topics.
   - Resolves canonically ([Node Naming](knowledge-graph.md#node-naming)) and must belong to the resolved `topics` union. Unknown non-empty values return HTTP 422 with a bounded quoted echo; known values outside `topics` return HTTP 400 `validation_error` (`target_topic must be one of topics`).
@@ -729,7 +731,7 @@ Lists the topics a learner can study now, given the topics the learner has maste
 | Field | Type | Default | Rule |
 |---|---|---|---|
 | `limit` | integer | `20` | 1 to 100, inclusive. Otherwise 400 `validation_error` with details `limit must be between 1 and 100`. `null` means the default |
-| `mastered_topics` | array of strings | none | At most `MAX_MASTERED_TOPICS` unique topics. An unknown topic returns 422 |
+| `mastered_topics` | array of strings | none | At most `MAX_MASTERED_TOPICS` unique topics; the body limit of 64 KiB applies. An unknown topic returns 422 |
 | `target_topics` | array of strings | the whole curriculum | At most `MAX_FAILED_TOPICS` unique topics. An unknown topic returns 422 |
 
 An absent, `null`, or empty list means none. A list with only blank entries returns 400 `validation_error`. Names use [canonical matching](knowledge-graph.md#node-naming), so another spelling or a repeated topic counts once. A topic can appear in both lists.

@@ -1,9 +1,11 @@
 package service
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
@@ -181,5 +183,28 @@ func TestNextTopicsAnswersCancellationBeforeValidation(t *testing.T) {
 	_, err := NextTopicsContext(ctx, domain.NextTopicsRequest{Limit: intPointer(0), MasteredTopics: []string{"Nope"}}, 10, 100, graph.NewInMemoryGraph())
 	if !errors.Is(err, context.Canceled) {
 		t.Fatalf("err = %v, want context.Canceled", err)
+	}
+}
+
+// A service without the option accepts as many mastered topics as the
+// configuration does by default.
+func TestDefaultLimitOfMasteredTopics(t *testing.T) {
+	edges := make([]domain.GraphTuple, 501)
+	mastered := make([]string, len(edges))
+	for i := range edges {
+		mastered[i] = fmt.Sprintf("Topic %d", i)
+		edges[i] = domain.GraphTuple{Subject: "Last", Relation: "depends_on", Object: mastered[i]}
+	}
+	data, _ := json.Marshal(edges)
+	g, err := graph.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := NewReasoningService(g, nil, Options{MaxFailedTopics: 1})
+	for count, accepted := range map[int]bool{500: true, 501: false} {
+		_, err := svc.ValidateRequest(domain.AdaptivePlanRequest{StudentID: "student", CourseID: "course", FailedTopics: []string{"Last"}, VARKProfile: "visual", MasteredTopics: mastered[:count]})
+		if (err == nil) != accepted {
+			t.Fatalf("%d mastered topics: err=%v, want accepted=%t", count, err, accepted)
+		}
 	}
 }

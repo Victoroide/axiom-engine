@@ -95,7 +95,7 @@ func NewReasoningServiceWithCurriculum(curriculum *graph.Curriculum, planner Pla
 		opts.QueueTimeout = 2 * time.Second
 	}
 	if opts.MaxMasteredTopics <= 0 {
-		opts.MaxMasteredTopics = 100
+		opts.MaxMasteredTopics = config.DefaultMaxMasteredTopics
 	}
 	if opts.PromptBudget == (config.PromptBudget{}) {
 		opts.PromptBudget = config.DefaultPromptBudget()

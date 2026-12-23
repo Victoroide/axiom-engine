@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -133,7 +134,7 @@ func TestNextTopicsErrorEnvelopes(t *testing.T) {
 	}{
 		{"limit", `{"limit":0}`, "validation_error", "limit must be between 1 and 100", 400},
 		{"blank", `{"target_topics":["", " "]}`, "validation_error", "target_topics must contain at least one topic", 400},
-		{"too many mastered", `{"mastered_topics":` + manyTopics(101) + `}`, "validation_error", "mastered_topics must contain at most 100 unique topics", 400},
+		{"too many mastered", `{"mastered_topics":` + manyTopics(501) + `}`, "validation_error", "mastered_topics must contain at most 500 unique topics", 400},
 		{"too many targets", `{"target_topics":` + manyTopics(11) + `}`, "validation_error", "target_topics must contain at most 10 unique topics", 400},
 		{"unknown", `{"mastered_topics":["Variables","Nope"]}`, "validation_error", `mastered_topics contains unknown topics: "Nope"`, 422},
 		{"unknown field", `{"admin":true}`, "invalid_request_body", `unknown field "admin"`, 400},
@@ -157,7 +158,7 @@ func TestNextTopicsErrorEnvelopes(t *testing.T) {
 func manyTopics(n int) string {
 	names := make([]string, n)
 	for i := range names {
-		names[i] = "Topic " + strings.Repeat("x", i+1)
+		names[i] = "Topic " + strconv.Itoa(i)
 	}
 	data, _ := json.Marshal(names)
 	return string(data)
@@ -297,5 +298,35 @@ func TestNextTopicsStopsAfterItHasStarted(t *testing.T) {
 	}
 	if resp.StatusCode != http.StatusRequestTimeout || got.Error != "request_timeout" {
 		t.Fatalf("status=%d body=%+v, want 408 request_timeout", resp.StatusCode, got)
+	}
+}
+
+func TestNextTopicsExampleCurriculumMastered(t *testing.T) {
+	g, err := graph.Load("../../examples/graphs/computer-science.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	all := g.Topics("")
+	if len(all) != 130 {
+		t.Fatalf("topics=%d, want 130", len(all))
+	}
+	mastered := make([]string, len(all)-1)
+	for i := range mastered {
+		mastered[i] = all[i].Name
+	}
+	last := all[len(all)-1].Name
+	body, err := json.Marshal(domain.NextTopicsRequest{MasteredTopics: mastered})
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ := nextTopicsApp(t, nil, io.Discard)
+	app := server.New(cfg, server.Dependencies{Graph: g, Logger: slog.New(slog.NewJSONHandler(io.Discard, nil))})
+	resp, gotBody := postNextTopics(t, app, string(body), nil)
+	var got domain.NextTopicsResponse
+	if err := json.Unmarshal([]byte(gotBody), &got); err != nil {
+		t.Fatal(err)
+	}
+	if resp.StatusCode != http.StatusOK || got.Total != 1 || len(got.Topics) != 1 || got.Topics[0].Name != last {
+		t.Fatalf("status=%d body=%s, want 200 with only %q", resp.StatusCode, gotBody, last)
 	}
 }

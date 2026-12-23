@@ -15,6 +15,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/Victoroide/axiom-engine/internal/config"
 	"github.com/Victoroide/axiom-engine/internal/domain"
 	"github.com/Victoroide/axiom-engine/internal/graph"
 	"github.com/Victoroide/axiom-engine/internal/service"
@@ -398,7 +399,7 @@ func GraphCanServe(g *graph.InMemoryGraph, req domain.AdaptivePlanRequest) bool 
 	if _, err := service.ValidateTopics("failed_topics", req.FailedTopics, 10, g); err != nil {
 		return false
 	}
-	if _, err := service.ValidateMasteredTopics("mastered_topics", req.MasteredTopics, req.FailedTopics, 100, g); err != nil {
+	if _, err := service.ValidateMasteredTopics("mastered_topics", req.MasteredTopics, req.FailedTopics, config.DefaultMaxMasteredTopics, g); err != nil {
 		return false
 	}
 	return true

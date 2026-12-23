@@ -5,13 +5,16 @@ import (
 	"strconv"
 )
 
+// DefaultMaxMasteredTopics is the default maximum unique mastered topics per request.
+const DefaultMaxMasteredTopics = 500
+
 // Mastery limits the learner history accepted by the service.
 type Mastery struct {
 	MaxTopics int
 }
 
 func loadMastery(getenv func(string) string, c *Config) error {
-	c.Mastery.MaxTopics = 100
+	c.Mastery.MaxTopics = DefaultMaxMasteredTopics
 	if value := getenv("MAX_MASTERED_TOPICS"); value != "" {
 		n, err := strconv.Atoi(value)
 		if err != nil || n <= 0 {
