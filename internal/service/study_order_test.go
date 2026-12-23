@@ -1,11 +1,9 @@
 package service
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -23,26 +21,8 @@ import (
 // pipeline, and its planner returns the whole curriculum in any order.
 func TestStudyOrderIsTheOrderOfThePlanProperty(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
-		n := rapid.IntRange(2, 12).Draw(t, "nodes")
-		names := make([]string, n)
-		tuples := make([]domain.GraphTuple, 0)
-		for i := range n {
-			names[i] = fmt.Sprintf("Node %d", i)
-			for j := range i {
-				if j == 0 || rapid.Bool().Draw(t, "edge") {
-					relation := rapid.SampledFrom([]string{"depends_on", "is_a"}).Draw(t, "relation")
-					tuples = append(tuples, domain.GraphTuple{Subject: names[i], Relation: relation, Object: names[j]})
-				}
-			}
-		}
-		data, err := json.Marshal(rapid.Permutation(tuples).Draw(t, "tuples"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		g, err := graph.Decode(bytes.NewReader(data))
-		if err != nil {
-			t.Fatal(err)
-		}
+		names, g := drawCurriculum(t, 12)
+		n := len(names)
 		shuffled := rapid.Permutation(names).Draw(t, "topics")
 		count := rapid.IntRange(1, n).Draw(t, "failed")
 		failed := shuffled[:count]

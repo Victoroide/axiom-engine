@@ -102,28 +102,37 @@ func TestValidateGraphOrderProperty(t *testing.T) {
 	})
 }
 
+// drawCurriculum returns two to most topics and a curriculum in which all of
+// them except the first have prerequisites.
+func drawCurriculum(t *rapid.T, most int) ([]string, *graph.InMemoryGraph) {
+	n := rapid.IntRange(2, most).Draw(t, "nodes")
+	names := make([]string, n)
+	tuples := make([]domain.GraphTuple, 0)
+	for i := range n {
+		names[i] = fmt.Sprintf("Node %d", i)
+		for j := range i {
+			if j == 0 || rapid.Bool().Draw(t, "edge") {
+				relation := rapid.SampledFrom([]string{"depends_on", "is_a"}).Draw(t, "relation")
+				tuples = append(tuples, domain.GraphTuple{Subject: names[i], Relation: relation, Object: names[j]})
+			}
+		}
+	}
+	data, err := json.Marshal(rapid.Permutation(tuples).Draw(t, "tuples"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	g, err := graph.Decode(bytes.NewReader(data))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return names, g
+}
+
 // The model decides which items a plan has, never their order.
 func TestPlanOrderIgnoresTheReplyProperty(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
-		n := rapid.IntRange(2, 9).Draw(t, "nodes")
-		names := make([]string, n)
-		tuples := make([]domain.GraphTuple, 0)
-		for i := range n {
-			names[i] = fmt.Sprintf("Node %d", i)
-			for j := range i {
-				if j == 0 || rapid.Bool().Draw(t, "edge") {
-					tuples = append(tuples, domain.GraphTuple{Subject: names[i], Relation: "depends_on", Object: names[j]})
-				}
-			}
-		}
-		data, err := json.Marshal(rapid.Permutation(tuples).Draw(t, "tuples"))
-		if err != nil {
-			t.Fatal(err)
-		}
-		g, err := graph.Decode(bytes.NewReader(data))
-		if err != nil {
-			t.Fatal(err)
-		}
+		names, g := drawCurriculum(t, 9)
+		n := len(names)
 		shuffled := rapid.Permutation(names).Draw(t, "topics")
 		failedCount := rapid.IntRange(1, min(3, n)).Draw(t, "failed")
 		failed := shuffled[:failedCount]

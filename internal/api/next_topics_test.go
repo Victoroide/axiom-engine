@@ -55,9 +55,9 @@ type reply struct {
 	Header     http.Header
 }
 
-func postNextTopics(t *testing.T, app *fiber.App, body string, headers map[string]string) (reply, string) {
+func post(t *testing.T, app *fiber.App, path, body string, headers map[string]string) (reply, string) {
 	t.Helper()
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, nextTopicsPath, strings.NewReader(body))
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	for k, v := range headers {
 		req.Header.Set(k, v)
@@ -105,7 +105,7 @@ func TestNextTopicsRoute(t *testing.T) {
 		{"unknown target topic", `{"target_topics":["Nope"]}`, 422, ""},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			resp, body := postNextTopics(t, app, tc.body, nil)
+			resp, body := post(t, app, nextTopicsPath, tc.body, nil)
 			if resp.StatusCode != tc.status {
 				t.Fatalf("status=%d, want %d: %s", resp.StatusCode, tc.status, body)
 			}
@@ -141,7 +141,7 @@ func TestNextTopicsErrorEnvelopes(t *testing.T) {
 		{"wrong type", `{"limit":"5"}`, "invalid_request_body", "request body must match the JSON schema", 400},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			resp, body := postNextTopics(t, app, tc.body, nil)
+			resp, body := post(t, app, nextTopicsPath, tc.body, nil)
 			var got domain.ErrorResponse
 			if err := json.Unmarshal([]byte(body), &got); err != nil {
 				t.Fatal(err)
@@ -225,8 +225,8 @@ func TestNextTopicsIgnoresIdempotencyKey(t *testing.T) {
 	app := build()
 	// A key that the plan route would reject, and one it would replay.
 	for _, key := range []string{"same-key", strings.Repeat("k", 300), "bad key\u00e9"} {
-		first, firstBody := postNextTopics(t, app, `{"limit":1}`, map[string]string{"Idempotency-Key": key})
-		second, secondBody := postNextTopics(t, app, `{"limit":2}`, map[string]string{"Idempotency-Key": key})
+		first, firstBody := post(t, app, nextTopicsPath, `{"limit":1}`, map[string]string{"Idempotency-Key": key})
+		second, secondBody := post(t, app, nextTopicsPath, `{"limit":2}`, map[string]string{"Idempotency-Key": key})
 		if first.StatusCode != http.StatusOK || second.StatusCode != http.StatusOK {
 			t.Fatalf("key %q: statuses %d and %d: %s %s", key, first.StatusCode, second.StatusCode, firstBody, secondBody)
 		}
@@ -321,7 +321,7 @@ func TestNextTopicsExampleCurriculumMastered(t *testing.T) {
 	}
 	cfg, _ := nextTopicsApp(t, nil, io.Discard)
 	app := server.New(cfg, server.Dependencies{Graph: g, Logger: slog.New(slog.NewJSONHandler(io.Discard, nil))})
-	resp, gotBody := postNextTopics(t, app, string(body), nil)
+	resp, gotBody := post(t, app, nextTopicsPath, string(body), nil)
 	var got domain.NextTopicsResponse
 	if err := json.Unmarshal([]byte(gotBody), &got); err != nil {
 		t.Fatal(err)
