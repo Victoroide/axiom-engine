@@ -38,6 +38,7 @@ type providerFixture struct {
 	mode                    string
 	beforeStartNotification func()
 	editReply               func(map[string]any)
+	refuseOptions           bool
 }
 
 type providerRequest struct{ body, headers, target string }
@@ -110,11 +111,11 @@ func (f *providerFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Req
 	path, header, headerValue := "/v1/chat/completions", "Authorization", "Bearer "+f.settings.APIKey
 	switch f.settings.Provider {
 	case "aws-bedrock":
-		path, headerValue = "/model/"+fixtureModel+"/converse", ""
+		path, headerValue = "/model/"+f.settings.Model+"/converse", ""
 	case "anthropic":
 		path, header, headerValue = "/v1/messages", "X-API-Key", f.settings.APIKey
 	case "google-ai":
-		path, header, headerValue = "/v1beta/models/"+fixtureModel+":generateContent", "X-Goog-Api-Key", f.settings.APIKey
+		path, header, headerValue = "/v1beta/models/"+f.settings.Model+":generateContent", "X-Goog-Api-Key", f.settings.APIKey
 	case "ollama":
 		headerValue = ""
 	}
@@ -142,6 +143,12 @@ func (f *providerFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Req
 	f.requests = append(f.requests, providerRequest{body: string(body), headers: headers.String(), target: r.URL.RequestURI()})
 	mode, beforeStartNotification, editReply := f.mode, f.beforeStartNotification, f.editReply
 	f.mu.Unlock()
+	if f.refuseOptions && refusedOption(f.settings.Provider, body) {
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusBadRequest)
+		_, _ = io.WriteString(w, `{"error":{"type":"invalid_request_error","message":"Unsupported parameter"}}`)
+		return
+	}
 	switch mode {
 	case "hang":
 		if beforeStartNotification != nil {
@@ -194,6 +201,22 @@ func (f *providerFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Req
 		return
 	}
 	f.reply(w, r, mode, body)
+}
+
+// refusedOption reports an option that current OpenAI and Anthropic models
+// answer with HTTP 400. Anthropic models have the same rule on Bedrock.
+func refusedOption(provider string, body []byte) bool {
+	var request struct {
+		MaxTokens       any `json:"max_tokens"`
+		Temperature     any `json:"temperature"`
+		InferenceConfig struct {
+			Temperature any `json:"temperature"`
+		} `json:"inferenceConfig"`
+	}
+	if json.Unmarshal(body, &request) != nil {
+		return true
+	}
+	return provider == "openai" && request.MaxTokens != nil || request.Temperature != nil || request.InferenceConfig.Temperature != nil
 }
 
 func (f *providerFixture) reply(w http.ResponseWriter, r *http.Request, mode string, body []byte) {
