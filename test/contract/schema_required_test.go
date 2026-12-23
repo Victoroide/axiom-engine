@@ -206,7 +206,7 @@ func TestSchemaResponseRequiredFields(t *testing.T) {
 
 // acceptedByCode reads the values the service accepts from its own source:
 // the learning styles from the switch in validateRequest and the resource types
-// per learning style from allowedResourceType.
+// per learning style from ResourceTypeFits.
 func acceptedByCode(t *testing.T) (styles []string, kinds map[string][]string) {
 	t.Helper()
 	fset := token.NewFileSet()
@@ -253,7 +253,7 @@ func acceptedByCode(t *testing.T) (styles []string, kinds map[string][]string) {
 		}
 	}
 	kinds = map[string][]string{}
-	ast.Inspect(function("../../internal/service/output.go", "allowedResourceType"), func(n ast.Node) bool {
+	ast.Inspect(function("../../internal/domain/resource.go", "ResourceTypeFits"), func(n ast.Node) bool {
 		clause, ok := n.(*ast.CaseClause)
 		if !ok || len(clause.List) == 0 {
 			return true
