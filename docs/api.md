@@ -458,7 +458,7 @@ Emitted as each topic completes downstream generation. Completion order reflects
 
 ```text
 event: topic
-data: {"topic":"Recursion","index":0,"items_generated":1}
+data: {"topic":"Recursion","index":0,"items_generated":2}
 
 ```
 
@@ -468,7 +468,7 @@ Emitted on successful completion after all topics are processed, merged, sanitiz
 
 ```text
 event: plan
-data: {"student_id":"student-42","course_id":"cs101","items":[{"topic":"Functions","priority":1,"prerequisite_chain":[],"explanation":"Understanding functions is fundamental.","resources":[]}],"_meta":{"subgraph_tuples":3,"topics_processed":1,"items_generated":1,"items_after_validation":1,"items_dropped":0,"llm_latency_ms":900,"total_latency_ms":920}}
+data: {"student_id":"student-42","course_id":"cs101","items":[{"topic":"Functions","priority":1,"prerequisite_chain":[],"explanation":"Understanding functions is fundamental.","resources":[]},{"topic":"Recursion","priority":2,"prerequisite_chain":["Functions"],"explanation":"Recursion solves a problem through smaller cases of itself.","resources":[]}],"_meta":{"subgraph_tuples":3,"topics_processed":1,"items_generated":2,"items_after_validation":2,"items_dropped":0,"llm_latency_ms":900,"total_latency_ms":920}}
 
 ```
 
