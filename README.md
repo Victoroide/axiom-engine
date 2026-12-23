@@ -411,7 +411,7 @@ From an extracted archive, load the bundled library using the [archive setup](#r
 
 For a source build, copy `scripts/axiom-server-launch` beside the built `axiom-server` in `bin/`. Set `BAML_LIBRARY_PATH` to the full path of the library that `make native-baml` writes there (`libbaml_cffi.dylib` on macOS, `libbaml_cffi.so` on Linux) and `BAML_LIBRARY_DISABLE_DOWNLOAD=true`. Then run the launcher from that directory.
 
-The server exposes the tools `generate_study_plan`, `get_cognitive_graph`, `get_next_topics`, `list_topics` and `get_topic_path` over JSON-RPC.
+The server exposes the tools `generate_study_plan`, `get_cognitive_graph`, `get_next_topics`, `get_study_order`, `list_topics` and `get_topic_path` over JSON-RPC.
 
 To enable OpenTelemetry tracing in MCP mode, set `TRACING_ENABLED=true` and configure the exporter endpoint:
 

@@ -36,13 +36,18 @@ func TestGraphReloadStreamableHTTP(t *testing.T) {
 	client := connectStreamableClient(t, server.URL, server.Client())
 	assertPath := func(root, other string) {
 		t.Helper()
-		result, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "get_topic_path", Arguments: TopicPathInput{Topic: "Recursion"}})
-		if err != nil {
-			t.Fatal(err)
-		}
-		data, err := json.Marshal(result.StructuredContent)
-		if err != nil || result.IsError || !strings.Contains(string(data), root) || strings.Contains(string(data), other) {
-			t.Fatalf("tool=%+v data=%s err=%v", result, data, err)
+		for _, call := range []*mcp.CallToolParams{
+			{Name: "get_topic_path", Arguments: TopicPathInput{Topic: "Recursion"}},
+			{Name: "get_study_order", Arguments: StudyOrderInput{TargetTopics: []string{"Recursion"}}},
+		} {
+			result, err := client.CallTool(t.Context(), call)
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, err := json.Marshal(result.StructuredContent)
+			if err != nil || result.IsError || !strings.Contains(string(data), root) || strings.Contains(string(data), other) {
+				t.Fatalf("%s=%+v data=%s err=%v", call.Name, result, data, err)
+			}
 		}
 	}
 	assertPath("Old Root", "New Root")

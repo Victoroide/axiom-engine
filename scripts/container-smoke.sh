@@ -405,7 +405,7 @@ docker run -d --name "$name" --network "$network" --ip "$mcp_ip" --no-healthchec
   -e "AWS_ENDPOINT_URL=http://host.docker.internal:$backend_port" \
   -e AXIOM_AUTH_MODE=verified -e "AXIOM_AUTH_ISSUER=$(fixture_value issuer)" \
   -e AXIOM_AUTH_AUDIENCE=https://api.example.test/axiom -e "AXIOM_AUTH_JWKS_URL=$(fixture_value keys_url)" \
-  -e AXIOM_AUTH_ALGORITHMS=ES256 -e AXIOM_TENANT_QUOTA_ENABLED=true -e AXIOM_TENANT_QUOTA_MAX=4 \
+  -e AXIOM_AUTH_ALGORITHMS=ES256 -e AXIOM_TENANT_QUOTA_ENABLED=true -e AXIOM_TENANT_QUOTA_MAX=5 \
   -e "REDIS_URL=redis://host.docker.internal:$(fixture_value redis_port)" -e RATE_LIMIT_MAX=100 \
   -e "MCP_PUBLIC_URL=$mcp_url" -e "MCP_BIND_ADDR=$mcp_ip:8443" \
   -e METRICS_ENABLED=true -e "MCP_METRICS_ADDR=$mcp_ip:9090" \
@@ -446,7 +446,7 @@ python3 -I - "$smoke_dir/mcp-body.json" <<'PY'
 import json
 import sys
 tools = {tool['name'] for tool in json.load(open(sys.argv[1]))['result']['tools']}
-assert tools == {'generate_study_plan', 'get_cognitive_graph', 'list_topics', 'get_topic_path', 'get_next_topics'}, tools
+assert tools == {'generate_study_plan', 'get_cognitive_graph', 'list_topics', 'get_topic_path', 'get_next_topics', 'get_study_order'}, tools
 PY
 mcp_call "$full" tools/list '' '' --header 'Origin: https://evil.example'
 expect_mcp 403
@@ -478,6 +478,16 @@ assert not result.get('isError'), result
 content = result['structuredContent']
 assert [topic['name'] for topic in content['topics']] == ['Abstract Classes', 'Inheritance'], content
 assert content['total'] == 2, content
+PY
+mcp_call "$graph_only" tools/call get_study_order '"name":"get_study_order","arguments":{"target_topics":["Interfaces"],"mastered_topics":["Variables","Objects"]}'
+expect_mcp 200
+python3 -I - "$smoke_dir/mcp-body.json" <<'PY'
+import json
+import sys
+result = json.load(open(sys.argv[1]))['result']
+assert not result.get('isError'), result
+order = [topic['name'] for topic in result['structuredContent']['topics']]
+assert order == ['Classes', 'Abstract Classes', 'Interfaces'], order
 PY
 mcp_call "$full" tools/call list_topics '"name":"list_topics","arguments":{}'
 expect_mcp 429

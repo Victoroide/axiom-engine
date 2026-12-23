@@ -24,6 +24,7 @@ func TestOutputSchemas(t *testing.T) {
 		"list_topics":         &domain.TopicsResponse{},
 		"get_topic_path":      &domain.TopicPathResponse{},
 		"get_next_topics":     &domain.NextTopicsResponse{},
+		"get_study_order":     &domain.StudyOrderResponse{},
 	}
 	for name, schema := range outputSchemas(t, session(t, successfulPlanner)) {
 		if answers[name] == nil {

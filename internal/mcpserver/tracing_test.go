@@ -34,7 +34,7 @@ func TestToolSpanNamesAreBounded(t *testing.T) {
 	cfg.Tracing.Enabled = true
 	cs := connectTestClient(t, New(cfg, graph.NewInMemoryGraph(), plannerFunc(successfulPlanner), slog.New(slog.NewJSONHandler(io.Discard, nil)), "test-version"))
 	const chosen = "tool-chosen-by-the-caller"
-	for _, name := range []string{"get_next_topics", chosen} {
+	for _, name := range []string{"get_next_topics", "get_study_order", chosen} {
 		// The call to the unknown tool fails; only its span matters.
 		_, _ = cs.CallTool(t.Context(), &mcp.CallToolParams{Name: name, Arguments: map[string]any{}})
 	}
@@ -45,7 +45,7 @@ func TestToolSpanNamesAreBounded(t *testing.T) {
 		}
 	}
 	slices.Sort(names)
-	if want := []string{"tools/call get_next_topics", "tools/call unmatched"}; !slices.Equal(names, want) {
+	if want := []string{"tools/call get_next_topics", "tools/call get_study_order", "tools/call unmatched"}; !slices.Equal(names, want) {
 		t.Fatalf("tool spans = %v, want %v", names, want)
 	}
 }
