@@ -96,6 +96,8 @@ With [shared tenant quotas](configuration.md#shared-tenant-quotas) enabled:
 - `Idempotency-Key`: Optional request header on `POST /api/v1/adaptive-plan` containing 1 to 255 visible ASCII characters (`0x21`–`0x7E`) for idempotent execution and response replay.
 - `Idempotent-Replayed`: Response header with value `true` when an adaptive plan response is served from the idempotency cache instead of newly generated.
 
+With `CORS_ALLOWED_ORIGINS`, a page of an allowed origin can read `X-Request-ID`, `Retry-After`, `WWW-Authenticate`, `X-RateLimit-Limit`, `X-RateLimit-Remaining`, `X-RateLimit-Reset` and `Idempotent-Replayed`, besides the headers that browsers always show, such as `Content-Type`.
+
 ---
 
 ## Error Envelope
@@ -251,7 +253,7 @@ Supplying `Idempotency-Key` enables replay of successful HTTP 200 responses for 
 
 - **Namespaces**: Verified mode checks `plan:generate` on every request and keys replay by a versioned digest of issuer, tenant, and caller; a replacement token for the same principal can replay an existing response if it retains `plan:generate`. Shared mode uses the presented credential digest in either header. Disabled authentication uses one anonymous namespace. Each mode uses separate entries in memory or Redis.
 - **Replay behaviour**: Repeat requests in the same namespace with the same key and exact body bytes replay the original status, body, and `Content-Type` with `Idempotent-Replayed: true`, a fresh `X-Request-ID`, and fresh rate-limit headers. Only HTTP 200 responses are cached, and TTL starts on completion.
-- **Conflicts and mismatches**: A body mismatch returns HTTP 422 `idempotency_key_mismatch`. A matching request in progress returns HTTP 409 `idempotency_key_in_progress` with `Retry-After: 1`. CORS allows `Idempotency-Key` and exposes `Idempotent-Replayed`.
+- **Conflicts and mismatches**: A body mismatch returns HTTP 422 `idempotency_key_mismatch`. A matching request in progress returns HTTP 409 `idempotency_key_in_progress` with `Retry-After: 1`. CORS allows `Idempotency-Key`.
 - **Stored fields**: New replay records store plan items and metadata; the server restores `student_id` and `course_id` from the authorized retry after matching its body fingerprint. Earlier Redis records keep their original response fields until their existing TTL expires.
 
 #### Validation Rules
