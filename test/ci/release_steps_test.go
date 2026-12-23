@@ -190,6 +190,48 @@ func TestPublishedNotesOfALongChangelog(t *testing.T) {
 	}
 }
 
+// A release that stopped can run again after a newer version is published: its
+// commit cannot have the notes of a tag that came later.
+func TestReleaseNotesCheckOfAnOlderTag(t *testing.T) {
+	run := loadWorkflow(t, "release.yml").Jobs["verify"].named(t, "Check release notes").Run
+	dir, environ, git := newRepository(t)
+	if err := os.CopyFS(filepath.Join(dir, "scripts"), os.DirFS(repoPath("scripts"))); err != nil {
+		t.Fatal(err)
+	}
+	const first, second = "## [1.0.0] - 2026-01-01\n\n- First.\n", "## [1.1.0] - 2026-01-02\n\n- Second.\n\n"
+	commit := func(changelog string, tags ...string) {
+		t.Helper()
+		if err := os.WriteFile(filepath.Join(dir, "CHANGELOG.md"), []byte(changelog), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		git("add", ".")
+		git("commit", "-q", "-m", "changelog")
+		for _, tag := range tags {
+			git("tag", tag)
+		}
+	}
+	check := func(tag string) (string, error) {
+		cmd := exec.CommandContext(t.Context(), "bash", "--noprofile", "--norc", "-eo", "pipefail")
+		cmd.Dir, cmd.Stdin = dir, strings.NewReader(run)
+		cmd.Env = append(slices.Clone(environ), "PUBLISH=false", "RELEASE_REF=refs/tags/"+tag)
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	commit(first, "v1.0.0")
+	commit(second+first, "v1.1.0")
+	for _, tag := range []string{"v1.1.0", "v1.0.0"} {
+		git("checkout", "-q", tag)
+		if out, err := check(tag); err != nil {
+			t.Errorf("%s: %v\n%s", tag, err, out)
+		}
+	}
+	git("checkout", "-q", "v1.1.0")
+	commit("## [1.2.0] - 2026-01-03\n\n- Third.\n\n"+second+strings.Replace(first, "First", "Changed later", 1), "v1.2.0")
+	if out, err := check("v1.2.0"); err == nil || !strings.Contains(out, "+- Changed later.") {
+		t.Errorf("changed notes of an older tag: err = %v\n%s", err, out)
+	}
+}
+
 // The step that decides whether a run publishes, in a repository with a commit
 // on main and one beside it.
 func TestReleasePublishesOnlyTagsOnMain(t *testing.T) {
