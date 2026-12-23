@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"net/http"
+	"net/http/httptest"
 	"reflect"
 	"slices"
 	"strconv"
@@ -111,6 +112,73 @@ func openCircuit(t *testing.T, svc *ReasoningService, planner *timedPlanner) {
 	planner.mu.Lock()
 	planner.started = 0
 	planner.mu.Unlock()
+}
+
+// TestTimeoutsOpenCircuit covers model timeouts below and above the shortest
+// window. Calls longer than the window would never count.
+func TestTimeoutsOpenCircuit(t *testing.T) {
+	for _, timeout := range []time.Duration{5 * time.Second, 15 * time.Second, time.Minute} {
+		t.Run(timeout.String(), func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				planner := &timedPlanner{callTime: time.Hour}
+				svc := newTimedService(planner, Options{LLMTimeout: timeout})
+				var plans sync.WaitGroup
+				for range 3 {
+					plans.Go(func() {
+						if _, err := svc.GeneratePlan(t.Context(), request("Recursion")); !errors.Is(err, context.DeadlineExceeded) {
+							t.Errorf("plan without an answer returned %v", err)
+						}
+					})
+				}
+				plans.Wait()
+				if _, err := svc.GeneratePlan(t.Context(), request("Recursion")); !errors.Is(err, ErrCircuitOpen) || planner.calls() != 3 {
+					t.Errorf("after 3 timeouts: error %v, calls %d", err, planner.calls())
+				}
+			})
+		})
+	}
+}
+
+// TestTimeoutsOneAfterAnotherOpenCircuit covers a service with one plan at a
+// time. The outage can start anywhere in a window, whose end discards at most
+// the failures before it, so the sixth plan is the last that reaches the provider.
+// Scrapes of the metrics during the calls must not move the window.
+func TestTimeoutsOneAfterAnotherOpenCircuit(t *testing.T) {
+	for _, timeout := range []time.Duration{15 * time.Second, time.Minute} {
+		for healthy := time.Duration(0); healthy <= 4*timeout; healthy += timeout / 5 {
+			t.Run(fmt.Sprintf("%v after %v", timeout, healthy), func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					planner := &timedPlanner{}
+					recorder := metrics.New()
+					svc := newTimedService(planner, Options{LLMTimeout: timeout, Metrics: recorder})
+					go func() {
+						for {
+							select {
+							case <-t.Context().Done():
+								return
+							case <-time.After(timeout / 7):
+								recorder.Handler().ServeHTTP(httptest.NewRecorder(), httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/metrics", http.NoBody))
+							}
+						}
+					}()
+					if _, err := svc.GeneratePlan(t.Context(), request("Recursion")); err != nil {
+						t.Fatal(err)
+					}
+					time.Sleep(healthy)
+					planner.callTime = time.Hour
+					for range 6 {
+						if _, err := svc.GeneratePlan(t.Context(), request("Recursion")); errors.Is(err, ErrCircuitOpen) {
+							break
+						}
+						time.Sleep(timeout / 3)
+					}
+					if state := svc.breaker.State(); state == gobreaker.StateClosed {
+						t.Errorf("circuit is %v after %d calls without an answer", state, planner.calls()-1)
+					}
+				})
+			})
+		}
+	}
 }
 
 // passOpenPeriod sleeps until the circuit accepts probes.
@@ -499,7 +567,7 @@ func TestLaterTopicCountsOnlyAtModelTimeout(t *testing.T) {
 						return nil, ctx.Err()
 					}
 				}), Options{LLMTimeout: modelTimeout, MaxFailedTopics: 10})
-				probeSlots := breakerSettings(svc.logger)
+				probeSlots := breakerSettings(svc.logger, svc.llmTimeout)
 				probeSlots.Timeout = time.Nanosecond
 				probeSlots.ReadyToTrip = func(c gobreaker.Counts) bool { return c.TotalFailures == 3 }
 				probeSlots.OnStateChange = nil
@@ -625,7 +693,7 @@ func TestFirstTopicsOfHangingProviderCount(t *testing.T) {
 				const permits = 4
 				svc := newTimedService(&timedPlanner{callTime: time.Hour}, Options{MaxConcurrency: permits})
 				failures := 0
-				settings := breakerSettings(svc.logger)
+				settings := breakerSettings(svc.logger, svc.llmTimeout)
 				settings.ReadyToTrip = func(c gobreaker.Counts) bool {
 					failures = int(c.TotalFailures)
 					return false
