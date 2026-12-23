@@ -40,4 +40,30 @@ func TestCoverageReportCLIDeterministic(t *testing.T) {
 			t.Fatal("unsupported format must not write a report")
 		}
 	})
+
+	for name, extra := range map[string]struct {
+		args []string
+		want string
+	}{
+		"stray argument": {append([]string{"markdown"}, args("json")...), `unexpected argument "markdown"`},
+		"unknown flag":   {[]string{"-formt", "json"}, "flag provided but not defined: -formt"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var output bytes.Buffer
+			err := run(extra.args, &output)
+			if err == nil || !strings.HasPrefix(err.Error(), extra.want) || !strings.Contains(err.Error(), "Usage of coverage-report:") {
+				t.Fatalf("error = %v, want %s and the usage text", err, extra.want)
+			}
+			if output.Len() != 0 {
+				t.Fatal("refused arguments must not write a report")
+			}
+		})
+	}
+}
+
+func TestCoverageReportHelp(t *testing.T) {
+	var out bytes.Buffer
+	if err := run([]string{"-h"}, &out); err != nil || !strings.Contains(out.String(), "-crosswalk") {
+		t.Fatalf("help: err=%v output=%q", err, out.String())
+	}
 }

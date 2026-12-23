@@ -12,7 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
-- Refuse repeated and misspelled keys in the files of the evaluation tools under `evaluation/`, where a second `critical_error` or `disputes` could hide the first, and name the file and the place in the error.
+- Refuse repeated and misspelled keys in the files of the evaluation tools under `evaluation/`, where a second `critical_error` or `disputes` could hide the first, and name the file and the place in the error. `coverage-report` also refuses a stray argument, which made it ignore all flags after it.
 
 ## [0.5.0] - 2026-12-22
 
