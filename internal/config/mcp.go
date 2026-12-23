@@ -1,10 +1,6 @@
 package config
 
-import (
-	"fmt"
-	"slices"
-	"time"
-)
+import "slices"
 
 // LoadMCP loads shared runtime settings without validating HTTP-only settings.
 func LoadMCP(getenv func(string) string) (Config, error) {
@@ -26,12 +22,8 @@ func LoadMCP(getenv func(string) string) (Config, error) {
 	if err != nil {
 		return Config{}, err
 	}
-	if value := getenv("SHUTDOWN_TIMEOUT"); value != "" {
-		timeout, err := time.ParseDuration(value)
-		if err != nil || timeout <= 0 {
-			return Config{}, fmt.Errorf("SHUTDOWN_TIMEOUT must be a positive duration")
-		}
-		c.ShutdownTimeout = timeout
+	if err := setDuration(getenv, "SHUTDOWN_TIMEOUT", &c.ShutdownTimeout, false); err != nil {
+		return Config{}, err
 	}
 	return c, nil
 }
