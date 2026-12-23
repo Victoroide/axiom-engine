@@ -137,7 +137,9 @@ func sendsTemperature(cfg config.LLM) bool {
 
 func clientOptions(cfg config.LLM) map[string]any {
 	opts := map[string]any{"model": cfg.Model}
-	reason := "length"
+	// The native client returns what it can read of an unfinished reply, so only a
+	// normal end passes, and a missing finish reason except on Bedrock.
+	const complete = "finish_reason_allow_list"
 	switch cfg.Provider {
 	case "aws-bedrock":
 		if cfg.BedrockRegion != "" {
@@ -148,20 +150,24 @@ func clientOptions(cfg config.LLM) map[string]any {
 			inference["temperature"] = plannerTemperature
 		}
 		opts["inference_configuration"] = inference
-		reason = "max_tokens"
+		opts[complete] = []string{"end_turn", "stop_sequence"}
 	case "google-ai":
 		opts["generationConfig"] = map[string]any{"maxOutputTokens": cfg.OutputTokens(), "temperature": plannerTemperature}
-		reason = "MAX_TOKENS"
+		opts[complete] = []string{"STOP"}
 	case "openai":
 		opts["max_completion_tokens"] = cfg.OutputTokens()
+		opts[complete] = []string{"stop"}
 	case "anthropic":
 		opts["max_tokens"] = cfg.OutputTokens()
-		reason = "max_tokens"
+		opts[complete] = []string{"end_turn", "stop_sequence"}
 	default:
 		opts["max_tokens"] = cfg.OutputTokens()
 		opts["temperature"] = plannerTemperature
+		// Compatible servers have several names for a normal end. These are max_tokens
+		// and the other ends that OpenAI, Mistral, DeepSeek and vLLM document, except
+		// tool calls, which no request asks for.
+		opts["finish_reason_deny_list"] = []string{"length", "max_tokens", "content_filter", "model_length", "error", "insufficient_system_resource", "abort", "aborted", "repetition"}
 	}
-	opts["finish_reason_deny_list"] = []string{reason}
 	if cfg.BaseURL != "" {
 		opts["base_url"] = cfg.BaseURL
 	}

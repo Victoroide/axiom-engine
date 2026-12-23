@@ -23,6 +23,7 @@ const (
 	ReasonConnection      = "connection"
 	ReasonCredentials     = "credentials"
 	ReasonTokenLimit      = "token_limit"
+	ReasonUnfinishedReply = "unfinished_reply"
 	ReasonUnreadableReply = "unreadable_reply"
 )
 

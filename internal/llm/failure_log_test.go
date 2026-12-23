@@ -91,7 +91,8 @@ func TestPlannerFailureLogAcceptance(t *testing.T) {
 		{name: "openai 500", setup: openAI(500, errBody), outcome: "unavailable", status: 500, httpStatus: 502, errCode: "bad_gateway"},
 		{name: "finish length", setup: openAI(200, completionResponse("openai-generic", `{"items":[{"topic":"Rec `+bodyMarker+" "+replyMarker, "length", false)), outcome: "invalid_output", reason: "token_limit", httpStatus: 502, errCode: "bad_gateway"},
 		{name: "prose refusal", setup: openAI(200, completionResponse("openai-generic", "Sorry, I cannot help. "+bodyMarker+" "+replyMarker, "stop", false)), outcome: "invalid_output", reason: "unreadable_reply", httpStatus: 502, errCode: "bad_gateway"},
-		{name: "content_filter", setup: openAI(200, filtered), outcome: "invalid_output", reason: "unreadable_reply", httpStatus: 502, errCode: "bad_gateway"},
+		{name: "content_filter", setup: openAI(200, filtered), outcome: "invalid_output", reason: "unfinished_reply", httpStatus: 502, errCode: "bad_gateway"},
+		{name: "content_filter after text", setup: openAI(200, completionResponse("openai-generic", `{"items":[{"topic":"Rec `+bodyMarker+" "+replyMarker, "content_filter", false)), outcome: "invalid_output", reason: "unfinished_reply", httpStatus: 502, errCode: "bad_gateway"},
 		{name: "openai refused", setup: func(t *testing.T) config.LLM {
 			return config.LLM{Provider: "openai-generic", Model: fixtureModel, BaseURL: "http://" + closedAddr(t) + "/v1/" + bodyMarker, APIKey: headerMarker + "-" + replyMarker}
 		}, outcome: "unavailable", reason: "connection", httpStatus: 502, errCode: "bad_gateway"},
