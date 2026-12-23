@@ -123,7 +123,7 @@ func TestStreamableHTTPCloseResponseCancelsWork(t *testing.T) {
 			return next(ctx, method, req)
 		}
 	})
-	srv := httptest.NewServer(streamableHTTPHandler(s, logger, cfg.WriteTimeout, false))
+	srv := httptest.NewServer(streamableHTTPHandler(s, logger, cfg, false))
 	t.Cleanup(srv.Close)
 	const method, name = "tools/call", "generate_study_plan"
 	message := streamableMessage(method, julyProtocol, `{"name":"generate_study_plan","arguments":{"failed_topics":["Recursion"],"vark_profile":"visual"}}`)
@@ -259,7 +259,7 @@ func TestStreamableHTTPGraphWorkCancels(t *testing.T) {
 					return result, err
 				}
 			})
-			srv := httptest.NewServer(streamableHTTPHandler(s, logger, cfg.WriteTimeout, true))
+			srv := httptest.NewServer(streamableHTTPHandler(s, logger, cfg, true))
 			t.Cleanup(srv.Close)
 			client := connectStreamableClient(t, srv.URL, srv.Client())
 			req := streamableRequest(t, srv.URL, "tools/call", tc.name, streamableMessage("tools/call", julyProtocol, fmt.Sprintf(`{"name":%q,"arguments":%s}`, tc.name, tc.args)))

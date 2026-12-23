@@ -92,7 +92,13 @@ A denial by either budget returns HTTP 429 with `Retry-After`. Unavailable stora
 
 #### Limits
 
-Bodies are read after authentication up to 4 MiB under the 10-second read timeout; a larger body receives HTTP 413, and a stalled body receives HTTP 408. Each tool call is bounded by `REQUEST_TIMEOUT` and then returns a `gateway_timeout` [tool error](#tool-error-handling). Response writes are bounded by `REQUEST_TIMEOUT + 10s`. A client closing its request cancels only that request's reasoning.
+Bodies are read after authentication under the 10-second read timeout; a body that stalls below the limit receives HTTP 408.
+
+The body limit follows from the topic limits: 64 KiB plus 1,539 bytes for each topic that `MAX_FAILED_TOPICS` and `MAX_MASTERED_TOPICS` allow together, and never more than 4 MiB. With the defaults it is 850,426 bytes. For up to 2,682 topics, a request fits if it names each topic once, written as in `list_topics`, and the rest stays within 64 KiB. The script of the names and the JSON escaping do not matter. A larger body receives HTTP 413 with a JSON-RPC error that names the limit.
+
+The request `id` can have up to 256 bytes, counted as the body writes it, with quotes. A longer one receives HTTP 400 with the JSON-RPC error `-32600`. An error for an ID or a body that is too large has no `id`.
+
+Each tool call is bounded by `REQUEST_TIMEOUT` and then returns a `gateway_timeout` [tool error](#tool-error-handling). Response writes are bounded by `REQUEST_TIMEOUT + 10s`. A client closing its request cancels only that request's reasoning.
 
 `Accept` must allow both `application/json` and `text/event-stream`, otherwise the request receives HTTP 400. The response is JSON unless `Accept` ranks `text/event-stream` above `application/json`. The default Go client sends both with equal preference and receives JSON. Only protocol revision 2026-07-28 is supported; the `initialize` request of an older client, or a request that gives another version in both header and body, receives an unsupported-version error listing the supported revision.
 
@@ -368,7 +374,7 @@ Use the [library of your platform](deployment.md#run-an-archive) and the setting
 
 `internal/mcpserver.NewStreamableHTTPHandler` constructs an `http.Handler` for in-process use with the six curriculum tools. It accepts `POST` with `Mcp-Protocol-Version: 2026-07-28` and the corresponding JSON-RPC request metadata, returning JSON or request-scoped SSE. It allows an absent `Origin` and checks that a supplied origin matches the request scheme and host. See [MCP Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http).
 
-Reuse one handler across requests to share `LLM_MAX_CONCURRENCY` and `LLM_QUEUE_TIMEOUT`. Requests have a 4 MiB body limit. Closing a response cancels reasoning and graph traversal for that request. The fixed HTTP registry advertises tool discovery and invocation. The hosting `http.Server` owns graceful shutdown and drains active requests.
+Reuse one handler across requests to share `LLM_MAX_CONCURRENCY` and `LLM_QUEUE_TIMEOUT`. The body and the request ID have the [limits](#limits) of the remote endpoint. The handler sets no read deadline, so set `ReadTimeout` on the hosting `http.Server`. Closing a response cancels reasoning and graph traversal for that request. The fixed HTTP registry advertises tool discovery and invocation. The hosting `http.Server` owns graceful shutdown and drains active requests.
 
 Hosts managing a live curriculum can use `NewStreamableHTTPHandlerWithCurriculum` to share snapshots across the same tool registry.
 

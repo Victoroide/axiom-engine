@@ -19,6 +19,9 @@ import (
 	"github.com/Victoroide/axiom-engine/internal/domain"
 )
 
+// MaxNameRunes limits the length of a topic name.
+const MaxNameRunes = 128
+
 const (
 	maxGraphBytes  = 8 * 1024 * 1024
 	maxGraphTuples = 50_000
@@ -285,8 +288,8 @@ func (g *InMemoryGraph) validateTuple(t domain.GraphTuple) error {
 }
 
 func validNodeName(name string) error {
-	if utf8.RuneCountInString(name) > 128 {
-		return fmt.Errorf("exceeds 128 runes")
+	if utf8.RuneCountInString(name) > MaxNameRunes {
+		return fmt.Errorf("exceeds %d runes", MaxNameRunes)
 	}
 	for _, r := range name {
 		switch {

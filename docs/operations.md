@@ -253,13 +253,13 @@ The answer has the same request ID in its `X-Request-ID` header, and so have the
 
 | Status | Meaning and first check |
 |---|---|
-| 400 with a JSON-RPC error | A header disagrees with the body, the protocol version is unsupported, or the method or tool is not served. |
+| 400 with a JSON-RPC error | A header disagrees with the body, the protocol version is unsupported, the request `id` is not valid, or the method or tool is not served. |
 | 400 `invalid_request` | The credentials are malformed. Confirm the client sends one `Authorization: Bearer` header with one token and no `X-Internal-Token`. |
 | 401 with `Bearer resource_metadata=...` | No bearer token arrived. Confirm the client sends `Authorization: Bearer` and that no proxy removes it. |
 | 401 with `error="invalid_token"` | The token failed verification. See the notes below. |
 | 403 `forbidden` | The `Host` is not the public authority, or the `Origin` is repeated or missing from `MCP_ALLOWED_ORIGINS`. |
 | 403 `insufficient_scope` | The token lacks the scope named in the challenge. A discovery or listing request needs `graph:read` or `plan:generate`. |
-| 408, 413 | The body did not arrive within the read timeout or the client canceled the request (408), or the body exceeds 4 MiB (413). |
+| 408, 413 | The body did not arrive within the read timeout or the client canceled the request (408), or the body exceeds its [limit](mcp.md#limits) (413). |
 | 429 | The client IP budget or the issuer and tenant budget is spent. See the notes below. |
 | 503 | Redis could not decide (`storage.failed`), the token could not be checked (`auth.key_refresh_failed`), or the process is draining. Retry after `Retry-After`. |
 

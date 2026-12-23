@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Requests to OpenAI and Anthropic models:** Requests no longer set `temperature` for `LLM_PROVIDER=openai` and `anthropic`, and for Claude and OpenAI GPT models on Bedrock, except `gpt-oss`. Replies of these models to the same request can vary more than before. `openai` now sends the reply limit as `max_completion_tokens` instead of `max_tokens`. If `LLM_BASE_URL` points `openai` at a compatible server that does not know this field, set `LLM_PROVIDER=openai-generic`, whose requests do not change.
 - **Unfinished replies:** A plan now ends with HTTP 502 `model returned no usable item` when the provider ended the reply of the model early, for example by its content filter. Before, the caller could get HTTP 200 with a plan that was cut off. In `planner.failed`, `reason` has the new value `unfinished_reply`; some of these replies had `unreadable_reply` before. With `LLM_PROVIDER=openai` and `LLM_BASE_URL`, a complete reply must end with the finish reason `stop` or none; use `openai-generic` for a server with other names.
 - **Tool list changes:** `tools/list` over stdio and `mcp-http` now returns six tools, with `get_study_order` new. A client or contract test that counts the tools or compares the whole result needs the new list. No existing tool changes. A token with `graph:read` can also call `get_study_order` and `POST /api/v1/topics/order`.
+- **Size of MCP requests:** `mcp-http` now accepts bodies of up to 850,426 bytes with the default settings (4 MiB before) and request IDs of up to 256 bytes. A request that names every allowed topic once still fits, and the official SDKs send much shorter IDs. Only a client with a larger body has to change, for example one that repeats many topics or adds more than 64 KiB of other data: it has to send less, or you raise `MAX_MASTERED_TOPICS`, which also raises the limit, up to 4 MiB. After the upgrade, `mcp.access` shows such requests with `status` 413. See [Limits](docs/mcp.md#limits).
 
 ### Added
 
@@ -27,6 +28,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Add `warnings` to the output of `axiom-server validate-graph`, `[]` when there are none. A `similar_names` warning names two concepts that are one character apart, such as `Loop` and `Loops`, because one wrong letter splits a topic in two. The exit code stays 0, and [Similar Names](docs/knowledge-graph.md#similar-names) has the rules.
 - Add `POST /api/v1/topics/order` and the MCP tool `get_study_order`, which give the study order of a plan without calling a model. They take failed or other topics as `target_topics` and optional `mastered_topics`, and return every topic that is still to learn, each after its prerequisites. They also answer when a plan fails or is refused with `curriculum_context_too_large`. Verified mode requires `graph:read` for both, and each request uses one tenant quota unit. See the [API reference](docs/api.md#post-apiv1topicsorder).
 - Send `instructions` to MCP clients, over stdio and in `mcp-http`: a short text for the assistant on where topic names come from, which tools give the order of study without a model, and what `generate_study_plan` costs. See [Instructions for assistants](docs/mcp.md#instructions-for-assistants).
+
+### Changed
+
+- `mcp-http` derives its body limit from `MAX_FAILED_TOPICS` and `MAX_MASTERED_TOPICS` and limits the request `id` to 256 bytes. HTTP 413 now carries a JSON-RPC error that names the limit, instead of plain text.
 
 ### Fixed
 
