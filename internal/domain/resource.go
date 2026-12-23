@@ -30,12 +30,20 @@ func CleanResourceURL(raw string) (string, bool) {
 	if !validScheme || u.User != nil || !validResourceHost(u.Hostname()) {
 		return "", false
 	}
-	u.RawQuery = escapeResourceQuery(u.RawQuery)
+	// If a path or fragment also has a character to encode, String would decode the
+	// rest, so %2F would become / and the address another one.
+	if strings.Contains(u.RawPath, "%") {
+		u.RawPath = escapeURLPart(u.RawPath)
+	}
+	if strings.Contains(u.RawFragment, "%") {
+		u.RawFragment = escapeURLPart(u.RawFragment)
+	}
+	u.RawQuery = escapeURLPart(u.RawQuery)
 	cleaned := strings.ReplaceAll(u.String(), "'", "%27")
 	return cleaned, utf8.RuneCountInString(cleaned) <= 2048
 }
 
-func escapeResourceQuery(query string) string {
+func escapeURLPart(query string) string {
 	var out strings.Builder
 	const hex = "0123456789ABCDEF"
 	for i := 0; i < len(query); i++ {
