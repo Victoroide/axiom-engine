@@ -127,11 +127,7 @@ func TestMCPHTTPStartupRecordHasOnlyItsSettings(t *testing.T) {
 	if started == nil {
 		t.Fatalf("no server.started in %s", raw)
 	}
-	var got []string
-	for key := range started {
-		got = append(got, key)
-	}
-	slices.Sort(got)
+	got := slices.Sorted(maps.Keys(started))
 	want := []string{
 		"auth", "aws_region_source", "baml_version", "graph_source", "graph_tuples", "level", "llm_max_concurrency", "llm_model",
 		"llm_provider", "llm_queue_timeout", "llm_timeout", "max_failed_topics", "metrics_enabled", "msg", "rate_limit_max",

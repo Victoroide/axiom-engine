@@ -47,7 +47,7 @@ func loadServingCurriculum(cfg config.Config) (*graph.Curriculum, error) {
 	if !cfg.GraphReloadEnabled {
 		g, err := graph.Load(cfg.GraphFile)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("GRAPH_FILE: %w", err)
 		}
 		return graph.StaticCurriculum(g), nil
 	}

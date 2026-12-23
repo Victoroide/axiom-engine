@@ -160,7 +160,7 @@ func testGraphLoadParity(t *testing.T) {
 				Message string `json:"msg"`
 				Error   string `json:"error"`
 			}
-			if err := json.Unmarshal(logs, &record); err != nil || record.Message != "server.failed" || record.Error != strings.TrimSpace(stderr.String()) || !strings.Contains(record.Error, "8388608 bytes") {
+			if err := json.Unmarshal(logs, &record); err != nil || record.Message != "server.failed" || record.Error != "GRAPH_FILE: "+strings.TrimSpace(stderr.String()) || !strings.Contains(record.Error, "8388608 bytes") {
 				t.Fatalf("CLI error=%q, startup logs=%s", &stderr, logs)
 			}
 		})

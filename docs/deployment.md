@@ -514,7 +514,7 @@ In verified mode and in `axiom-server mcp-http`, each failed key refresh emits a
 ```
 
 When a termination signal initiates graceful shutdown, the server emits an `INFO` record `server.shutdown_started` containing:
-- `signal`: signal name string (`terminated` or `interrupt`).
+- `signal`: signal name string (`terminated`, `interrupt` or `hangup`).
 - `timeout`: configured shutdown budget as a Go duration string (for example, `"25s"`).
 
 ```json
@@ -568,7 +568,7 @@ To rotate shared-mode credentials without downtime:
 1. Generate a new token meeting complexity requirements (`openssl rand -hex 32`).
 2. Deploy the service with the new token configured as `AXIOM_INTERNAL_TOKEN` and the existing token configured as `AXIOM_INTERNAL_TOKEN_PREVIOUS` (see [configuration](configuration.md)).
 3. After every replica runs the new configuration, update callers to send the new token. During rotation, requests bearing either token authenticate successfully via `X-Internal-Token` or `Authorization: Bearer` (an explicit `X-Internal-Token` header takes precedence). Requests with missing or invalid credentials return HTTP 401 `unauthorized`.
-4. Before removing the previous token, check that no caller still sends it. While requests authenticate with the previous token, each replica logs `auth.previous_token_used` at WARN, with the request's `request_id`, at most once per minute per process. With `METRICS_ENABLED=true`, every such request also increments `axiom_auth_previous_token_total`.
+4. Before removing the previous token, check that no caller still sends it. While requests authenticate with the previous token, each replica logs `auth.previous_token_used` at WARN, with the request's `request_id`, at most once per minute per process. Run every replica with `LOG_LEVEL` at `warn` or lower during the rotation, because at `error` the warning never appears. With `METRICS_ENABLED=true`, every such request also increments `axiom_auth_previous_token_total`.
 5. When the counter has stopped increasing and no warning has appeared for more than a minute on every replica, remove `AXIOM_INTERNAL_TOKEN_PREVIOUS` and redeploy.
 
 ### Verified access tokens

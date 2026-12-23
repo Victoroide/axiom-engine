@@ -286,3 +286,18 @@ func TestGraphReloadValidateStillOneShot(t *testing.T) {
 		t.Fatalf("unexpected validation output: %s", out.String())
 	}
 }
+
+func TestGraphFileErrorNamesTheSetting(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "graph.json")
+	cfg := config.Config{GraphFile: path}
+	if _, err := loadServingCurriculum(cfg); err == nil || !strings.Contains(err.Error(), "GRAPH_FILE: open graph:") {
+		t.Fatalf("missing file err=%v", err)
+	}
+	replaceCurriculum(t, path, "canary-invalid-file-content")
+	if _, err := loadServingCurriculum(cfg); err == nil || !strings.Contains(err.Error(), "GRAPH_FILE: decode graph:") || strings.Contains(err.Error(), "canary-invalid-file-content") {
+		t.Fatalf("invalid file err=%v", err)
+	}
+	if _, err := loadServingCurriculum(config.Config{}); err != nil {
+		t.Fatalf("embedded graph err=%v", err)
+	}
+}
