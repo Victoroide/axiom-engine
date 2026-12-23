@@ -49,20 +49,20 @@ Where to start:
 
 ## Installation
 
-The examples use version 0.8.0. Replace it with the release you install.
+The examples use version 0.9.0. Replace it with the release you install.
 
 ### Container Image
 
 Multi-architecture container images (`linux/amd64` and `linux/arm64`) are published to GitHub Packages at `ghcr.io/victoroide/axiom-engine`. Published releases include these tag formats:
 
-- Full release tag: `ghcr.io/victoroide/axiom-engine:v0.8.0`
-- Semantic version tag: `ghcr.io/victoroide/axiom-engine:0.8.0`
-- Minor version tag: `ghcr.io/victoroide/axiom-engine:0.8`
+- Full release tag: `ghcr.io/victoroide/axiom-engine:v0.9.0`
+- Semantic version tag: `ghcr.io/victoroide/axiom-engine:0.9.0`
+- Minor version tag: `ghcr.io/victoroide/axiom-engine:0.9`
 
 Pull an image:
 
 ```sh
-docker pull ghcr.io/victoroide/axiom-engine:v0.8.0
+docker pull ghcr.io/victoroide/axiom-engine:v0.9.0
 ```
 
 To verify the image first, use the two checks in [Verifying images](docs/deployment.md#verifying-images). To run it, follow the [Quick Start](#without-a-model-account).
@@ -136,7 +136,7 @@ The shortest way is the published image. Only the plan routes call a model provi
 
    ```sh
    export AXIOM_INTERNAL_TOKEN="$(openssl rand -hex 32)"
-   docker run -d --name axiom-engine -p 127.0.0.1:8080:8080 -e AXIOM_INTERNAL_TOKEN ghcr.io/victoroide/axiom-engine:v0.8.0
+   docker run -d --name axiom-engine -p 127.0.0.1:8080:8080 -e AXIOM_INTERNAL_TOKEN ghcr.io/victoroide/axiom-engine:v0.9.0
    ```
 
 2. In the same terminal, ask for the study order up to `Recursion`:
