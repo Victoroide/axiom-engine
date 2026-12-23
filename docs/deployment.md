@@ -32,6 +32,8 @@ To build the runtime image locally:
 docker build --target runtime -t axiom-engine:local .
 ```
 
+The commands below and in the [MCP guide](mcp.md#running-in-docker) name this local image. To run the published image instead, write `ghcr.io/victoroide/axiom-engine:v0.4.0` in its place. Only the [native library check](#check-the-native-library-before-startup) needs a local build.
+
 To run the container, first export a new token. Callers send this value in `X-Internal-Token`, so keep it in the shell or store it:
 
 ```sh
@@ -343,6 +345,8 @@ cd axiom-engine_0.4.0_linux_amd64
 
 Set `BAML_LIBRARY_PATH` to the bundled native library for your platform:
 - `linux/amd64`: `libbaml_cffi-x86_64-unknown-linux-gnu.so`
+On macOS, a browser marks each file it downloads, and the system can then refuse to start the extracted programs. If your archive passed [the checks](#verify-a-release), remove the mark from the extracted directory only: `xattr -dr com.apple.quarantine ../axiom-engine_0.4.0_darwin_arm64`.
+
 - `linux/arm64`: `libbaml_cffi-aarch64-unknown-linux-gnu.so`
 - `darwin/arm64`: `libbaml_cffi-aarch64-apple-darwin.dylib`
 
