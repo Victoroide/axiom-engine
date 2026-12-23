@@ -122,7 +122,7 @@ The key of the selected provider may contain only visible ASCII characters (`0x2
 - For a model that reasons before it answers, `LLM_MAX_OUTPUT_TOKENS` also covers the reasoning. Many current models reason without being asked, and `2048` can be used up before the plan is complete. The log then shows `token_limit`, `deadline` if `LLM_TIMEOUT` ends first, or `unreadable_reply` when a model of Anthropic, Bedrock or Google wrote no text at all. OpenAI recommends to start with at least 25,000 tokens, and Anthropic uses 16,000 in its examples. A longer reply also takes more time.
 - Start such a model with `LLM_MAX_OUTPUT_TOKENS=25000`, `LLM_TIMEOUT=60s` and `REQUEST_TIMEOUT=70s`. These numbers are not measured with a real model: raise both times if the log shows `deadline`. With `ollama`, also set `LLM_OLLAMA_CONTEXT_TOKENS=32768` and load that context in Ollama, because the default of `4096` stops startup with this reply limit.
 - With `REQUEST_TIMEOUT=70s`, `SHUTDOWN_TIMEOUT` is `75s` unless you set it, so the container needs a stop timeout of 80 seconds. In `docker-compose.yml`, set `stop_grace_period: 80s`; with the `30s` there, a stop can cut plans that still run. See [Graceful shutdown](deployment.md#graceful-shutdown).
-- The TypeScript MCP client gives up after 60 seconds unless a request sets a longer `timeout`. Check the timeouts of other clients and proxies too.
+- Check the timeouts of clients and proxies too. For assistants, see [Client Configuration](mcp.md#client-configuration).
 - The byte limits are explained in [Curriculum prompt budget](#curriculum-prompt-budget).
 
 ### Response and resource link settings

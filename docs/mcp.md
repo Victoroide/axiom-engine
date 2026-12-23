@@ -116,7 +116,7 @@ Each tool call is bounded by `REQUEST_TIMEOUT` and then returns a `gateway_timeo
 
 ## Client Configuration
 
-For an extracted release archive, configure the client to run `axiom-server-launch mcp` with the bundled library for your platform:
+Five of the six tools read only the curriculum and need no model provider. For them, run `axiom-server-launch mcp` from an extracted release archive with the library of your platform:
 
 ```json
 {
@@ -125,7 +125,6 @@ For an extracted release archive, configure the client to run `axiom-server-laun
       "command": "/absolute/path/axiom-server-launch",
       "args": ["mcp"],
       "env": {
-        "AWS_REGION": "us-east-1",
         "BAML_LIBRARY_PATH": "/absolute/path/libbaml_cffi-aarch64-apple-darwin.dylib",
         "BAML_LIBRARY_DISABLE_DOWNLOAD": "true"
       }
@@ -136,7 +135,35 @@ For an extracted release archive, configure the client to run `axiom-server-laun
 
 Use the launcher as the client command, because native diagnostics can appear on stdout and disrupt JSON-RPC framing. It [switches them off](configuration.md#native-logging). [Release archive library filenames](deployment.md#run-an-archive).
 
-For the `aws-bedrock` provider, credentials resolve through the standard AWS credential chain (environment variables, profile configuration, or IAM roles; see [AWS credential resolution](configuration.md#aws-credential-resolution)). Other providers use their configured API keys and endpoints.
+With the image, set `command` to `docker` and `args` to `["run", "--rm", "-i", "axiom-engine:local", "mcp"]`, without `env`. Build that image first, or write the name of the published one ([Container image](deployment.md#container-image)).
+
+`generate_study_plan` calls a model. Add the settings of your [model provider](configuration.md#model-provider-settings), here with an API key:
+
+```json
+{
+  "mcpServers": {
+    "axiom-engine": {
+      "command": "/absolute/path/axiom-server-launch",
+      "args": ["mcp"],
+      "env": {
+        "BAML_LIBRARY_PATH": "/absolute/path/libbaml_cffi-aarch64-apple-darwin.dylib",
+        "BAML_LIBRARY_DISABLE_DOWNLOAD": "true",
+        "LLM_PROVIDER": "openai",
+        "LLM_MODEL": "gpt-4.1-mini",
+        "OPENAI_API_KEY": "your-api-key"
+      }
+    }
+  }
+}
+```
+
+With the image, keep the provider settings in `env`, leave out the two `BAML_LIBRARY_*` settings, and add `"-e", "NAME"` to `args` before the image for each setting.
+
+The file then holds your key, so let only your user read it.
+
+The TypeScript client gives up after 60 seconds unless a request sets a longer `timeout`. If you raise `REQUEST_TIMEOUT` for a slow model, check the limit of your client.
+
+Without `LLM_PROVIDER`, the tool uses `aws-bedrock`, so add `AWS_REGION`. Its credentials come from the standard [AWS credential chain](configuration.md#aws-credential-resolution). Without them it returns the error `bad_gateway`.
 
 ---
 

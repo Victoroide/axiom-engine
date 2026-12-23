@@ -14,6 +14,13 @@ The model provider is configurable: Amazon Bedrock by default, or OpenAI, Anthro
 
 The service exposes HTTP endpoints for study plan generation, real-time Server-Sent Events (SSE) streaming, cognitive shadow graph visualization, curriculum topic queries and health probes. It also runs as a Model Context Protocol (MCP) server with reasoning and curriculum tools: `axiom-server mcp` serves local clients over standard input and output, and `axiom-server mcp-http` serves authenticated remote callers.
 
+Where to start:
+
+- [Try it without a model account](#without-a-model-account)
+- [Run it for a class](docs/deployment.md#for-a-class)
+- [Connect an assistant](docs/mcp.md#client-configuration)
+- [Upgrade](docs/deployment.md#upgrade)
+
 ## Features
 
 - **Knowledge-graph reasoning**: prerequisite chains (depth-first search) and local subgraphs (breadth-first search) over an immutable in-memory graph.
@@ -57,14 +64,7 @@ Pull an image:
 docker pull ghcr.io/victoroide/axiom-engine:v0.7.0
 ```
 
-Create a token and run the image. To verify the image first, use the two checks in [Verifying images](docs/deployment.md#verifying-images):
-
-```sh
-export AXIOM_INTERNAL_TOKEN="$(openssl rand -hex 32)"
-docker run -d --name axiom-engine -p 127.0.0.1:8080:8080 -e AXIOM_INTERNAL_TOKEN ghcr.io/victoroide/axiom-engine:v0.7.0
-```
-
-In the same terminal, the [curriculum topic](#curriculum-topics) and [cognitive shadow graph](#cognitive-shadow-graph) requests now work without a model account. For plans, add each setting of your [model provider](docs/configuration.md#model-provider-settings) with `-e`. To stop the service and free the port for another start, run `docker rm -f axiom-engine`.
+To verify the image first, use the two checks in [Verifying images](docs/deployment.md#verifying-images). To run it, follow the [Quick Start](#without-a-model-account).
 
 ### Release Archives
 
@@ -129,7 +129,40 @@ Build requirements: the Go version in `go.mod` and a C compiler (`gcc` or `clang
 
 ### Without a Model Account
 
-The topic, path, next-topics, study-order and cognitive graph routes read only the in-memory graph, so they work without a model account. In the steps below, set only `AXIOM_INTERNAL_TOKEN` and leave out the provider credentials. Then call the [curriculum topic](#curriculum-topics) and [cognitive shadow graph](#cognitive-shadow-graph) routes. The plan routes call the model provider and need its credentials; [`POST /api/v1/topics/order`](docs/api.md#post-apiv1topicsorder) gives the order of a plan without them.
+The shortest way is the published image. Only the plan routes call a model provider; the topic and cognitive graph routes read the in-memory graph.
+
+1. Create a token and start the image:
+
+   ```sh
+   export AXIOM_INTERNAL_TOKEN="$(openssl rand -hex 32)"
+   docker run -d --name axiom-engine -p 127.0.0.1:8080:8080 -e AXIOM_INTERNAL_TOKEN ghcr.io/victoroide/axiom-engine:v0.7.0
+   ```
+
+2. In the same terminal, ask for the study order up to `Recursion`:
+
+   ```sh
+   curl http://localhost:8080/api/v1/topics/order \
+     -H "X-Internal-Token: $AXIOM_INTERNAL_TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"target_topics":["Recursion"]}'
+   ```
+
+   Response:
+
+   ```json
+   {
+     "topics": [
+       {"name": "Functions", "prerequisites": [], "dependents": ["Recursion"]},
+       {"name": "Recursion", "prerequisites": ["Functions"], "dependents": ["Dynamic Programming", "Merge Sort"]}
+     ]
+   }
+   ```
+
+3. Try the [curriculum topic](#curriculum-topics) and [cognitive shadow graph](#cognitive-shadow-graph) requests.
+
+4. To stop the service and free the port, run `docker rm -f axiom-engine`. For plans, start it again with each setting of your [model provider](docs/configuration.md#model-provider-settings) as `-e`.
+
+To run it from the source instead, follow the steps below. Without a model account, set only `AXIOM_INTERNAL_TOKEN` and leave out the provider credentials.
 
 ### Docker Compose
 
@@ -426,7 +459,7 @@ For diagnostic procedures and troubleshooting, see the [Operations Runbook](docs
 | [API Reference](docs/api.md) | Authentication schemes, common headers, error envelopes and endpoint specifications |
 | [Architecture](docs/architecture.md) | Package layout, component topology, sequence diagrams, resilience parameters, metrics, tracing and design decisions |
 | [Configuration](docs/configuration.md) | Every environment variable and AWS credential resolution |
-| [Deployment](docs/deployment.md) | Multi-stage Docker build, non-root execution, compose configuration and operating instructions |
+| [Deployment](docs/deployment.md) | Multi-stage Docker build, non-root execution, compose configuration, setup for a class, upgrades and operating instructions |
 | [Development](docs/development.md) | Prerequisites, make targets, BAML and Swagger generation, and test suite execution |
 | [Knowledge Graph](docs/knowledge-graph.md) | Subject-Relation-Object data model, relation semantics, seed graph, file schemas and shadow computation |
 | [Model Context Protocol](docs/mcp.md) | Stdio and remote MCP setup, client configuration, tool specifications, error handling and testing |
