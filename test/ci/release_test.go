@@ -284,10 +284,11 @@ while [[ $# -gt 0 ]]; do [[ "$1" != --notes-file ]] || cp "$2" "$GH_NOTES"; shif
 `
 
 // fakeDocker writes to the log of fakeGH, which keeps the order of both. Every
-// tag that it inspects points to DIGEST.
+// tag that it inspects points to DIGEST. The first DOCKER_PUSH_FAILURES pushes fail.
 const fakeDocker = `#!/usr/bin/env bash
 set -euo pipefail
 printf 'docker %s\n' "$*" >> "$GH_LOG"
+[[ "${1:-}" != push || "$(grep -c '^docker push ' "$GH_LOG")" -gt "${DOCKER_PUSH_FAILURES:-0}" ]] || { echo "TLS handshake timeout" >&2; exit 1; }
 [[ "$*" != "buildx imagetools inspect "* ]] || printf '%s\n' "${DOCKER_DIGEST:-$DIGEST}"
 [[ "$*" != "image inspect "* ]] || printf '%s@%s\n' "$REGISTRY_IMAGE" "${DOCKER_IMAGE_DIGEST:-}"
 `
