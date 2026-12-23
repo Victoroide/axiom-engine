@@ -121,3 +121,30 @@ func TestClassifyUpstreamErrorDetails(t *testing.T) {
 		})
 	}
 }
+
+// Only a reply that the model wrote and that cannot be used is worth a second call.
+func TestClassifyRepeatable(t *testing.T) {
+	for message, want := range map[string]bool{
+		"Parsing error: failed\nPrompt: p\nRaw Response: Sorry, no":                                                     true,
+		"Parsing error: failed\nPrompt: p\nRaw Response: ":                                                              false,
+		"Parsing error: failed\nPrompt: p\nRaw Response: \n ":                                                           false,
+		"Finish reason error: not allowed\nPrompt: p\nRaw Response: {\"items\":[\nFinish Reason: length":                true,
+		"Finish reason error: not allowed\nPrompt: p\nRaw Response: {\"items\":[\nFinish Reason: max_tokens":            true,
+		"Finish reason error: not allowed\nPrompt: p\nRaw Response: \nFinish Reason: length":                            false,
+		"Finish reason error: not allowed\nPrompt: p\nRaw Response: {\"items\":[\nFinish Reason: content_filter":        false,
+		"Finish reason error: not allowed\nPrompt: p\nRaw Response: {\"items\":[\nFinish Reason: refusal":               false,
+		"failed with status code: Unspecified error code: 2\nMessage: Anthropic response contains no text":              false,
+		"failed with status code: BadResponse 2":                                                                        false,
+		"failed with status code: Unspecified error code: 200":                                                          false,
+		"failed with status code: Unspecified error code: 200\nRaw Response: text":                                      false,
+		"failed with status code: Unspecified error code: 400":                                                          false,
+		"failed with status code: Unspecified error code: 429":                                                          false,
+		"failed with status code: ServerError (500)":                                                                    false,
+		"failed with status code: Unspecified error code: 2\nMessage: reqwest::Error { kind: Request, source: SECRET }": false,
+	} {
+		var upstream *service.UpstreamError
+		if err := classify(errors.New(message)); !errors.As(err, &upstream) || upstream.Repeatable != want {
+			t.Errorf("%q: %+v, want repeatable %t", message, upstream, want)
+		}
+	}
+}
