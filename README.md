@@ -84,6 +84,8 @@ cosign verify ghcr.io/victoroide/axiom-engine:v0.6.0 \
 
 Each GitHub release attaches standalone native executable archives for `linux/amd64`, `linux/arm64` and `darwin/arm64`. An archive contains the `axiom-server-launch` launcher, the stripped `axiom-server` binary, the verified native BAML CFFI shared library, `LICENSE` and `README.md`.
 
+The Linux archives need glibc 2.34 or later, for example Debian 12, Ubuntu 22.04 or RHEL 9. On other systems, such as Debian 11, Ubuntu 20.04 or Alpine, use the image.
+
 [Verify a release](docs/deployment.md#verify-a-release) lists the attached assets and the checksum, signature and provenance checks. Run them before you extract an archive. An archive does not contain the `docs/` directory. If you read this file from an extracted archive, open its links in the GitHub repository, at the tag of your release.
 
 #### Run an extracted archive
@@ -159,7 +161,7 @@ The topic, path, next-topics, study-order and cognitive graph routes read only t
    openssl rand -hex 32
    ```
 
-3. In `.env`, uncomment and set the credentials for your model provider. For the default `aws-bedrock` provider, set `AWS_REGION`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. For other providers, set `LLM_PROVIDER`, `LLM_MODEL` and the matching API key, such as `OPENAI_API_KEY`. For Ollama or another model server on the same machine, which needs no account or key, follow [Ollama with Docker Compose](docs/deployment.md#ollama-with-docker-compose).
+3. In `.env`, uncomment and set the credentials for your model provider. For the default `aws-bedrock` provider, set `AWS_REGION`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. For other providers, set `LLM_PROVIDER`, `LLM_MODEL` and the matching API key, such as `OPENAI_API_KEY`. Many current models reason before they answer and need [a higher reply limit and longer timeouts](docs/configuration.md#planner-and-request-limit-settings). For Ollama or another model server on the same machine, which needs no account or key, follow [Ollama with Docker Compose](docs/deployment.md#ollama-with-docker-compose).
 
 4. Build and start the container:
 
@@ -212,6 +214,7 @@ The service reads environment variables. The table lists the most important ones
 | `LANGSMITH_TRACING` | `false` | `true` exports model traces to LangSmith and requires `LANGSMITH_API_KEY`. |
 | `LLM_BASE_URL` | `""` (`http://localhost:11434/v1` for `ollama`) | Custom API base URL for `openai`, `ollama` or `openai-generic`. Required for `openai-generic`. |
 | `LLM_MAX_CONCURRENCY` | `16` | Maximum simultaneous in-flight provider calls across the process. |
+| `LLM_MAX_OUTPUT_TOKENS` | `2048` | Maximum tokens of one model reply, including reasoning. |
 | `LLM_MODEL` | `amazon.nova-micro-v1:0` (`aws-bedrock`) | Model identifier passed to the provider. Required for providers other than `aws-bedrock`. |
 | `LLM_PROVIDER` | `aws-bedrock` | `aws-bedrock`, `openai`, `anthropic`, `google-ai`, `ollama` or `openai-generic`. |
 | `LLM_TIMEOUT` | `15s` | Maximum wait for an individual planner result after dispatch. |

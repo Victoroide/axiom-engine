@@ -29,7 +29,7 @@ Each process has one in-memory circuit breaker (`gobreaker`) for its configured 
 | `planner.failed` shows | Check first |
 |---|---|
 | `status` 401 or 403, `AccessDeniedException`, `credentials` | API key or AWS credentials, and the permission for the model. With Bedrock, 401 can also stand for 400 |
-| `status` 400 or 404, `ResourceNotFoundException`, `ValidationException` | `LLM_MODEL`, `LLM_BASE_URL`, `AWS_REGION`, and `LLM_MAX_OUTPUT_TOKENS`, which can be above the maximum of the model. With `google-ai`, a wrong `GOOGLE_API_KEY` also gives 400 |
+| `status` 400 or 404, `ResourceNotFoundException`, `ValidationException` | `LLM_MODEL`, `LLM_BASE_URL`, `AWS_REGION`, and `LLM_MAX_OUTPUT_TOKENS`, which can be above the maximum of the model. With `google-ai`, a wrong `GOOGLE_API_KEY` also gives 400. With `LLM_BASE_URL`, also check `LLM_PROVIDER`: `openai` and `openai-generic` [send different fields](configuration.md#model-provider-settings) |
 | `status` 402 | Credit and billing of the provider account |
 | `throttled`, `ServiceQuotaExceededException` (outcome `rejected`) | Quota of the provider, then `LLM_MAX_CONCURRENCY` |
 | `status` 500 or higher, `InternalServerException`, `ServiceUnavailableException`, `ModelTimeoutException`, `ModelErrorException` | Status page or log of the provider |
