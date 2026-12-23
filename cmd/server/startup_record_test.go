@@ -68,7 +68,7 @@ func TestStdioStartupRecordHasOnlyStdioSettings(t *testing.T) {
 func TestHTTPStartupRecordKeepsItsFields(t *testing.T) {
 	cfg := config.Config{LLM: config.LLM{Provider: "ollama", Model: "local"}, Port: "8081", RateLimitWindow: time.Second}
 	var output bytes.Buffer
-	logStartup(slog.New(slog.NewJSONHandler(&output, nil)), cfg, graph.NewInMemoryGraph(), os.Getenv, os.ReadFile)
+	logStartup(slog.New(slog.NewJSONHandler(&output, nil)), cfg, graph.NewInMemoryGraph(), os.Getenv, os.ReadFile, startupHTTP)
 	want := []string{
 		"time", "level", "msg", "version", "port", "auth", "llm_provider", "llm_model", "swagger_enabled", "metrics_enabled",
 		"rate_limit_max", "rate_limit_window", "request_timeout", "llm_timeout", "llm_queue_timeout",
@@ -91,7 +91,7 @@ func TestStartupRecordsNameTheVersion(t *testing.T) {
 		for name, command := range map[string]startupCommand{"http": startupHTTP, "mcp": startupStdio, "mcp-http": startupRemote} {
 			var output bytes.Buffer
 			cfg := config.Config{LLM: config.LLM{Provider: "ollama", Model: "local"}, RateLimitWindow: time.Second}
-			logStartupRecord(slog.New(slog.NewJSONHandler(&output, nil)), cfg, graph.NewInMemoryGraph(), os.Getenv, os.ReadFile, command)
+			logStartup(slog.New(slog.NewJSONHandler(&output, nil)), cfg, graph.NewInMemoryGraph(), os.Getenv, os.ReadFile, command)
 			var record map[string]any
 			if err := json.Unmarshal(bytes.TrimSpace(output.Bytes()), &record); err != nil {
 				t.Fatal(err)

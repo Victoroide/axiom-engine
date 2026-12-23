@@ -202,7 +202,7 @@ func TestDefaultLimitOfMasteredTopics(t *testing.T) {
 	}
 	svc := NewReasoningService(g, nil, Options{MaxFailedTopics: 1})
 	for count, accepted := range map[int]bool{500: true, 501: false} {
-		_, err := svc.ValidateRequest(domain.AdaptivePlanRequest{StudentID: "student", CourseID: "course", FailedTopics: []string{"Last"}, VARKProfile: "visual", MasteredTopics: mastered[:count]})
+		_, err := validateRequest(domain.AdaptivePlanRequest{StudentID: "student", CourseID: "course", FailedTopics: []string{"Last"}, VARKProfile: "visual", MasteredTopics: mastered[:count]}, svc.maxFailedTopics, svc.maxMasteredTopics, g)
 		if (err == nil) != accepted {
 			t.Fatalf("%d mastered topics: err=%v, want accepted=%t", count, err, accepted)
 		}

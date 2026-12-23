@@ -14,9 +14,11 @@ import (
 	"github.com/Victoroide/axiom-engine/internal/graph"
 )
 
-// notifyShutdown includes SIGHUP unless it reloads the curriculum or the
-// process inherited it ignored, as from nohup. Catching it would undo that.
-func notifyShutdown(signals chan<- os.Signal, cfg config.Config) {
+// notifyShutdown returns the signals that end the process. They include SIGHUP
+// unless it reloads the curriculum or the process inherited it ignored, as from
+// nohup. Catching it would undo that.
+func notifyShutdown(cfg config.Config) chan os.Signal {
+	signals := make(chan os.Signal, 3) // Two hangups leave room for a SIGTERM.
 	signal.Notify(signals, syscall.SIGINT, syscall.SIGTERM)
 	if !cfg.GraphReloadEnabled && !signal.Ignored(syscall.SIGHUP) {
 		signal.Notify(signals, syscall.SIGHUP)
@@ -24,6 +26,7 @@ func notifyShutdown(signals chan<- os.Signal, cfg config.Config) {
 		// stopped, so that a later one cannot cut the drain.
 		signal.Notify(make(chan os.Signal, 1), syscall.SIGHUP)
 	}
+	return signals
 }
 
 // restoreSignals gives SIGINT and SIGTERM their defaults back, so that a second

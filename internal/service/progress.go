@@ -14,8 +14,3 @@ type PlanOption func(*planOptions)
 func WithProgress(callback func(domain.TopicProgress)) PlanOption {
 	return func(options *planOptions) { options.progress = callback }
 }
-
-// ValidateRequest resolves topics and validates input before generation starts.
-func (s *ReasoningService) ValidateRequest(req domain.AdaptivePlanRequest) (domain.AdaptivePlanRequest, error) {
-	return validateRequest(req, s.maxFailedTopics, s.maxMasteredTopics, s.curriculum.Current().Graph())
-}

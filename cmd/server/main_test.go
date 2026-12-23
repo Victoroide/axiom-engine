@@ -398,7 +398,7 @@ func TestStartupRecordOmitsSecrets(t *testing.T) {
 			}, func(string) ([]byte, error) {
 				t.Fatal("region environment should avoid reading configuration files")
 				return nil, os.ErrNotExist
-			})
+			}, startupHTTP)
 			var record map[string]any
 			if err := json.Unmarshal(bytes.TrimSpace(output.Bytes()), &record); err != nil {
 				t.Fatal(err)
@@ -438,7 +438,7 @@ func TestStartupWarnsWithoutRegion(t *testing.T) {
 					return metadata
 				}
 				return ""
-			}, func(string) ([]byte, error) { return nil, os.ErrNotExist })
+			}, func(string) ([]byte, error) { return nil, os.ErrNotExist }, startupHTTP)
 			decoder := json.NewDecoder(&output)
 			var started, warning map[string]any
 			if err := decoder.Decode(&started); err != nil {
@@ -529,7 +529,7 @@ func TestOtherProvidersIgnoreAWSSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	var output bytes.Buffer
-	logStartup(slog.New(slog.NewJSONHandler(&output, nil)), cfg, graph.NewInMemoryGraph(), os.Getenv, os.ReadFile)
+	logStartup(slog.New(slog.NewJSONHandler(&output, nil)), cfg, graph.NewInMemoryGraph(), os.Getenv, os.ReadFile, startupHTTP)
 	if strings.Contains(output.String(), "region.unresolved") || !strings.Contains(output.String(), `"llm_provider":"ollama"`) || !strings.Contains(output.String(), `"llm_model":"local-planner"`) {
 		t.Fatalf("startup=%s", output.String())
 	}

@@ -198,7 +198,7 @@ func TestStrictBedrockStartupReportsValidatedSource(t *testing.T) {
 	}, func(path string) ([]byte, error) {
 		t.Fatalf("unexpected startup diagnostic file read: %s", path)
 		return nil, os.ErrNotExist
-	})
+	}, startupHTTP)
 	var record struct {
 		Message string `json:"msg"`
 		Source  string `json:"aws_region_source"`

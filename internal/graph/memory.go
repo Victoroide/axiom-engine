@@ -129,12 +129,6 @@ func (g *InMemoryGraph) prerequisiteChain(topic string, checkCanceled func() err
 // and reverse (object->subject) edges, collecting all unique tuples reachable
 // within the specified depth. This bidirectional traversal ensures that both
 // prerequisites and dependent concepts are captured in the returned subgraph.
-//
-// Implementation optimizations:
-//   - All maps are pre-sized using a heuristic of len(topics) * (depth+1) * 4.
-//   - The BFS queue uses a head-pointer pattern instead of slice re-slicing
-//     to avoid O(n) memory copies on each dequeue operation.
-//   - Tuples are deduplicated by a [3]string composite key.
 func (g *InMemoryGraph) GetLocalSubgraph(failedTopics []string, depth int) []domain.GraphTuple {
 	tuples, _ := g.localSubgraph(failedTopics, depth, func() error { return nil })
 	return tuples
@@ -154,7 +148,7 @@ func (g *InMemoryGraph) localSubgraph(failedTopics []string, depth int, canceled
 	}
 	estimatedNodes := len(failedTopics) * (depth + 1) * 4
 	visited := make(map[string]bool, estimatedNodes)
-	seen := make(map[[3]string]bool, estimatedNodes)
+	seen := make(map[domain.GraphTuple]bool, estimatedNodes)
 	result := make([]domain.GraphTuple, 0, estimatedNodes)
 
 	queue := make([]bfsEntry, 0, estimatedNodes)
@@ -174,35 +168,22 @@ func (g *InMemoryGraph) localSubgraph(failedTopics []string, depth int, canceled
 		cur := queue[head]
 		head++
 
-		// Collect tuples where cur.node is the subject
-		for _, t := range g.forward[cur.node] {
-			if err := canceled(); err != nil {
-				return nil, err
-			}
-			key := [3]string{t.Subject, t.Relation, t.Object}
-			if !seen[key] {
-				seen[key] = true
-				result = append(result, t)
-			}
-			if cur.depth < depth && !visited[t.Object] {
-				visited[t.Object] = true
-				queue = append(queue, bfsEntry{node: t.Object, depth: cur.depth + 1})
-			}
-		}
-
-		// Collect tuples where cur.node is the object (reverse edges)
-		for _, t := range g.reverse[cur.node] {
-			if err := canceled(); err != nil {
-				return nil, err
-			}
-			key := [3]string{t.Subject, t.Relation, t.Object}
-			if !seen[key] {
-				seen[key] = true
-				result = append(result, t)
-			}
-			if cur.depth < depth && !visited[t.Subject] {
-				visited[t.Subject] = true
-				queue = append(queue, bfsEntry{node: t.Subject, depth: cur.depth + 1})
+		// Follow the edges in both directions. The node itself is already visited.
+		for _, tuples := range [...][]domain.GraphTuple{g.forward[cur.node], g.reverse[cur.node]} {
+			for _, t := range tuples {
+				if err := canceled(); err != nil {
+					return nil, err
+				}
+				if !seen[t] {
+					seen[t] = true
+					result = append(result, t)
+				}
+				for _, neighbor := range [...]string{t.Subject, t.Object} {
+					if cur.depth < depth && !visited[neighbor] {
+						visited[neighbor] = true
+						queue = append(queue, bfsEntry{node: neighbor, depth: cur.depth + 1})
+					}
+				}
 			}
 		}
 	}

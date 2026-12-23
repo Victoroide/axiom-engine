@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"errors"
 
 	"github.com/gofiber/fiber/v3"
 
@@ -56,15 +55,5 @@ func answerTopics[Request, Response any](h *Handler, c fiber.Ctx, answer func(ct
 		return err
 	}
 	result, err := answer(ctx, req, h.maxTopics, h.maxMastered, h.curriculum.Current().Graph())
-	if err != nil {
-		if ctx.Err() != nil {
-			return WriteRequestCancellation(c, ctx)
-		}
-		var validation *service.ValidationError
-		if errors.As(err, &validation) {
-			return validationResponse(c, validation)
-		}
-		return err
-	}
-	return c.JSON(result)
+	return writeRead(c, ctx, result, err)
 }

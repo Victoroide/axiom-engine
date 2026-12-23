@@ -61,15 +61,14 @@ func runMCP(args []string) (err error) {
 		return err
 	}
 	reload = startGraphReload(cfg, curriculum, logger)
-	logStartupRecord(logger, cfg, curriculum.Current().Graph(), os.Getenv, os.ReadFile, startupStdio)
+	logStartup(logger, cfg, curriculum.Current().Graph(), os.Getenv, os.ReadFile, startupStdio)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	lifecycle := mcpserver.NewLifecycle(ctx)
 	defer lifecycle.Cancel()
 	s := mcpserver.NewWithCurriculum(cfg, curriculum, llm.New(cfg.LLM), logger, buildVersion())
 	s.AddReceivingMiddleware(lifecycle.Middleware)
-	signals := make(chan os.Signal, 3) // Two hangups leave room for a SIGTERM.
-	notifyShutdown(signals, cfg)
+	signals := notifyShutdown(cfg)
 	defer signal.Stop(signals)
 	session, err := s.Connect(ctx, &mcp.StdioTransport{}, nil)
 	if err != nil {
