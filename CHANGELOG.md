@@ -6,14 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-23
+
 ### Added
 
-- `axiom-server version` prints the version of the build on one line and exits with 0, and so does `axiom-server --version`. It reads no `AXIOM_` or provider setting, but like every command it loads the native BAML library first, so from an archive set the two `BAML_LIBRARY_*` variables before. The record `server.started` of `axiom-server`, `axiom-server mcp` and `axiom-server mcp-http` has the same value in the new field `version`. It is the version that MCP clients already see: the release, a version with the commit for a build from an untagged commit, or `dev` without version data, as in an image that Docker Compose builds from the source. See [Log format](docs/deployment.md#log-format).
+- `axiom-server version` prints the version of the build as one line on standard output and exits with 0, and so does `axiom-server --version`. It reads no `AXIOM_` or provider setting, but like every command it loads the native BAML library first, so with an archive, set the two `BAML_LIBRARY_*` variables first. The record `server.started` of `axiom-server`, `axiom-server mcp` and `axiom-server mcp-http` has the same value in the new field `version`. It is the version that MCP clients already see: the release, a version with the commit for a build from an untagged commit, or `dev` without version data, as in an image that Docker Compose builds from the source. See [Log format](docs/deployment.md#log-format).
 
 ### Fixed
 
-- `axiom-server mcp-http` now writes `mcp.access` for the requests that are still open when `SHUTDOWN_TIMEOUT` ends, for example of a client that reads a large answer slowly. Before, the process could end first, and the record was missing. For this it waits up to one second after it closed their connections. `HTTP_LISTENER=net-http` does the same for a plan stream whose client stopped reading. `SHUTDOWN_TIMEOUT + 5` seconds as the stop timeout of the container is still enough. See [Remote MCP endpoint](docs/deployment.md#remote-mcp-endpoint).
-- The startup error for `LLM_BASE_URL` with a `?`, a `#` or a space at the end now says where the address has to end: at the path of the API, such as `/v1`, without `/chat/completions`. It does not repeat the address. The error for `TRUSTED_PROXIES` with an IPv4-mapped network shorter than `/96`, such as `::ffff:10.0.0.0/8`, now says to write the IPv4 network, as in `10.0.0.0/8`.
+- `axiom-server mcp-http` now writes `mcp.access` for the requests that are still open when `SHUTDOWN_TIMEOUT` ends, for example of a client that reads a large answer slowly. Before, the process could end first, and the record was missing. For this it waits up to one second after it closed their connections. With `HTTP_LISTENER=net-http`, `axiom-server` does the same for `http.access` and a plan stream whose client stopped reading. The stop timeout of the container does not change: `SHUTDOWN_TIMEOUT + 5` seconds, and for `axiom-server` also `SHUTDOWN_DRAIN_DELAY`. See [Remote MCP endpoint](docs/deployment.md#remote-mcp-endpoint).
+- The startup error for `LLM_BASE_URL` with a `?`, a `#` or a space after its path now says where the address has to end: at the path of the API, such as `/v1`, without `/chat/completions`. It does not repeat the address. The error for `TRUSTED_PROXIES` with an IPv4-mapped network shorter than `/96`, such as `::ffff:10.0.0.0/8`, now says to write the IPv4 network, as in `10.0.0.0/8`.
 - The image tags `latest` and `<major>.<minor>`, such as `0.6`, now move only to the highest published version. Before, they moved to the release that finished last, so repeating an older release could move them back. They also move only after the image is signed. A preview version such as `v1.0.0-rc.1` moves neither tag and is marked as a prerelease on GitHub. See [Release images](docs/deployment.md#release-images).
 - The macOS archive now declares macOS 13 as its minimum version, the oldest that the Go release of the project supports. Before, it declared the version of the build machine, macOS 15. The bundled native library declares macOS 11.
 
@@ -399,7 +401,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Require `golang.org/x/crypto v0.58.1-0.20261009181718-2f1f834330b2`, removing the module-version finding for GO-2026-5932; the affected OpenPGP package is not imported by the service.
 - Pin the distroless runtime base to a digest that ships zlib1g 1:1.3.dfsg+really1.3.1-1+deb13u1, fixing CVE-2026-76844, CVE-2026-85091 and CVE-2026-27171.
 
-[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/Victoroide/axiom-engine/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/Victoroide/axiom-engine/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/Victoroide/axiom-engine/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Victoroide/axiom-engine/compare/v0.3.2...v0.4.0
