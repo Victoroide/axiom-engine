@@ -71,7 +71,7 @@ func TestAdapterReturnsPlanFromConverse(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []domain.PlanItem{{Topic: "Recursion", Priority: 1, PrerequisiteChain: []string{"Functions"}, Explanation: "Practice recursion.", Resources: []domain.Resource{{Title: "Guide", URL: "https://example.com/recursion", ResourceType: "video"}}}}
+	want := []domain.PlanItem{{Topic: "Recursion", Explanation: "Practice recursion.", Resources: []domain.Resource{{Title: "Guide", URL: "https://example.com/recursion", ResourceType: "video"}}}}
 	if !reflect.DeepEqual(items, want) || s.Count() != 1 || len(s.Bodies()) != 1 {
 		t.Fatalf("items = %+v, requests = %d", items, s.Count())
 	}

@@ -15,7 +15,7 @@ import (
 
 func TestAdapterProviderResponses(t *testing.T) {
 	wantPlan := []domain.PlanItem{{
-		Topic: "Recursion", Priority: 1, PrerequisiteChain: []string{"Functions"}, Explanation: "Practice recursion.",
+		Topic: "Recursion", Explanation: "Practice recursion.",
 		Resources: []domain.Resource{{Title: "Guide", URL: "https://example.com/recursion", ResourceType: "video"}},
 	}}
 	for _, provider := range nativeProviders {

@@ -199,7 +199,7 @@ func (b *BAML) GenerateTopic(ctx context.Context, r service.TopicRequest) ([]dom
 		for j, res := range item.Resources {
 			resources[j] = domain.Resource{Title: res.Title, URL: res.Url, ResourceType: res.Resource_type}
 		}
-		items[i] = domain.PlanItem{Topic: item.Topic, Priority: int(item.Priority), PrerequisiteChain: item.Prerequisite_chain, Explanation: item.Explanation, Resources: resources}
+		items[i] = domain.PlanItem{Topic: item.Topic, Explanation: item.Explanation, Resources: resources}
 	}
 	return items, nil
 }

@@ -171,11 +171,9 @@ func (c Resource) BamlTypeName() string {
 }
 
 type StudyItem struct {
-	Topic              *string    `json:"topic"`
-	Priority           *int64     `json:"priority"`
-	Prerequisite_chain []string   `json:"prerequisite_chain"`
-	Explanation        *string    `json:"explanation"`
-	Resources          []Resource `json:"resources"`
+	Topic       *string    `json:"topic"`
+	Explanation *string    `json:"explanation"`
+	Resources   []Resource `json:"resources"`
 }
 
 func (c *StudyItem) Decode(holder *cffi.CFFIValueClass, typeMap baml.TypeMap) {
@@ -194,12 +192,6 @@ func (c *StudyItem) Decode(holder *cffi.CFFIValueClass, typeMap baml.TypeMap) {
 
 		case "topic":
 			c.Topic = baml.Decode(valueHolder).Interface().(*string)
-
-		case "priority":
-			c.Priority = baml.Decode(valueHolder).Interface().(*int64)
-
-		case "prerequisite_chain":
-			c.Prerequisite_chain = baml.Decode(valueHolder).Interface().([]string)
 
 		case "explanation":
 			c.Explanation = baml.Decode(valueHolder).Interface().(*string)
@@ -220,10 +212,6 @@ func (c StudyItem) Encode() (*cffi.HostValue, error) {
 	fields := map[string]any{}
 
 	fields["topic"] = c.Topic
-
-	fields["priority"] = c.Priority
-
-	fields["prerequisite_chain"] = c.Prerequisite_chain
 
 	fields["explanation"] = c.Explanation
 

@@ -92,13 +92,13 @@ func TestBAMLTranslation(t *testing.T) {
 		if ctx != context.Background() || len(g) != 1 || g[0].Subject != "Recursion" || g[0].Relation != "depends_on" || g[0].Object != "Functions" || topic != req.Topic || !reflect.DeepEqual(prereqs, req.PrerequisiteOrder) || vark != req.VARKProfile {
 			t.Fatal("incorrect request translation")
 		}
-		return types.AdaptiveStudyPlan{Items: []types.StudyItem{{Topic: "Recursion", Priority: 2, Prerequisite_chain: []string{"Functions"}, Explanation: "Practice", Resources: []types.Resource{{Title: "Guide", Url: "https://example.com", Resource_type: "video"}}}}}, nil
+		return types.AdaptiveStudyPlan{Items: []types.StudyItem{{Topic: "Recursion", Explanation: "Practice", Resources: []types.Resource{{Title: "Guide", Url: "https://example.com", Resource_type: "video"}}}}}, nil
 	}
 	items, err := adapter.GenerateTopic(context.Background(), req)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []domain.PlanItem{{Topic: "Recursion", Priority: 2, PrerequisiteChain: []string{"Functions"}, Explanation: "Practice", Resources: []domain.Resource{{Title: "Guide", URL: "https://example.com", ResourceType: "video"}}}}
+	want := []domain.PlanItem{{Topic: "Recursion", Explanation: "Practice", Resources: []domain.Resource{{Title: "Guide", URL: "https://example.com", ResourceType: "video"}}}}
 	if !reflect.DeepEqual(items, want) {
 		t.Fatalf("got %+v", items)
 	}

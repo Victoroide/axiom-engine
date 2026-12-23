@@ -267,26 +267,26 @@ JSON, SSE and MCP use the configured provider's inclusive limits. Each topic inc
 ### Derivation and fixtures
 
 For Ollama:
-- The `mistral:v0.3` calibration measured 614 tokens for the fixed spans with framing. The remaining curriculum allowance budgets up to one token per accounted curriculum byte for this profile.
-- The maximum-render fixture used 1,997 input tokens including framing and the leading token. With the default reply limit it uses 4,045 of 4,096 tokens.
+- The `mistral:v0.3` calibration measured 511 tokens for the fixed spans with framing. The remaining curriculum allowance budgets up to one token per accounted curriculum byte for this profile.
+- The maximum-render fixture used 1,894 input tokens including framing and the leading token. With the default reply limit it uses 3,942 of 4,096 tokens.
 - Sources: [Ollama context settings](https://docs.ollama.com/context-length) · [Ollama Mistral v0.3 chat template](https://ollama.com/library/mistral:v0.3/blobs/1ff5b64b61b9) · [Pinned Mistral v0.3 tokenizer](https://huggingface.co/mistralai/Mistral-7B-Instruct-v0.3/blob/c170c70/tokenizer.json)
 
 For the general per-topic cap:
-- The template can produce at most 15,466 rendered UTF-8 bytes. The fixed text is 2,167 bytes.
+- The template can produce at most 15,075 rendered UTF-8 bytes. The fixed text is 1,776 bytes.
 - Each edge or prerequisite line costs at least one more byte in accounting than in the render because the line break is escaped.
 - A render with at most 12 such lines has at most 13,027 curriculum bytes, since each line is at most 1,042 bytes and the target and style add at most 523 bytes. With 13 or more lines, subtract at least 13 from the 13,312-byte curriculum allowance.
-- A fixture with 13 edges and unescaped four-byte Unicode characters attains the resulting maximum. For the 4,480-byte Ollama cap, one edge suffices to attain the maximum of 3,574 rendered UTF-8 bytes.
+- A fixture with 13 edges and unescaped four-byte Unicode characters attains the resulting maximum. For the 4,480-byte Ollama cap, one edge suffices to attain the maximum of 3,183 rendered UTF-8 bytes.
 
 The table shows separate escape-heavy fixtures at their accounted limits, with exactly one extra byte rejected before dispatch for each configuration. The JSON payload includes the provider envelope. Each dispatch requests up to `LLM_MAX_OUTPUT_TOKENS` completion tokens. Fit depends on the configured context, tokenizer and chat template.
 
 | Provider and fixture selection | Accounted bytes | Rendered UTF-8 bytes | JSON payload bytes |
 |---|---:|---:|---:|
-| `anthropic`, `claude-haiku-4-5` | 16,384 | 12,539 | 15,668 |
-| `aws-bedrock`, `amazon.nova-micro-v1:0` | 16,384 | 12,539 | 15,714 |
-| `google-ai`, `gemini-2.5-flash` | 16,384 | 12,539 | 15,669 |
-| `ollama`, `mistral:v0.3` | 4,480 | 3,281 | 3,778 |
-| `openai`, `gpt-4.1-mini` | 16,384 | 12,539 | 15,677 |
-| `openai-generic`, `meta-llama/Llama-3.1-8B-Instruct` | 16,384 | 12,539 | 15,679 |
+| `anthropic`, `claude-haiku-4-5` | 16,384 | 12,148 | 15,269 |
+| `aws-bedrock`, `amazon.nova-micro-v1:0` | 16,384 | 12,148 | 15,315 |
+| `google-ai`, `gemini-2.5-flash` | 16,384 | 12,148 | 15,270 |
+| `ollama`, `mistral:v0.3` | 4,480 | 2,890 | 3,379 |
+| `openai`, `gpt-4.1-mini` | 16,384 | 12,148 | 15,278 |
+| `openai-generic`, `meta-llama/Llama-3.1-8B-Instruct` | 16,384 | 12,148 | 15,280 |
 
 ## Tracing
 

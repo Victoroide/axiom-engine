@@ -147,14 +147,6 @@ func (t *StudyItemClassView) PropertyTopic() (ClassPropertyView, error) {
 	return t.inner.Property("topic")
 }
 
-func (t *StudyItemClassView) PropertyPriority() (ClassPropertyView, error) {
-	return t.inner.Property("priority")
-}
-
-func (t *StudyItemClassView) PropertyPrerequisite_chain() (ClassPropertyView, error) {
-	return t.inner.Property("prerequisite_chain")
-}
-
 func (t *StudyItemClassView) PropertyExplanation() (ClassPropertyView, error) {
 	return t.inner.Property("explanation")
 }

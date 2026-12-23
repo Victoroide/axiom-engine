@@ -8,6 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- A plan no longer loses items, or fails with HTTP 502 `model returned no usable item`, because the model left out `priority`, wrote it as a word or made a small JSON mistake such as a trailing comma. The model is no longer asked for `priority` and `prerequisite_chain`, which the service always took from the curriculum graph, so responses keep both. The prompt now also allows every prerequisite that it asks for; before, it forbade those that are more than a few steps from the failed topic. Its fixed text is about 18 % shorter, and replies are shorter too.
 - `axiom-server mcp-http` now writes `mcp.access` for the requests that are still open when `SHUTDOWN_TIMEOUT` ends, for example of a client that reads a large answer slowly. Before, the process could end first, and the record was missing. For this it waits up to one second after it closed their connections. `HTTP_LISTENER=net-http` does the same for a plan stream whose client stopped reading. `SHUTDOWN_TIMEOUT + 5` seconds as the stop timeout of the container is still enough. See [Remote MCP endpoint](docs/deployment.md#remote-mcp-endpoint).
 
 ## [0.6.0] - 2026-12-23

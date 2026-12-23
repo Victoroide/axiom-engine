@@ -66,7 +66,7 @@ func TestPromptBudgetProviderRequests(t *testing.T) {
 			}
 			text := fixturePromptText(t, tc.provider, got[0], 2048)
 			if tc.provider == "ollama" {
-				checkMistralContext(t, text, "d6a4b4c903fa88973ebfc6213b98dc662321f9d6408883cccbf5c76d3eeec892", 1083, 2048)
+				checkMistralContext(t, text, "423039fc543830fc45100365f2ccaca52d425d9ff29b00e065259626636f4ccf", 980, 2048)
 			}
 			for _, edge := range edges {
 				if !strings.Contains(text, edge.Subject+" -[depends_on]-> Recursion\n") {
