@@ -159,13 +159,25 @@ axiom-server validate-graph <file>
   - `relations`: Object mapping each relation type (`depends_on`, `is_a`) to its occurrence count, `0` for a type without tuples, so both keys are always present. Both `depends_on` and `is_a` edges count as prerequisite dependencies.
   - `roots`: Alphabetically sorted array of concept names that have no prerequisites (nodes with zero outgoing prerequisite edges).
   - `longest_chain`: Array of concept names representing one longest prerequisite chain in topological study order, ending with the concept that requires them. Ties between equal-length chains are resolved deterministically by sorted concept names.
+  - `warnings`: Array of findings that do not make the file invalid, `[]` when there are none. See [Similar Names](#similar-names).
 - **Failure**: On validation failure, prints the loader error message to standard error (`stderr`) and exits with code 1.
 
 Example output for the embedded seed:
 
 ```json
-{"concepts":23,"relations":{"depends_on":17,"is_a":3},"roots":["Arrays","Functions","Pointers","Variables"],"longest_chain":["Variables","Objects","Classes","Abstract Classes","Interfaces","Design Patterns"]}
+{"concepts":23,"relations":{"depends_on":17,"is_a":3},"roots":["Arrays","Functions","Pointers","Variables"],"longest_chain":["Variables","Objects","Classes","Abstract Classes","Interfaces","Design Patterns"],"warnings":[]}
 ```
+
+#### Similar Names
+
+`validate-graph` warns about two concept names that are one added, removed or replaced character apart, because one wrong letter splits a topic in two: `{"kind":"similar_names","names":["Loop","Loops"]}`. Such names can be right (the example curriculum has `HTTP` and `HTTPS`), so the exit code stays 0.
+
+- Names are compared in their [canonical form](#node-naming): capital letters and repeated spaces do not count, a missing space does (`Data base`, `Database`).
+- Names under four characters are not compared.
+- Names that differ only in a digit are a series and give no warning (`Algebra 1`, `Algebra 2`). Roman numerals are letters and give one (`Calculus I`, `Calculus II`).
+- Two swapped letters are not found (`Loop`, `Lopo`).
+- Each pair appears once, sorted by name, and the list ends after 100 pairs.
+- Startup and reload do not look for similar names.
 
 ## Example Computer Science Curriculum
 

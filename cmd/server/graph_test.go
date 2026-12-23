@@ -44,6 +44,58 @@ func TestValidateGraphCommand(t *testing.T) {
 	}
 }
 
+func TestValidateGraphWarnings(t *testing.T) {
+	write := func(names ...string) string {
+		path := filepath.Join(t.TempDir(), "graph.json")
+		var tuples []string
+		for i := 1; i < len(names); i++ {
+			tuples = append(tuples, fmt.Sprintf(`{"subject":%q,"relation":"depends_on","object":%q}`, names[i], names[i-1]))
+		}
+		if err := os.WriteFile(path, []byte("["+strings.Join(tuples, ",")+"]"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	for name, tc := range map[string]struct {
+		file string
+		want string
+	}{
+		"built-in curriculum": {"../../internal/graph/seed.json", `"longest_chain":["Variables","Objects","Classes","Abstract Classes","Interfaces","Design Patterns"],"warnings":[]}` + "\n"},
+		"example curriculum":  {"../../examples/graphs/computer-science.json", `"warnings":[{"kind":"similar_names","names":["HTTP","HTTPS"]}]}` + "\n"},
+		"one letter apart":    {write("Loop", "Loops", "Zebra"), `"roots":["Loop"],"longest_chain":["Loop","Loops","Zebra"],"warnings":[{"kind":"similar_names","names":["Loop","Loops"]}]}` + "\n"},
+		"a series":            {write("Algebra 1", "Algebra 2"), `"warnings":[]}` + "\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var out bytes.Buffer
+			if err := run([]string{"validate-graph", tc.file}, &out); err != nil {
+				t.Fatalf("exit with error %v", err)
+			}
+			if !strings.HasSuffix(out.String(), tc.want) || !strings.HasPrefix(out.String(), `{"concepts":`) {
+				t.Fatalf("output %s, want suffix %s", out.Bytes(), tc.want)
+			}
+			var fields []string
+			dec := json.NewDecoder(&out)
+			if _, err := dec.Token(); err != nil {
+				t.Fatal(err)
+			}
+			for dec.More() {
+				key, err := dec.Token()
+				if err != nil {
+					t.Fatal(err)
+				}
+				fields = append(fields, key.(string))
+				var skip json.RawMessage
+				if err := dec.Decode(&skip); err != nil {
+					t.Fatal(err)
+				}
+			}
+			if want := []string{"concepts", "relations", "roots", "longest_chain", "warnings"}; !reflect.DeepEqual(fields, want) {
+				t.Fatalf("fields %v, want %v", fields, want)
+			}
+		})
+	}
+}
+
 func TestValidateGraphNamesLine(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "graph.json")
 	if err := os.WriteFile(path, []byte("[\n  {\"subject\":\"A\",\"relation\":\"depends_on\",\"object\":\"B\"},\n\n  {\"subject\":\"B\",\"relation\":\" \",\"object\":\"C\"}\n]\n"), 0o600); err != nil {
@@ -92,7 +144,7 @@ func TestValidateGraphProcess(t *testing.T) {
 				if err := json.Unmarshal(stdout.Bytes(), &summary); err != nil {
 					t.Fatal(err)
 				}
-				if len(summary) != 4 {
+				if _, ok := summary["warnings"].([]any); !ok || len(summary) != 5 {
 					t.Fatal(summary)
 				}
 				if stderr.Len() != 0 {
