@@ -13,7 +13,7 @@ The service reads its settings once at startup in `internal/config`. The AWS SDK
 |---|---|---|
 | `CORS_ALLOWED_ORIGINS` | `""` (unset) | `*` alone, or comma-separated `http://` or `https://` URLs without path, query or fragment. Unset or empty disables the CORS middleware. See the notes below. |
 | `HTTP_LISTENER` | `fiber` | `fiber` or `net-http`. An unset or empty value uses Fiber. See [HTTP Listener](#http-listener). |
-| `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`, case-insensitive. Minimum level of the structured JSON log on standard output, or on standard error with `axiom-server mcp`. |
+| `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`, case-insensitive. Minimum level of the structured JSON log on standard output, or on standard error with `axiom-server mcp`. Diagnosing a failed plan and rotating a shared token need `warn` or lower: `planner.failed` and `auth.previous_token_used` are `WARN` records, so at `error` they are never written. |
 | `METRICS_ENABLED` | `false` | `true` serves Prometheus metrics at `GET /metrics`. `false` returns HTTP 404 there and allocates no collectors. See the notes below. |
 | `PORT` | `8080` | Integer from `1` to `65535`. TCP port on which the HTTP server listens. |
 | `REQUEST_TIMEOUT` | `20s` | Positive duration. Total deadline for servicing a request in the reasoning pipeline. Must be at least `LLM_TIMEOUT`. |

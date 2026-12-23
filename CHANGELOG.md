@@ -31,6 +31,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `axiom-server healthcheck` now works with a `PORT` such as `+8080`, which the server already accepted.
 - Stop startup with an error that names the variable when tracing is on and `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG` or the OTLP endpoint cannot work. A misspelled sampler or a ratio such as `10%` used to export every request, and an endpoint without `http://` lost every trace with only `tracing.export_failed` in the log. The error never repeats an endpoint. The existing error for `OTEL_RESOURCE_ATTRIBUTES` now names the variable. See [Tracing](docs/configuration.md#tracing).
 - Write `server.started` and `llm.region.unresolved` in `axiom-server mcp-http`, as the guides said it does, so that a missing AWS region and the limits in use show up in its log. The record leaves out `port`, `swagger_enabled`, `shutdown_drain_delay` and `cors_origins_count`, which the command ignores, and repeats no address, host or key. Its `auth` is `verified`, and `metrics_enabled` is `true` only when `MCP_METRICS_ADDR` serves metrics. See [Log format](docs/deployment.md#log-format).
+- Name `GRAPH_FILE` in the startup error for a curriculum file that is missing or cannot be read, and say in the guides that diagnosing a failed plan and rotating a shared token need `LOG_LEVEL` at `warn` or lower. List `hangup` among the signal names of `server.shutdown_started`. See [Token rotation](docs/deployment.md#token-rotation).
 
 ## [0.5.0] - 2026-12-22
 
