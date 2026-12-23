@@ -36,6 +36,8 @@ The server implements a bounded shutdown lifecycle over standard I/O:
 
 `axiom-server mcp-http` serves the five tools to remote callers over the stateless Streamable HTTP binding of protocol revision 2026-07-28. The ordinary HTTP server and `axiom-server mcp` never open this listener, and stopping the command withdraws remote access. See [MCP Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) and [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
 
+The TypeScript client 2.6.0 connects with the option `versionNegotiation: { mode: 'auto' }` and the Python client 2.4.0 with its default setting, while the 1.x versions of both cannot connect and work only over stdio.
+
 The command checks its settings before binding. It starts only with verified authentication, an enabled Redis tenant quota, TLS files, a public URL, and a successful Redis check. Startup errors for MCP-specific settings name the setting and omit its value. See [Remote endpoint settings](configuration.md#remote-mcp-endpoint).
 
 ```sh
@@ -84,7 +86,7 @@ The `Host` header must name the public authority. Forwarded host, scheme, and id
 
 #### Admission
 
-After the scope check, every operation passes the per-IP budget. Each tool invocation also uses one unit of the issuer-and-tenant budget in the same Redis decision, so HTTP API and MCP requests from one tenant draw on one budget across all replicas. Discovery and listing use only the IP budget.
+After the scope check, every operation passes the per-IP budget. Each tool invocation also uses one unit of the issuer-and-tenant budget in the same Redis decision, so HTTP API and MCP requests from one tenant draw on one budget across all replicas. Discovery and listing use only the IP budget. A tool call that is refused for its `Accept` or `Content-Type` header after the token was checked also uses one tenant unit.
 
 A denial by either budget returns HTTP 429 with `Retry-After`. Unavailable storage returns HTTP 503 with `Retry-After: 1`. The client IP is the direct peer unless `TRUSTED_PROXIES` lists it. See [Shared tenant quotas](configuration.md#shared-tenant-quotas).
 
@@ -92,7 +94,7 @@ A denial by either budget returns HTTP 429 with `Retry-After`. Unavailable stora
 
 Bodies are read after authentication up to 4 MiB under the 10-second read timeout; a larger body receives HTTP 413, and a stalled body receives HTTP 408. Each tool call is bounded by `REQUEST_TIMEOUT` and then returns a `gateway_timeout` [tool error](#tool-error-handling). Response writes are bounded by `REQUEST_TIMEOUT + 10s`. A client closing its request cancels only that request's reasoning.
 
-The response is JSON unless `Accept` ranks `text/event-stream` above `application/json`. The default Go client sends both with equal preference and receives JSON. Only protocol revision 2026-07-28 is supported; other versions receive an unsupported-version error listing the supported revision.
+`Accept` must allow both `application/json` and `text/event-stream`, otherwise the request receives HTTP 400. The response is JSON unless `Accept` ranks `text/event-stream` above `application/json`. The default Go client sends both with equal preference and receives JSON. Only protocol revision 2026-07-28 is supported; the `initialize` request of an older client, or a request that gives another version in both header and body, receives an unsupported-version error listing the supported revision.
 
 #### Providers, reload, shutdown, and privacy
 

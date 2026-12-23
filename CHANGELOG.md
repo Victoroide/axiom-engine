@@ -36,6 +36,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A client that keeps sending at or above `RATE_LIMIT_MAX` is no longer refused until it slows down. Requests that the limit for the client IP refuses do not count any more, so about `RATE_LIMIT_MAX` requests pass in every window. This applies to the HTTP API, with and without Redis, and to `axiom-server mcp-http`. See [Rate limiting](docs/api.md#rate-limiting).
 - With Redis, a changed `RATE_LIMIT_WINDOW` applies from the next request. Before, an address could stay refused for the rest of the old window, for example for an hour after a change from `1h` to `1m`. Services with different windows on one Redis no longer share the budget of an address. See [HTTP Rate-Limit Storage](docs/operations.md#http-rate-limit-storage).
 - The access record `mcp.access` of `axiom-server mcp-http` now has the status that `http_server_requests_total` counts when a request ends before an answer is written: 408 if the client left, 503 if the shutdown ended it. Before, it had `"status":0`.
+- `axiom-server mcp-http` now tells a client that starts with the older `initialize` request which protocol revision it needs: the answer is the JSON-RPC error `-32022` with the supported revision in its text and data. Before, the client showed only `Mcp-Protocol-Version must appear once and match the request body`. The guide names the client settings that work. See [Remote endpoint](docs/mcp.md#remote-endpoint).
 
 ## [0.4.0] - 2026-12-22
 
