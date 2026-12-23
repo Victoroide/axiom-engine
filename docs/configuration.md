@@ -59,6 +59,8 @@ The service reads its settings once at startup in `internal/config`. The AWS SDK
 
 The `IDEMPOTENCY_TTL` period starts when a response completes successfully. It does not time out a running reservation.
 
+Without Redis, the plans stored for an `Idempotency-Key` stay in the memory of the process. Each one takes two to three times the size of its response. At the default of `10000` plans with explanations of one sentence, that is about 100 MB for plans with one topic and 300 MB for plans with ten, and more with longer explanations. In a container with a small memory limit, lower `IDEMPOTENCY_MAX_ENTRIES` or set `REDIS_URL`. A retry whose plan is no longer stored calls the model again.
+
 #### Rate limits and Redis
 
 - `RATE_LIMIT_MAX` counts authenticated `/api/v1` requests, or every request when `AXIOM_AUTH_DISABLED=true`. Requests beyond it receive HTTP 429 `rate_limit_exceeded` and do not count.

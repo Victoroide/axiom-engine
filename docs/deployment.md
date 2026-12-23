@@ -743,6 +743,8 @@ Draining or isolating the records ends replay for them. A retry with the same `I
 
 ### Production settings
 
+If the container has a memory limit, leave room for the plans stored for an `Idempotency-Key`: at the default limit, about 300 MB if the plans have ten topics. See [Rate limit, replay and storage settings](configuration.md#rate-limit-replay-and-storage-settings).
+
 Set `SWAGGER_ENABLED=false` in production (see [configuration](configuration.md)). It disables the Swagger UI, the OpenAPI specification endpoints and the static asset routes. When disabled, `/swagger/index.html`, `/swagger/doc.json` and the static assets are not registered and return HTTP 404 with the standard `not_found` error envelope.
 
 When enabled (`SWAGGER_ENABLED=true`, the default), the Swagger routes stay public and send a restricted `Content-Security-Policy` header:
