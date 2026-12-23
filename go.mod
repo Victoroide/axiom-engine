@@ -13,6 +13,7 @@ require (
 	github.com/gofiber/contrib/v3/swaggo v1.0.21
 	github.com/gofiber/fiber/v3 v3.8.0
 	github.com/gofiber/storage/redis/v3 v3.6.6
+	github.com/gofiber/utils/v2 v2.6.6
 	github.com/google/jsonschema-go v0.4.3
 	github.com/google/uuid v1.6.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
@@ -56,7 +57,6 @@ require (
 	github.com/go-openapi/swag/typeutils v0.29.3 // indirect
 	github.com/go-openapi/swag/yamlutils v0.29.3 // indirect
 	github.com/gofiber/schema v1.11.2 // indirect
-	github.com/gofiber/utils/v2 v2.6.6 // indirect
 	github.com/grpc-ecosystem/grpc-gateway/v2 v2.34.0 // indirect
 	github.com/klauspost/compress v1.21.0 // indirect
 	github.com/mattn/go-colorable v0.1.16 // indirect

@@ -121,7 +121,7 @@ func TestTenantQuotaDefaultKeepsLegacyResponses(t *testing.T) {
 		res.Header.Get("Retry-After") != "120" || res.Header.Get("X-RateLimit-Limit") != "" {
 		t.Fatalf("legacy limit status=%d headers=%v body=%s", res.StatusCode, res.Header, body)
 	}
-	if keys := redis.Keys(); len(keys) != 1 || !strings.HasPrefix(keys[0], "axiom:rate:") || redis.HGet(keys[0], "current") != "2" {
+	if keys := redis.Keys(); len(keys) != 1 || !strings.HasPrefix(keys[0], "axiom:rate:") || redis.HGet(keys[0], "current") != "1" {
 		t.Fatalf("legacy IP bucket accounting keys=%v", keys)
 	}
 }

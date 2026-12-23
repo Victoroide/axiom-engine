@@ -70,7 +70,9 @@ Exceeding `RATE_LIMIT_MAX` within `RATE_LIMIT_WINDOW` returns HTTP 429 Too Many 
 }
 ```
 
-With the shared Redis limiter, `Retry-After` on an IP or tenant rejection is the number of whole seconds until a retry can be admitted, provided no other request uses the budget first.
+Only admitted requests count, whatever their status. Requests that this limit refuses do not count, so a client that keeps sending above the limit still gets about `RATE_LIMIT_MAX` requests through in every window. With a limit of 1, one request passes in every second window. The requests of the previous window count in part, rounded up in whole seconds, so a client that sends exactly at the limit can have a few requests refused.
+
+`Retry-After` on an IP or tenant rejection is the number of whole seconds until a retry can be admitted, provided no other request uses the budget first.
 
 Responses passing IP admission carry `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset`. Public health probes, Swagger documentation, enabled Prometheus metrics, and CORS preflight bypass IP and tenant budgets.
 
