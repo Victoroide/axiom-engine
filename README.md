@@ -41,27 +41,27 @@ The service exposes HTTP endpoints for study plan generation, real-time Server-S
 
 ## Installation
 
-The examples use version 0.6.0. Replace it with the release you install. In the `cosign` identity expression, write each dot of the version as `[.]`.
+The examples use version 0.7.0. Replace it with the release you install. In the `cosign` identity expression, write each dot of the version as `[.]`.
 
 ### Container Image
 
 Multi-architecture container images (`linux/amd64` and `linux/arm64`) are published to GitHub Packages at `ghcr.io/victoroide/axiom-engine`. Published releases include these tag formats:
 
-- Full release tag: `ghcr.io/victoroide/axiom-engine:v0.6.0`
-- Semantic version tag: `ghcr.io/victoroide/axiom-engine:0.6.0`
-- Minor version tag: `ghcr.io/victoroide/axiom-engine:0.6`
+- Full release tag: `ghcr.io/victoroide/axiom-engine:v0.7.0`
+- Semantic version tag: `ghcr.io/victoroide/axiom-engine:0.7.0`
+- Minor version tag: `ghcr.io/victoroide/axiom-engine:0.7`
 
 Pull an image:
 
 ```sh
-docker pull ghcr.io/victoroide/axiom-engine:v0.6.0
+docker pull ghcr.io/victoroide/axiom-engine:v0.7.0
 ```
 
 Create a token and run the image. If you verify images, do the two checks below first:
 
 ```sh
 export AXIOM_INTERNAL_TOKEN="$(openssl rand -hex 32)"
-docker run -d --name axiom-engine -p 127.0.0.1:8080:8080 -e AXIOM_INTERNAL_TOKEN ghcr.io/victoroide/axiom-engine:v0.6.0
+docker run -d --name axiom-engine -p 127.0.0.1:8080:8080 -e AXIOM_INTERNAL_TOKEN ghcr.io/victoroide/axiom-engine:v0.7.0
 ```
 
 In the same terminal, the [curriculum topic](#curriculum-topics) and [cognitive shadow graph](#cognitive-shadow-graph) requests now work without a model account. For plans, add each setting of your [model provider](docs/configuration.md#model-provider-settings) with `-e`. To stop the service and free the port for another start, run `docker rm -f axiom-engine`.
@@ -69,15 +69,15 @@ In the same terminal, the [curriculum topic](#curriculum-topics) and [cognitive 
 Verify the SLSA build provenance with the GitHub CLI:
 
 ```sh
-gh attestation verify oci://ghcr.io/victoroide/axiom-engine:v0.6.0 --repo Victoroide/axiom-engine
+gh attestation verify oci://ghcr.io/victoroide/axiom-engine:v0.7.0 --repo Victoroide/axiom-engine
 ```
 
 Verify the Cosign signature against the release workflow identity. [Verifying images](docs/deployment.md#verifying-images) names the cosign version to use:
 
 ```sh
-cosign verify ghcr.io/victoroide/axiom-engine:v0.6.0 \
+cosign verify ghcr.io/victoroide/axiom-engine:v0.7.0 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity-regexp '^https://github[.]com/Victoroide/axiom-engine/[.]github/workflows/release[.]yml@refs/tags/v0[.]6[.]0$'
+  --certificate-identity-regexp '^https://github[.]com/Victoroide/axiom-engine/[.]github/workflows/release[.]yml@refs/tags/v0[.]7[.]0$'
 ```
 
 ### Release Archives
