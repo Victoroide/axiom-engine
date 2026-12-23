@@ -2,10 +2,15 @@ package docs_test
 
 import (
 	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -16,6 +21,84 @@ var envSettingRe = regexp.MustCompile(`^(?:# ?)?([A-Z][A-Z0-9_]*)=(.*)$`)
 func TestEnvExampleKeepsCommentsOutOfValues(t *testing.T) {
 	for _, msg := range checkEnvExample(t, filepath.Join("..", ".."), ".env.example") {
 		t.Error(msg)
+	}
+}
+
+// settingsOfLibraries are read by the AWS SDK and the OpenTelemetry SDK.
+var settingsOfLibraries = []string{
+	"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN",
+	"OTEL_EXPORTER_OTLP_HEADERS", "OTEL_RESOURCE_ATTRIBUTES", "OTEL_SERVICE_NAME",
+}
+
+// settingsOutsideTheExample are names in the code that the example leaves out:
+// rarely used settings of the two SDKs, the library path that the image sets, and
+// the variables that the server clears for the BAML library.
+var settingsOutsideTheExample = []string{
+	"AWS_CONFIG_FILE", "AWS_DEFAULT_REGION", "AWS_EC2_METADATA_DISABLED", "BAML_LIBRARY_PATH",
+	"BOUNDARY_API_KEY", "BOUNDARY_PROJECT_ID", "BOUNDARY_SECRET",
+	"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "OTEL_TRACES_SAMPLER_ARG",
+}
+
+var settingNameRe = regexp.MustCompile(`^[A-Z][A-Z0-9]*(_[A-Z0-9]+)*$`)
+
+// settingsInCode returns the string literals in the server that have the form of
+// a setting name.
+func settingsInCode(t *testing.T) map[string]bool {
+	t.Helper()
+	found := map[string]bool{}
+	for _, dir := range []string{"internal", "cmd"} {
+		err := filepath.WalkDir(filepath.Join("..", "..", dir), func(path string, _ fs.DirEntry, err error) error {
+			if err != nil || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go") {
+				return err
+			}
+			file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
+			if err != nil {
+				return err
+			}
+			ast.Inspect(file, func(node ast.Node) bool {
+				if literal, ok := node.(*ast.BasicLit); ok && literal.Kind == token.STRING {
+					if value, err := strconv.Unquote(literal.Value); err == nil && settingNameRe.MatchString(value) {
+						found[value] = true
+					}
+				}
+				return true
+			})
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	return found
+}
+
+func TestEnvExampleNamesTheSettingsOfTheServer(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", ".env.example"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	code := settingsInCode(t)
+	example := map[string]bool{}
+	for i, line := range strings.Split(string(data), "\n") {
+		setting := envSettingRe.FindStringSubmatch(line)
+		if setting == nil {
+			continue
+		}
+		example[setting[1]] = true
+		if !code[setting[1]] && !slices.Contains(settingsOfLibraries, setting[1]) {
+			t.Errorf(".env.example:%d: nothing reads %s; correct the name, or add it to settingsOfLibraries in this file", i+1, setting[1])
+		}
+	}
+	for name := range code {
+		// A name without "_" can be any word, such as POST.
+		if strings.Contains(name, "_") && !example[name] && !slices.Contains(settingsOutsideTheExample, name) {
+			t.Errorf("the code contains %s, but .env.example does not; add it there, or to settingsOutsideTheExample in this file if users do not set it", name)
+		}
+	}
+	for _, name := range slices.Concat(settingsOfLibraries, settingsOutsideTheExample) {
+		if example[name] == code[name] {
+			t.Errorf("%s: example = %v and code = %v; remove it from the lists of this test", name, example[name], code[name])
+		}
 	}
 }
 

@@ -34,7 +34,7 @@ type prometheusRuleFile struct {
 	Groups []struct {
 		Name  string
 		Rules []struct {
-			Alert, Expr         string
+			Alert, Expr, For    string
 			Labels, Annotations map[string]string
 		}
 	}
