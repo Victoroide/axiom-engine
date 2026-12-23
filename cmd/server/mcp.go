@@ -115,7 +115,14 @@ func runMCP(args []string) (err error) {
 	}
 }
 
+// releaseVersion is set at link time by the image build, whose source has no
+// version control data for the Go toolchain to read.
+var releaseVersion string
+
 func buildVersion() string {
+	if releaseVersion != "" {
+		return releaseVersion
+	}
 	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
 		return info.Main.Version
 	}
