@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"errors"
+	"io"
 	"net"
 	"sync/atomic"
 	"time"
@@ -48,6 +49,40 @@ func (c *httpReadConn) readErrorSince(before *httpReadFailure) error {
 		return after.err
 	}
 	return nil
+}
+
+// discardLimit bounds how much of a body over the limit the server still reads
+// after its answer. Many clients read the answer only after they have sent the
+// whole body, and closing a socket with unread bytes resets the connection.
+const discardLimit = 4 << 20
+
+// discardListener lets Fiber answer a body over the limit before it is read.
+type discardListener struct{ net.Listener }
+
+func (l discardListener) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	if tcp, ok := conn.(*net.TCPConn); ok {
+		return &discardConn{TCPConn: tcp}, nil
+	}
+	return conn, nil
+}
+
+type discardConn struct {
+	*net.TCPConn
+	unread atomic.Bool
+}
+
+// Close first reads the rest of a refused body. The read deadline of the request
+// still applies, so a silent client holds the connection no longer than one that
+// never sends its body.
+func (c *discardConn) Close() error {
+	if c.unread.Load() && c.CloseWrite() == nil {
+		_, _ = io.CopyN(io.Discard, c.TCPConn, discardLimit)
+	}
+	return c.TCPConn.Close()
 }
 
 var errResponseFinished = errors.New("HTTP response finished")

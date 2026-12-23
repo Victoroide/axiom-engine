@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
 	"github.com/Victoroide/axiom-engine/internal/config"
 	"github.com/Victoroide/axiom-engine/internal/domain"
@@ -216,8 +217,8 @@ func TestWireBrokenBodyLimitsRecordedValues(t *testing.T) {
 						t.Errorf("missing security headers: %v", resp.Header)
 					}
 					id := resp.Header.Get("X-Request-ID")
-					if record := accessRecord(t, logs.String()[start:], id); record.Method != request.method || record.Path != request.route || record.Status != body.status {
-						t.Errorf("record=%+v, want %s %s %d", record, request.method, request.route, body.status)
+					if record := accessRecord(t, logs.String()[start:], id); record.Method != request.method || record.Path != request.route || record.Status != body.status || record.Disconnected != (body.closes && listener == config.HTTPListenerNetHTTP) {
+						t.Errorf("record=%+v, want %s %s %d and whether the client left", record, request.method, request.route, body.status)
 					}
 					if request.id == "" {
 						if status, _ := spanOutcome(t, spans, id); status != int64(body.status) {
@@ -301,6 +302,124 @@ func TestWireClientResetIsNoServerFailure(t *testing.T) {
 		}
 		if strings.Contains(logs.String(), `"level":"ERROR"`) {
 			t.Errorf("a client reset was recorded as an error: %s", logs.String())
+		}
+	})
+}
+
+// TestWireLargeBodyStillGetsTheAnswer acts like the many clients that send the
+// whole body before they read and give up when a write fails.
+func TestWireLargeBodyStillGetsTheAnswer(t *testing.T) {
+	forEachListener(t, func(t *testing.T, listener config.HTTPListener) {
+		cfg := defaultConfig(t)
+		cfg.HTTPListener, cfg.RateLimitMax = listener, 100
+		addr, _, _ := startWireApp(t, cfg, nil, nil)
+		const size = 4 << 20 // The guide names this limit.
+		for name, framing := range map[string]string{
+			"declared length": fmt.Sprintf("Content-Length: %d\r\n\r\n%s", size, strings.Repeat(" ", size)),
+			"chunked":         fmt.Sprintf("Transfer-Encoding: chunked\r\n\r\n%x\r\n%s\r\n0\r\n\r\n", size-1024, strings.Repeat(" ", size-1024)),
+		} {
+			t.Run(name, func(t *testing.T) {
+				for range 5 {
+					resp := brokenBody{name: name, framing: framing, status: http.StatusRequestEntityTooLarge}.send(t, addr, http.MethodPost, wirePlan, "X-Request-ID: large-body\r\n")
+					assertWireID(t, resp, "large-body")
+				}
+			})
+		}
+	})
+}
+
+// TestWireUnsentLargeBodyDoesNotHoldTheConnection declares a body that never
+// comes. The answer does not wait for it, and the read timeout ends the wait.
+func TestWireUnsentLargeBodyDoesNotHoldTheConnection(t *testing.T) {
+	forEachListener(t, func(t *testing.T, listener config.HTTPListener) {
+		cfg := defaultConfig(t)
+		cfg.HTTPListener, cfg.ReadTimeout = listener, 2*time.Second
+		addr, _, _ := startWireApp(t, cfg, nil, nil)
+		for _, expect := range []string{"", "Expect: 100-continue\r\n"} {
+			conn := addr.dial(t)
+			start := time.Now()
+			conn.sendRaw(t, wirePlan, "Content-Type: application/json\r\n"+expect+"Content-Length: 65537\r\n\r\n")
+			resp := conn.response(t, nil)
+			if waited := time.Since(start); resp.StatusCode != http.StatusRequestEntityTooLarge || waited > cfg.ReadTimeout/2 {
+				t.Errorf("%q: status=%d after %s, want 413 at once", expect, resp.StatusCode, waited)
+			}
+			_ = readWireBody(t, resp.Body)
+			// The end of the stream lets the client close first.
+			if _, err := conn.reader.ReadByte(); err != io.EOF || time.Since(start) > cfg.ReadTimeout/2 {
+				t.Errorf("%q: %v after %s, want the end of the stream at once", expect, err, time.Since(start))
+			}
+			// The server lets go of the socket later: only then does a write fail.
+			for end := start.Add(cfg.ReadTimeout + 3*time.Second); ; time.Sleep(50 * time.Millisecond) {
+				if _, err := io.WriteString(conn, " "); err != nil {
+					break
+				}
+				if time.Now().After(end) {
+					t.Fatalf("%q: the connection is still open after %s", expect, time.Since(start))
+				}
+			}
+		}
+	})
+}
+
+// TestWireEndlessBodyIsCutOff sends a body that does not end. The server stops
+// reading long before the read timeout.
+func TestWireEndlessBodyIsCutOff(t *testing.T) {
+	forEachListener(t, func(t *testing.T, listener config.HTTPListener) {
+		cfg := defaultConfig(t)
+		cfg.HTTPListener = listener
+		addr, _, _ := startWireApp(t, cfg, nil, nil)
+		piece := strings.Repeat(" ", 1<<16)
+		for name, body := range map[string][2]string{
+			"declared length": {"Content-Length: 1073741824\r\n\r\n", piece},
+			"chunked":         {"Transfer-Encoding: chunked\r\n\r\n", "10000\r\n" + piece + "\r\n"},
+		} {
+			t.Run(name, func(t *testing.T) {
+				conn := addr.dial(t)
+				conn.sendRaw(t, wirePlan, "Content-Type: application/json\r\n"+body[0])
+				// The buffers of the sockets hold a part of what the server never reads.
+				const most = 32 << 20
+				sent := 0
+				for sent < most {
+					n, err := io.WriteString(conn, body[1])
+					sent += n
+					if err != nil {
+						break
+					}
+				}
+				if sent >= most {
+					t.Errorf("the server took %d MiB, want about 4", sent>>20)
+				}
+			})
+		}
+	})
+}
+
+// TestWireBrokenHeadRequestNamesItsRoute sends a HEAD request, which the router
+// answers with the route of GET.
+func TestWireBrokenHeadRequestNamesItsRoute(t *testing.T) {
+	forEachListener(t, func(t *testing.T, listener config.HTTPListener) {
+		cfg := defaultConfig(t)
+		cfg.HTTPListener, cfg.MetricsEnabled, cfg.Tracing.Enabled = listener, true, true
+		spans := recordSpans(t)
+		var logs syncBuffer
+		addr, _, _ := startWireApp(t, cfg, nil, &logs)
+		conn := addr.dial(t)
+		if _, err := io.WriteString(conn, "HEAD /livez HTTP/1.1\r\nHost: "+string(addr)+"\r\nX-Request-ID: broken-head\r\nContent-Length: 65537\r\n\r\n"); err != nil {
+			t.Fatal(err)
+		}
+		resp := conn.response(t, &http.Request{Method: http.MethodHead})
+		if resp.StatusCode != http.StatusRequestEntityTooLarge {
+			t.Errorf("status=%d, want 413", resp.StatusCode)
+		}
+		assertWireID(t, resp, "broken-head")
+		if record := accessRecord(t, logs.String(), "broken-head"); record.Method != http.MethodHead || record.Path != "/livez" || record.Status != http.StatusRequestEntityTooLarge {
+			t.Errorf("record=%+v, want HEAD /livez 413", record)
+		}
+		if counter := `http_server_requests_total{method="HEAD",route="/livez",status="413"} 1`; !strings.Contains(wireMetrics(t, addr), counter) {
+			t.Errorf("missing %s", counter)
+		}
+		if !slices.ContainsFunc(spans.Ended(), func(span sdktrace.ReadOnlySpan) bool { return span.Name() == "HEAD /livez" }) {
+			t.Error("no span names the route")
 		}
 	})
 }

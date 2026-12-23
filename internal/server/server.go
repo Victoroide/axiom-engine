@@ -174,6 +174,9 @@ func wrapHTTPHandler(app *fiber.App, logger *slog.Logger, errorHandler fiber.Err
 		if errors.As(err, &broken) && !broken.Timeout() {
 			err = io.ErrUnexpectedEOF
 		}
+		if conn, ok := ctx.Conn().(*discardConn); ok && errors.Is(err, fasthttp.ErrBodyTooLarge) {
+			conn.unread.Store(true)
+		}
 		if _, ok := methods[string(ctx.Method())]; ok {
 			reject(ctx, err)
 			return

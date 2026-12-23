@@ -17,6 +17,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `http.access` and the metrics now show the status that the client received when a body cannot be read, also without a valid internal token and for a CORS preflight. Before, they showed 401 or 204 while the client got 413, 408 or 400.
 - A client that resets its connection before its request is complete is now recorded with status 400 instead of 502.
 - When the body cannot be read, a request with a method that the router does not know, such as `PROPFIND`, is now answered and recorded like any other: with the `X-Request-ID` of the client and the security headers.
+- A client that sends its whole body before it reads now gets the 413 for bodies of up to about 4 MiB. Before, the service closed the connection while the client was still sending, so with `HTTP_LISTENER=fiber` larger bodies often, and from 1 MiB almost always, ended in a broken connection. With `HTTP_LISTENER=net-http` this happened from about 1 MiB. See [Responses written by the application](docs/configuration.md#responses-written-by-the-application).
 
 ## [0.7.1] - 2026-12-23
 
