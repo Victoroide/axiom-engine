@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - `CORS_ALLOWED_ORIGINS` with an origin that has no host, such as `https://:8443`, or a `%` in its host. Such entries never matched.
   - `RATE_LIMIT_WINDOW` with a fraction of a second, for example `500ms` or `1500ms`. Both worked as `1s`.
   - `TRUSTED_PROXIES` with an IPv6 zone, such as `fe80::1%eth0` (write `fe80::1`), or with an IPv4-mapped network shorter than `/96`, such as `::ffff:10.0.0.0/8` (write `10.0.0.0/8`). The first was never trusted, the second covered no IPv4 address.
+- **Trace settings:** With `TRACING_ENABLED=true`, startup now stops with `server.failed` for a trace setting that did not work before, and the error names the variable. These are an `OTEL_TRACES_SAMPLER` that is not one of the six standard names, an `OTEL_TRACES_SAMPLER_ARG` that is not a number from 0 to 1 for `traceidratio` or `parentbased_traceidratio`, and an `OTEL_EXPORTER_OTLP_ENDPOINT` or `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` without `http://` or `https://`, without a host or with an invalid port. The first of the two is checked only when the second is unset. With only LangSmith on, the sampler and its argument are checked. Before the upgrade, correct these variables or unset them.
 
 ### Added
 
@@ -28,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A `*` in `CORS_ALLOWED_ORIGINS` that is neither alone nor the whole first label, for example `https://*`, now stops startup with an error that names the setting. Before, the process ended with a stack trace. `https://a.example:443` and `http://a.example:80` now match; browsers leave out the default port, so they never did. The guide now describes `https://*.example.com`, which allows all subdomains. See [Server settings](docs/configuration.md#server-settings).
 - `RATE_LIMIT_WINDOW` no longer loses its fraction without a word, and `TRUSTED_PROXIES` no longer accepts and counts entries that are never trusted. Both now stop startup. So does an `LLM_BASE_URL` or `LANGSMITH_ENDPOINT` that ends in `?`, `#` or a space, with which requests usually went to a wrong path.
 - `axiom-server healthcheck` now works with a `PORT` such as `+8080`, which the server already accepted.
+- Stop startup with an error that names the variable when tracing is on and `OTEL_TRACES_SAMPLER`, `OTEL_TRACES_SAMPLER_ARG` or the OTLP endpoint cannot work. A misspelled sampler or a ratio such as `10%` used to export every request, and an endpoint without `http://` lost every trace with only `tracing.export_failed` in the log. The error never repeats an endpoint. The existing error for `OTEL_RESOURCE_ATTRIBUTES` now names the variable. See [Tracing](docs/configuration.md#tracing).
 
 ## [0.5.0] - 2026-12-22
 

@@ -282,16 +282,18 @@ When `TRACING_ENABLED=true`, traces are exported over OTLP/HTTP protobuf to an e
 
 | Variable | Default | Description |
 |---|---|---|
-| `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://localhost:4318` | Base URL for the generic OTLP/HTTP exporter. The exporter appends `/v1/traces` automatically. See the note below. |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | `http://localhost:4318` | Base URL for the generic OTLP/HTTP exporter. The exporter appends `/v1/traces` automatically. It ignores a user and password in the URL; use `OTEL_EXPORTER_OTLP_HEADERS`. See the note below. |
 | `OTEL_EXPORTER_OTLP_HEADERS` | `""` (unset) | Comma-separated list of key-value header pairs (`key=value,key2=value2`) sent with generic OTLP export requests. |
 | `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` | `""` (unset) | Overrides the complete trace export URL, including the path (for example `http://collector:4318/v1/traces`). |
 | `OTEL_EXPORTER_OTLP_TRACES_HEADERS` | `""` (unset) | Trace-specific header pairs replacing the entire `OTEL_EXPORTER_OTLP_HEADERS` map (does not extend it; users needing both sets must configure all headers here). |
-| `OTEL_RESOURCE_ATTRIBUTES` | `""` (unset) | Comma-separated key-value attributes attached to the OpenTelemetry resource. |
+| `OTEL_RESOURCE_ATTRIBUTES` | `""` (unset) | Comma-separated key-value attributes attached to the OpenTelemetry resource. Write `%` as `%25`; otherwise the value stays as written and one `tracing.export_failed` record appears although no export failed. |
 | `OTEL_SERVICE_NAME` | `axiom-engine` | Service name attribute associated with all emitted trace spans. |
 | `OTEL_TRACES_SAMPLER` | `parentbased_always_on` | Trace sampling strategy evaluated by the OpenTelemetry SDK. See the note below for the supported types. |
+| `OTEL_TRACES_SAMPLER_ARG` | `1` | Ratio from 0 to 1 for `traceidratio` and `parentbased_traceidratio`. Without it, both samplers keep every trace, so `traceidratio` alone changes nothing. Other samplers ignore it. |
 
 - When neither endpoint variable is set, the exporter explicitly selects HTTP.
 - `OTEL_TRACES_SAMPLER` supports the standard sampler types: `always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off` and `parentbased_traceidratio`.
+- With tracing on, startup stops with an error that names the variable for another `OTEL_TRACES_SAMPLER`, for an `OTEL_TRACES_SAMPLER_ARG` that is not a number from 0 to 1 when the sampler is one of the two ratio samplers, for an endpoint without `http://` or `https://`, without a host or with an invalid port, and for an `OTEL_RESOURCE_ATTRIBUTES` entry that is not `name=value`. The error never repeats an endpoint. The general endpoint is checked only when `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is unset. With only LangSmith on, the sampler, its argument and the resource attributes are checked. With both off, nothing is checked.
 
 Standard OpenTelemetry exporter timeout, TLS (`OTEL_EXPORTER_OTLP_INSECURE`, `OTEL_EXPORTER_OTLP_CERTIFICATE`), and compression (`OTEL_EXPORTER_OTLP_COMPRESSION`) settings are evaluated directly by the underlying OTel SDK. Refer to the [OpenTelemetry Specification](https://opentelemetry.io/docs/specs/otel/configuration/sdk-environment-variables/) for additional standard parameters.
 

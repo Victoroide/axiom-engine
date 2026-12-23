@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
-	"os"
 	"time"
 
 	"go.opentelemetry.io/otel"
@@ -29,8 +28,14 @@ func Setup(ctx context.Context, cfg config.Config) (func(context.Context) error,
 	if !cfg.Tracing.Enabled && !cfg.LangSmith.Enabled {
 		return func(context.Context) error { return nil }, nil
 	}
+	if err := checkTraceSettings(cfg.Tracing.Enabled); err != nil {
+		return nil, err
+	}
 	otel.SetErrorHandler(&exportErrorHandler{logger: slog.Default()})
 	res, err := resource.New(ctx, resource.WithAttributes(semconv.ServiceName("axiom-engine")), resource.WithFromEnv())
+	if errors.Is(err, resource.ErrPartialResource) {
+		return nil, fmt.Errorf("OTEL_RESOURCE_ATTRIBUTES must be name=value pairs separated by commas: %w", err)
+	}
 	if err != nil {
 		return nil, fmt.Errorf("configure trace resource: %w", err)
 	}
@@ -48,7 +53,7 @@ func Setup(ctx context.Context, cfg config.Config) (func(context.Context) error,
 	}()
 	if cfg.Tracing.Enabled {
 		var options []otlptracehttp.Option
-		if os.Getenv("OTEL_EXPORTER_OTLP_ENDPOINT") == "" && os.Getenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT") == "" {
+		if _, endpoint := otlpEndpoint(); endpoint == "" {
 			options = append(options, otlptracehttp.WithInsecure())
 		}
 		exporter, err := otlptracehttp.New(ctx, options...)
