@@ -24,3 +24,17 @@ func TestImageBuildStageReceivesTheReleaseVersion(t *testing.T) {
 		t.Fatal("the build must refuse a VERSION that could add linker flags")
 	}
 }
+
+// The builder can empty a cache mount between two steps, so the step that reads
+// the modules without a download must fill the mount itself.
+func TestImageLicenceStepDownloadsItsModules(t *testing.T) {
+	dockerfile := readRepoFile(t, "Dockerfile")
+	_, stage, _ := strings.Cut(dockerfile, "AS third-party-licenses\n")
+	stage, _, _ = strings.Cut(stage, "\nFROM ")
+	_, step, _ := strings.Cut(stage, "\nRUN ")
+	download := strings.Index(step, "go -C /src mod download && ")
+	run := strings.Index(step, "go run ./third-party-licenses")
+	if download < 0 || run < download || strings.Contains(step, "\nRUN ") {
+		t.Fatalf("one step must download the modules and then write the licenses:\n%s", stage)
+	}
+}
