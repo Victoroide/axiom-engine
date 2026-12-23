@@ -218,7 +218,8 @@ func TestDecodeErrorNamesLineAndField(t *testing.T) {
 			{"empty relation", `{"subject":"D","relation":"","object":"E"}`, "tuple 2 at line %d has an empty relation"},
 			{"empty object", `{"subject":"D","relation":"depends_on","object":""}`, "tuple 2 at line %d has an empty object"},
 			{"missing field", `{"subject":"D","object":"E"}`, "tuple 2 at line %d has an empty relation"},
-			{"unknown field", `{"subject":"D","relation":"depends_on","object":"E","extra":1}`, `decode graph tuple 2 at line %d: json: unknown field "extra"`},
+			{"unknown field", `{"subject":"D","relation":"depends_on","object":"E","extra":1}`, `tuple 2 at line %d has an unknown key "extra"`},
+			{"repeated field", `{"subject":"D","relation":"depends_on","object":"E","object":"F"}`, `tuple 2 at line %d has a repeated key "object"`},
 			{"broken syntax", `{"subject":"D",}`, "decode graph tuple 2 at line %d: invalid JSON syntax"},
 		} {
 			t.Run(layout.name+"/"+tc.name, func(t *testing.T) {
@@ -247,6 +248,50 @@ func TestDecodeLineIgnoresHowTheInputIsRead(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			for name, r := range map[string]io.Reader{"whole": strings.NewReader(tc.input), "byte by byte": iotest.OneByteReader(strings.NewReader(tc.input))} {
 				if _, err := Decode(r); err == nil || err.Error() != tc.want {
+					t.Fatalf("%s: got %v, want %s", name, err, tc.want)
+				}
+			}
+		})
+	}
+}
+
+func TestDecodeAcceptsOnlyTheKeysOfATuple(t *testing.T) {
+	const wrongType = "decode graph tuple 1 at line 2: json: cannot unmarshal %s into Go struct field GraphTuple.subject of type string"
+	for _, tc := range []struct{ name, tuple, want string }{
+		{"any order", `{"object":"C","relation":"is_a","subject":"B"}`, ""},
+		{"escaped key", `{"sub\u006aect":"B","relation":"is_a","object":"C"}`, ""},
+		{"key as a value", `{"subject":"object","relation":"is_a","object":"subject"}`, ""},
+		{"repeated subject", `{"subject":"B","subject":"D","relation":"is_a","object":"C"}`, `tuple 1 at line 2 has a repeated key "subject"`},
+		{"repeated relation", `{"subject":"B","relation":"is_a","object":"C","relation":"depends_on"}`, `tuple 1 at line 2 has a repeated key "relation"`},
+		{"repeated with the same value", `{"subject":"B","relation":"is_a","object":"C","object":"C"}`, `tuple 1 at line 2 has a repeated key "object"`},
+		{"repeated after null", `{"subject":null,"subject":"B","relation":"is_a","object":"C"}`, `tuple 1 at line 2 has a repeated key "subject"`},
+		{"repeated as an escape", `{"subject":"B","sub\u006aect":"D","relation":"is_a","object":"C"}`, `tuple 1 at line 2 has a repeated key "subject"`},
+		{"repeated on a later line", "{\"subject\":\"B\",\n\"relation\":\"is_a\",\n\"object\":\"C\",\n\"object\":\"D\"}", `tuple 1 at line 2 has a repeated key "object"`},
+		{"other case", `{"Subject":"B","relation":"is_a","object":"C"}`, `tuple 1 at line 2 has an unknown key "Subject"`},
+		{"other case beside the key", `{"subject":"B","relation":"is_a","object":"C","OBJECT":"D"}`, `tuple 1 at line 2 has an unknown key "OBJECT"`},
+		{"other case as an escape", `{"\u0053ubject":"B","relation":"is_a","object":"C"}`, `tuple 1 at line 2 has an unknown key "Subject"`},
+		{"letter that folds to a key", `{"ſubject":"B","relation":"is_a","object":"C"}`, `tuple 1 at line 2 has an unknown key "ſubject"`},
+		{"space in the key", `{"subject ":"B","relation":"is_a","object":"C"}`, `tuple 1 at line 2 has an unknown key "subject "`},
+		{"empty key", `{"":"B","relation":"is_a","object":"C"}`, `tuple 1 at line 2 has an unknown key ""`},
+		{"control characters", `{"\u001b[31m\u202e\n":1}`, `tuple 1 at line 2 has an unknown key "\x1b[31m\u202e\n"`},
+		{"invalid UTF-8", "{\"\xff\":1}", "tuple 1 at line 2 has an unknown key \"\ufffd\""},
+		{"64 characters", `{"` + strings.Repeat("界", 64) + `":1}`, `tuple 1 at line 2 has an unknown key "` + strings.Repeat("界", 64) + `"`},
+		{"65 characters", `{"` + strings.Repeat("界", 65) + `":1}`, `tuple 1 at line 2 has an unknown key "` + strings.Repeat("界", 64) + `"`},
+		{"nested value of an unknown key", `{"subject":"B","relation":"is_a","object":"C","note":{"object":1,"object":2}}`, `tuple 1 at line 2 has an unknown key "note"`},
+		{"unknown key before a wrong type", `{"Subject":5}`, `tuple 1 at line 2 has an unknown key "Subject"`},
+		{"nested object", `{"subject":{"object":"X","object":"Y","Extra":1},"relation":"is_a","object":"C"}`, fmt.Sprintf(wrongType, "object")},
+		{"nested array", `{"subject":[{"subject":"X","subject":"Y"}],"relation":"is_a","object":"C"}`, fmt.Sprintf(wrongType, "array")},
+		{"number", `{"subject":5,"relation":"is_a","object":"C"}`, fmt.Sprintf(wrongType, "number")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			input := "[{\"subject\":\"A\",\"relation\":\"depends_on\",\"object\":\"Base\"},\n" + tc.tuple + "]"
+			for name, r := range map[string]io.Reader{"whole": strings.NewReader(input), "byte by byte": iotest.OneByteReader(strings.NewReader(input))} {
+				g, err := Decode(r)
+				if tc.want == "" {
+					if err != nil || len(g.All()) != 2 {
+						t.Fatalf("%s: valid tuple refused: %v", name, err)
+					}
+				} else if err == nil || err.Error() != tc.want {
 					t.Fatalf("%s: got %v, want %s", name, err, tc.want)
 				}
 			}

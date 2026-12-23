@@ -542,7 +542,7 @@ Run a single target:
 go test ./internal/graph -run='^$' -fuzz='^FuzzDecode$' -fuzztime=30s
 ```
 
-- `FuzzDecode` (`internal/graph/loader_fuzz_test.go`): seeded with `seed.json`, invalid names, cycles, and canonical collisions; checks that every accepted graph meets the naming limits (at most 128 Unicode runes, no commas, no `Cc`/`Cf`, no U+FFFD), unique canonical keys, acyclic prerequisites, and duplicate/self-reference-free chains.
+- `FuzzDecode` (`internal/graph/loader_fuzz_test.go`): seeded with `seed.json`, invalid names, repeated and misspelled keys, cycles, and canonical collisions; checks that every accepted file has only the exact keys, each once, and that the graph meets the naming limits (at most 128 Unicode runes, no commas, no `Cc`/`Cf`, no U+FFFD), unique canonical keys, acyclic prerequisites, and duplicate/self-reference-free chains.
 - `FuzzCanonical` (`internal/graph/loader_fuzz_test.go`): checks idempotency (`Canonical(Canonical(s)) == Canonical(s)`).
 - `FuzzLoad` (`internal/config/config_fuzz_test.go`): mutates env lookup values and asserts that accepted configurations keep the timeout invariants (`0 < LLMQueueTimeout < LLMTimeout <= RequestTimeout`, `ShutdownTimeout >= 11s`, `WriteTimeout == RequestTimeout + 10s`).
 - `FuzzStrictJSON` (`internal/api/decode_fuzz_test.go`): checks strict JSON decoding never panics, keeps error messages <= 1024 bytes, and round-trips accepted payloads unchanged.

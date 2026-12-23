@@ -3,7 +3,8 @@ package graph
 import (
 	"bytes"
 	"encoding/json"
-	"io"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"slices"
 	"strings"
 	"testing"
@@ -27,6 +28,10 @@ func FuzzDecode(f *testing.F) {
 	f.Add([]byte(`[{"subject":"A","relation":"depends_on","object":"B"},{"subject":"B","relation":"is_a","object":"A"}]`))
 	f.Add([]byte(`[{"subject":"Merge Sort","relation":"depends_on","object":"Base"},{"subject":"merge  sort","relation":"depends_on","object":"Base"}]`))
 	f.Add([]byte(`[{"subject":"A","relation":"is_a","object":"B","extra":true}]`))
+	f.Add([]byte(`[{"subject":"A","relation":"is_a","object":"B","object":"C"}]`))
+	f.Add([]byte(`[{"subject":"A","sub\u006aect":"A","relation":"is_a","object":"B"}]`))
+	f.Add([]byte(`[{"Subject":"A","relation":"is_a","object":"B"}]`))
+	f.Add([]byte(`[{"subject":{"object":1,"object":2},"relation":"is_a","object":"B"}]`))
 	f.Add([]byte(`[{"subject":"A","relation":"is_a","object":"B"},null]`))
 	f.Add([]byte(`[{"subject":"A","relation":"unknown","object":"B"}]`))
 	f.Add([]byte(strings.Repeat(" ", 30) + "桐"))
@@ -43,15 +48,11 @@ func FuzzDecode(f *testing.F) {
 			t.Fatalf("tuple order or acceptance changed with read size: %v", nextErr)
 		}
 
-		// Check the accepted tuple sequence against a whole-array decode.
-		dec := json.NewDecoder(bytes.NewReader(data))
-		dec.DisallowUnknownFields()
+		// Check the accepted tuple sequence against a whole-array decode that
+		// refuses trailing data, repeated keys and keys in another case.
 		var input []domain.GraphTuple
-		if err := dec.Decode(&input); err != nil || len(input) == 0 {
+		if err := jsonv2.Unmarshal(data, &input, jsonv2.RejectUnknownMembers(true), jsontext.AllowInvalidUTF8(true)); err != nil || len(input) == 0 {
 			t.Fatalf("accepted invalid tuple array: %v", err)
-		}
-		if err := dec.Decode(new(any)); err != io.EOF {
-			t.Fatalf("accepted trailing data: %v", err)
 		}
 		seenTuples := make(map[domain.GraphTuple]bool)
 		var unique []domain.GraphTuple

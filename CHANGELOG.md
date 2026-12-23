@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 **Upgrade considerations:**
 
 - **MCP clients:** `generate_study_plan` returns the new field `_meta.prerequisites_missing` when a plan has missing prerequisites. A client that checks results against the tool list of 0.4.0 or earlier refuses such a plan. Upgrade all `mcp-http` replicas together, then reconnect the clients or let them call `tools/list` again, once. From this version on, the output schemas accept new fields. A contract test that compares the whole `tools/list` result needs the new list.
+- **Curriculum files:** A file with a repeated key, or with a key in another case such as `Subject`, loaded before and is now refused at startup and at reload. Run `axiom-server validate-graph <file>` of the new version on your `GRAPH_FILE` before the upgrade.
 
 ### Added
 
@@ -27,6 +28,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A panic in a topic of a plan outside the model call, or in a link check, now fails only that plan with `internal_error` and writes one `panic.recovered` record. Before, it ended the process and every request in it.
 - A panic in the event stream or in an MCP tool, over stdio or `mcp-http`, no longer ends the process. The stream ends with an `internal_error` event, or closes without a final event if the code that writes it panics. The tool returns `internal_error`. One `panic.recovered` record is written.
 - `SIGHUP` with `GRAPH_RELOAD_ENABLED=false` now shuts the HTTP API, `mcp` and `mcp-http` down like `SIGTERM`: running requests finish, `server.shutdown_started` is logged and pending traces are sent. A `SIGHUP` during the shutdown is ignored. Before, the process ended at once. In `mcp` this holds while stdin stays open. A process started with `nohup` keeps ignoring the signal.
+- A curriculum file in which an object repeats a key, for example two times `object`, is now refused with the tuple, the line and the key. Before, the last value won, the other prerequisite was lost, and `validate-graph` reported no error. Keys in another case, such as `Subject`, are refused too. The error text for an unknown key is now `tuple 41 at line 44 has an unknown key "extra"`.
 
 ## [0.4.0] - 2026-12-22
 
