@@ -316,6 +316,7 @@ The service exposes these Prometheus metrics:
   - `refused`: blocked non-public destination or connection failure.
   - `invalid`: URL, scheme, port, or credential refusal.
 - `axiom_langsmith_dropped_spans_total{reason}`: Process-wide counter of discarded LangSmith spans. It is present whenever `METRICS_ENABLED=true`, including when LangSmith is disabled. The fixed reasons are `buffer_full`, `group_full`, `missing_parent`, `queue_full`, and `shutdown`. `missing_parent` also covers later children of groups dropped at a cap.
+- `axiom_trace_export_failed_spans_total{destination}`: Process-wide counter of the spans in trace export calls that returned an error. It is present whenever `METRICS_ENABLED=true`, including when tracing is disabled. The fixed destinations are `otlp` and `langsmith`. It differs from the drop counter above, which counts spans that never reached an export. See [Exporter Error Handling and Shutdown Flushing](operations.md#exporter-error-handling-and-shutdown-flushing).
 - Go runtime (`go_*`) and process (`process_*`) series: The standard Go runtime and process collectors of the private registry. The process collector works only where the operating system platform supports it.
 
 ### Distributed Tracing (OpenTelemetry)

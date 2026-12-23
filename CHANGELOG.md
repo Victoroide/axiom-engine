@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- Add the counter `axiom_trace_export_failed_spans_total{destination}` for the spans in trace export calls that returned an error. `destination` is `otlp` or `langsmith`, and both series start at 0 wherever the drop counter exists. The example alert rule `AxiomEngineTraceExportFailing` uses it. See [Exporter Error Handling and Shutdown Flushing](docs/operations.md#exporter-error-handling-and-shutdown-flushing).
+
 ## [0.5.0] - 2026-12-22
 
 **Upgrade considerations:**

@@ -25,7 +25,7 @@ var (
 	promQLIdentRe      = regexp.MustCompile(`[A-Za-z_][A-Za-z0-9_]*`)
 	expectedAlertNames = []string{
 		"AxiomEngineDown", "AxiomEngineServerErrors", "AxiomEngineModelCallsFailing", "AxiomEngineBreakerNotClosed",
-		"AxiomEngineModelThrottled", "AxiomEngineQueueTimeouts", "AxiomEngineCallsOutliveRequests", "AxiomEngineReloadFailed",
+		"AxiomEngineModelThrottled", "AxiomEngineQueueTimeouts", "AxiomEngineCallsOutliveRequests", "AxiomEngineReloadFailed", "AxiomEngineTraceExportFailing",
 	}
 	allowedPromQLWords = map[string]struct{}{"sum": {}, "rate": {}, "increase": {}, "and": {}}
 )

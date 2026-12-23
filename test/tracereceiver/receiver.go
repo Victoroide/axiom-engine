@@ -129,6 +129,9 @@ func (r *Receiver) serve(w http.ResponseWriter, req *http.Request) {
 	w.Header().Set("Content-Type", "application/x-protobuf")
 }
 
+// Close stops the receiver, so later exports are refused at connection.
+func (r *Receiver) Close() { r.server.Close() }
+
 // Fail makes later exports fail with the status. Zero restores success.
 func (r *Receiver) Fail(status int) {
 	r.mu.Lock()

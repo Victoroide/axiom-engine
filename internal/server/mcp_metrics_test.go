@@ -208,6 +208,11 @@ func TestMCPHTTPWithoutAMetricsAddress(t *testing.T) {
 	}
 }
 
+func TestMCPHTTPMetricsStartTheTraceExportSeriesAtZero(t *testing.T) {
+	i := newMCPFixture(t).start(t, mcpOptions{metrics: true})
+	wantSamples(t, i.scrape(t), `axiom_trace_export_failed_spans_total{destination="otlp"} 0`, `axiom_trace_export_failed_spans_total{destination="langsmith"} 0`)
+}
+
 func TestMCPHTTPMetricsCountRequests(t *testing.T) {
 	i := newMCPFixture(t).start(t, mcpOptions{metrics: true})
 	if got := i.get(t, mcpMetadataPath).Status; got != http.StatusOK {

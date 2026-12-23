@@ -82,3 +82,11 @@ groups:
         annotations:
           summary: AxiomEngine curriculum reload failed
           runbook: docs/operations.md#curriculum-rollout
+
+      - alert: AxiomEngineTraceExportFailing
+        expr: sum by (job, instance, destination) (increase(axiom_trace_export_failed_spans_total[10m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: AxiomEngine trace export is losing spans
+          runbook: docs/operations.md#exporter-error-handling-and-shutdown-flushing
