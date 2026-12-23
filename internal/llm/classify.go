@@ -82,7 +82,12 @@ func classify(err error) error {
 	sources := bamlException.FindAllStringSubmatch(message, -1)
 	switch {
 	case strings.HasPrefix(header, "finish reason error:"):
-		failure.Reason = service.ReasonTokenLimit
+		failure.Reason = service.ReasonUnfinishedReply
+		// The last line has the finish reason. The lines before it can hold the reply.
+		switch message[strings.LastIndexByte(message, '\n')+1:] {
+		case "finish reason: length", "finish reason: max_tokens":
+			failure.Reason = service.ReasonTokenLimit
+		}
 	case errors.Is(class, service.ErrInvalidOutput):
 		failure.Reason = service.ReasonUnreadableReply
 	case native && slices.ContainsFunc(sources, func(m []string) bool {

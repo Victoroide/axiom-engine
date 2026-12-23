@@ -140,7 +140,7 @@ Unknown topic values echoed in validation error details follow bounded quoting r
 | `431 Request Header Fields Too Large` | `request_header_fields_too_large` | Inbound request headers exceed the server header limit |
 | `500 Internal Server Error` | `internal_error` | Unexpected internal failure, recovered route panic, or recovered planner panic |
 | `501 Not Implemented` | `not_implemented` | Method outside the router's configured method set, such as `PROPFIND` |
-| `502 Bad Gateway` | `bad_gateway` | Model provider failed, reply could not be parsed, or no usable item was returned for a requested topic |
+| `502 Bad Gateway` | `bad_gateway` | Model provider failed, reply was unfinished or could not be parsed, or no usable item was returned for a requested topic |
 | `503 Service Unavailable` | `service_unavailable` | Shared storage or access token keys unavailable, open or saturated half-open circuit breaker, concurrency queue timeout, upstream throttling, or server shutdown |
 | `504 Gateway Timeout` | `gateway_timeout` | Pipeline execution exceeded `REQUEST_TIMEOUT` or `LLM_TIMEOUT` |
 
@@ -158,7 +158,7 @@ Unknown topic values echoed in validation error details follow bounded quoting r
 - **429 `rate_limit_exceeded`**: details `too many requests`; `Retry-After` in whole seconds.
 - **500 `internal_error`**: details `Internal Server Error` (route error or recovered route panic) or `reasoning failed` (pipeline failure or recovered planner panic); no `Retry-After`.
 - **501 `not_implemented`**: details `Not Implemented`; no `Retry-After`.
-- **502 `bad_gateway`**: details `model returned no usable item` (unparseable reply or no item for a requested topic) or `upstream reasoning failed` (other model provider failures); no `Retry-After`.
+- **502 `bad_gateway`**: details `model returned no usable item` (unfinished or unparseable reply, or no item for a requested topic) or `upstream reasoning failed` (other model provider failures); no `Retry-After`.
 - **503 `service_unavailable`**:
   - Shared storage unavailable: `Retry-After: 1`; details `rate limit storage temporarily unavailable` (Redis rate-limit or tenant quota storage) or `request storage temporarily unavailable` (Redis idempotency storage).
   - Access token keys unavailable (verified mode): `Retry-After` from 1 to 30, the seconds until the next key refresh may start; details `access token keys temporarily unavailable`; no `WWW-Authenticate`.
@@ -289,7 +289,7 @@ Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-respo
   - `validation_error`: Unknown topic in `failed_topics` or `mastered_topics`.
   - `idempotency_key_mismatch`: `Idempotency-Key` reused with a different request body.
   - `curriculum_context_too_large`: `{"error":"curriculum_context_too_large","details":"curriculum context exceeds the prompt budget"}` before any topic is dispatched (see [Curriculum prompt budget](configuration.md#curriculum-prompt-budget)).
-- **502 Bad Gateway**: `model returned no usable item` when the reply cannot be parsed or omits a requested topic; `upstream reasoning failed` for other model provider failures.
+- **502 Bad Gateway**: `model returned no usable item` when the reply is unfinished, cannot be parsed or omits a requested topic; `upstream reasoning failed` for other model provider failures.
 - **503 Service Unavailable**: Shared rate-limit or idempotency storage unavailable (`Retry-After: 1`), access token keys unavailable (`Retry-After` from 1 to 30), circuit breaker open (`Retry-After: 15`, or `1` while half-open probes are in flight), concurrency limit reached (`Retry-After: 1`), upstream throttling (`Retry-After: 5`), or server shutdown (`Retry-After: 1`).
 - **504 Gateway Timeout**: Pipeline execution exceeded `REQUEST_TIMEOUT` or `LLM_TIMEOUT`.
 
