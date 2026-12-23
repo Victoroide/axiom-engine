@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/netip"
-	"net/url"
 	"runtime"
 	"strconv"
 	"strings"
@@ -128,7 +127,7 @@ func Load(getenv func(string) string) (Config, error) {
 		if err != nil || n < 1 || n > 65535 {
 			return Config{}, fmt.Errorf("PORT must be an integer between 1 and 65535")
 		}
-		c.Port = v
+		c.Port = strconv.Itoa(n)
 	}
 	for _, item := range []struct {
 		key string
@@ -168,6 +167,9 @@ func Load(getenv func(string) string) (Config, error) {
 			}
 			*item.dst = d
 		}
+	}
+	if c.RateLimitWindow%time.Second != 0 {
+		return Config{}, fmt.Errorf("RATE_LIMIT_WINDOW must be a whole number of seconds")
 	}
 	if c.LLMMaxConcurrency > 1024 {
 		return Config{}, fmt.Errorf("LLM_MAX_CONCURRENCY must be between 1 and 1024")
@@ -213,29 +215,24 @@ func Load(getenv func(string) string) (Config, error) {
 	if v := getenv("TRUSTED_PROXIES"); v != "" {
 		for _, raw := range strings.Split(v, ",") {
 			proxy := strings.TrimSpace(raw)
-			if _, err := netip.ParseAddr(proxy); err != nil {
-				if _, err := netip.ParsePrefix(proxy); err != nil {
+			if address, err := netip.ParseAddr(proxy); err != nil {
+				// A mapped network shorter than /96 covers no IPv4 address.
+				network, err := netip.ParsePrefix(proxy)
+				if err != nil || (network.Addr().Is4In6() && network.Bits() < 96) {
 					return Config{}, fmt.Errorf("TRUSTED_PROXIES contains an invalid IP or CIDR: %q", proxy)
 				}
+			} else if address.Zone() != "" {
+				return Config{}, fmt.Errorf("TRUSTED_PROXIES must list addresses without an IPv6 zone: %q", proxy)
 			}
 			c.TrustedProxies = append(c.TrustedProxies, proxy)
 		}
 	}
 	if v := getenv("CORS_ALLOWED_ORIGINS"); v != "" {
-		for _, raw := range strings.Split(v, ",") {
-			origin := strings.TrimSpace(raw)
-			if origin == "*" {
-				if strings.TrimSpace(v) != "*" {
-					return Config{}, fmt.Errorf("wildcard CORS origin must be used alone")
-				}
-			} else {
-				u, err := url.Parse(origin)
-				if err != nil || u.Host == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" {
-					return Config{}, fmt.Errorf("CORS_ALLOWED_ORIGINS contains an invalid origin: %q", origin)
-				}
-			}
-			c.CORSAllowedOrigins = append(c.CORSAllowedOrigins, origin)
+		origins, err := parseCORSOrigins(v)
+		if err != nil {
+			return Config{}, err
 		}
+		c.CORSAllowedOrigins = origins
 	}
 	if err := loadMastery(getenv, &c); err != nil {
 		return Config{}, err

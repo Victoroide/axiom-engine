@@ -11,7 +11,7 @@ The service reads its settings once at startup in `internal/config`. The AWS SDK
 
 | Variable | Default | Meaning and bounds |
 |---|---|---|
-| `CORS_ALLOWED_ORIGINS` | `""` (unset) | `*` alone, or comma-separated `http://` or `https://` URLs without path, query or fragment. Unset or empty disables the CORS middleware. |
+| `CORS_ALLOWED_ORIGINS` | `""` (unset) | `*` alone, or comma-separated `http://` or `https://` URLs without path, query or fragment. Unset or empty disables the CORS middleware. See the notes below. |
 | `HTTP_LISTENER` | `fiber` | `fiber` or `net-http`. An unset or empty value uses Fiber. See [HTTP Listener](#http-listener). |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`, case-insensitive. Minimum level of the structured JSON log on standard output, or on standard error with `axiom-server mcp`. |
 | `METRICS_ENABLED` | `false` | `true` serves Prometheus metrics at `GET /metrics`. `false` returns HTTP 404 there and allocates no collectors. See the notes below. |
@@ -20,8 +20,9 @@ The service reads its settings once at startup in `internal/config`. The AWS SDK
 | `SHUTDOWN_DRAIN_DELAY` | `0s` | Duration of `0s` or more. Wait after a shutdown signal before the TCP listener closes. See [Shutdown timing](#shutdown-timing). |
 | `SHUTDOWN_TIMEOUT` | `max(REQUEST_TIMEOUT + 5s, 11s)` (`25s` with the default `REQUEST_TIMEOUT`) | Duration of at least `11s` in HTTP mode. Time to drain in-flight work on shutdown. See [Shutdown timing](#shutdown-timing). |
 | `SWAGGER_ENABLED` | `true` | `true` registers Swagger UI and OpenAPI routes. `false` removes them, so requests return HTTP 404. See the notes below. |
-| `TRUSTED_PROXIES` | `""` (unset) | Comma-separated IPv4/IPv6 addresses or CIDRs of proxies that Fiber trusts to supply the client IP in `X-Forwarded-For`. Unset ignores proxy headers. |
+| `TRUSTED_PROXIES` | `""` (unset) | Comma-separated IPv4/IPv6 addresses, without a zone such as `%eth0`, or CIDRs of proxies that Fiber trusts to supply the client IP in `X-Forwarded-For`. Unset ignores proxy headers. |
 
+- `CORS_ALLOWED_ORIGINS=https://*.example.com` allows every subdomain, also deeper ones such as `https://b.a.example.com`, but not `https://example.com` itself. Scheme and port must match, so list `https://*.example.com:8443` for another port. A `*` anywhere else fails startup. The default ports `:443` for `https` and `:80` for `http` are removed, because browsers do not send them.
 - **Warning:** `METRICS_ENABLED=true` serves `GET /metrics` without authentication and without consuming rate limit tokens. Restrict access at the network or proxy level.
 - `SWAGGER_ENABLED=true` registers `/swagger/*` and `/swagger/doc.json` with a dedicated Content-Security-Policy header. With `false`, the Swagger UI, specification and asset routes return HTTP 404 with the standard `not_found` error envelope.
 
@@ -53,7 +54,7 @@ The service reads its settings once at startup in `internal/config`. The AWS SDK
 | `IDEMPOTENCY_MAX_ENTRIES` | `10000` | Positive integer. Maximum plan responses retained in memory per process replica for replay. At capacity, expired entries are evicted before oldest entries. A running request does not count and is never evicted. |
 | `IDEMPOTENCY_TTL` | `24h` | Duration of `0s` or more. How long successful plan responses are kept for replay when an `Idempotency-Key` is supplied. `0s` disables plan replay and header handling. |
 | `RATE_LIMIT_MAX` | `50` | Positive integer. Maximum requests per client IP within `RATE_LIMIT_WINDOW`. See [Rate limits and Redis](#rate-limits-and-redis). |
-| `RATE_LIMIT_WINDOW` | `1m` | Positive duration. Sliding window of the IP limit. See [Rate limits and Redis](#rate-limits-and-redis). |
+| `RATE_LIMIT_WINDOW` | `1m` | Whole-second duration of at least `1s`. Sliding window of the IP limit. See [Rate limits and Redis](#rate-limits-and-redis). |
 | `REDIS_URL` | `""` (unset) | Valid `redis://` or `rediss://` URL of the optional shared request storage. See [Rate limits and Redis](#rate-limits-and-redis). |
 
 The `IDEMPOTENCY_TTL` period starts when a response completes successfully. It does not time out a running reservation.

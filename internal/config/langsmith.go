@@ -23,8 +23,8 @@ func loadLangSmith(getenv func(string) string, c *Config) error {
 	}
 	c.LangSmith.Endpoint = strings.TrimRight(c.LangSmith.Endpoint, "/")
 	u, err := url.Parse(c.LangSmith.Endpoint)
-	if err != nil || u.Hostname() == "" || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-		return fmt.Errorf("LANGSMITH_ENDPOINT must be an absolute HTTPS URL without credentials, query or fragment")
+	if err != nil || u.Hostname() == "" || u.User != nil || !endsWithPath(c.LangSmith.Endpoint) {
+		return fmt.Errorf("LANGSMITH_ENDPOINT must be an absolute HTTPS URL without credentials, query, fragment or a space at the end")
 	}
 	if u.Scheme != "https" && (u.Scheme != "http" || !isLoopbackHost(u.Hostname())) {
 		return fmt.Errorf("LANGSMITH_ENDPOINT requires HTTPS except on loopback")

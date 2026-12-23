@@ -429,3 +429,82 @@ func TestSwaggerEnabledValidation(t *testing.T) {
 		})
 	}
 }
+
+func TestCORSOriginsAreKeptAsBrowsersSendThem(t *testing.T) {
+	for value, want := range map[string]string{
+		"*":                               "*",
+		" * ":                             "*",
+		"https://a.example":               "https://a.example",
+		"https://a.example:443":           "https://a.example",
+		"http://a.example:80":             "http://a.example",
+		"http://a.example:443":            "http://a.example:443",
+		"https://a.example:8443":          "https://a.example:8443",
+		"https://a.example:":              "https://a.example",
+		"http://[::1]:80":                 "http://[::1]",
+		"https://[2001:db8::443]":         "https://[2001:db8::443]",
+		"https://*.a.example":             "https://*.a.example",
+		"https://*.a.example:443":         "https://*.a.example",
+		"https://b.example, http://c:81 ": "https://b.example,http://c:81",
+	} {
+		c, err := loadSetting("CORS_ALLOWED_ORIGINS", value)
+		if got := strings.Join(c.CORSAllowedOrigins, ","); err != nil || got != want {
+			t.Errorf("%q: origins = %q, error = %v, want %q", value, got, err, want)
+		}
+	}
+}
+
+func TestSettingsThatCannotWorkAreRefused(t *testing.T) {
+	const (
+		star   = "; a * is allowed only alone or as the whole first label, as in https://*.example.com"
+		origin = "CORS_ALLOWED_ORIGINS contains an invalid origin: "
+		proxy  = "TRUSTED_PROXIES contains an invalid IP or CIDR: "
+		window = "RATE_LIMIT_WINDOW must be a whole number of seconds"
+	)
+	for _, tc := range []struct{ key, value, want string }{
+		{"CORS_ALLOWED_ORIGINS", "https://*", origin + `"https://*"` + star},
+		{"CORS_ALLOWED_ORIGINS", "http://*:8443", origin + `"http://*:8443"` + star},
+		{"CORS_ALLOWED_ORIGINS", "https://*.", origin + `"https://*."` + star},
+		{"CORS_ALLOWED_ORIGINS", "https://app-*.example.com", origin + `"https://app-*.example.com"` + star},
+		{"CORS_ALLOWED_ORIGINS", "https://a.*.example.com", origin + `"https://a.*.example.com"` + star},
+		{"CORS_ALLOWED_ORIGINS", "https://*.*.example.com", origin + `"https://*.*.example.com"` + star},
+		{"CORS_ALLOWED_ORIGINS", "https://a.example,*", origin + `"*"` + star},
+		{"CORS_ALLOWED_ORIGINS", "https://:8443", origin + `"https://:8443"`},
+		{"CORS_ALLOWED_ORIGINS", "https://a.example?x=1", origin + `"https://a.example?x=1"`},
+		{"CORS_ALLOWED_ORIGINS", "https://a.example#x", origin + `"https://a.example#x"`},
+		{"CORS_ALLOWED_ORIGINS", "ftp://a.example", origin + `"ftp://a.example"`},
+		{"CORS_ALLOWED_ORIGINS", "https://a%25b.example", origin + `"https://a%25b.example"`},
+		{"RATE_LIMIT_WINDOW", "1900ms", window},
+		{"RATE_LIMIT_WINDOW", "500ms", window},
+		{"RATE_LIMIT_WINDOW", "1m0.5s", window},
+		{"TRUSTED_PROXIES", "10.0.0.1, fe80::1%eth0", `TRUSTED_PROXIES must list addresses without an IPv6 zone: "fe80::1%eth0"`},
+		{"TRUSTED_PROXIES", "::ffff:10.0.0.0/8", proxy + `"::ffff:10.0.0.0/8"`},
+		{"TRUSTED_PROXIES", "::ffff:10.0.0.0/95", proxy + `"::ffff:10.0.0.0/95"`},
+	} {
+		if _, err := loadSetting(tc.key, tc.value); err == nil || err.Error() != tc.want {
+			t.Errorf("%s=%q: error = %v, want %q", tc.key, tc.value, err, tc.want)
+		}
+	}
+	for _, setting := range [][2]string{{"RATE_LIMIT_WINDOW", "1000ms"}, {"RATE_LIMIT_WINDOW", "1.5m"}, {"TRUSTED_PROXIES", "fe80::1,::ffff:10.0.0.0/96,::ffff:10.0.0.0/104,::ffff:10.0.0.1"}} {
+		if _, err := loadSetting(setting[0], setting[1]); err != nil {
+			t.Errorf("%s=%q: %v", setting[0], setting[1], err)
+		}
+	}
+}
+
+// The health probe puts the port into a URL, which takes digits only.
+func TestPortIsKeptInPlainDigits(t *testing.T) {
+	for _, value := range []string{"+9090", "09090", "9090"} {
+		if c, err := loadSetting("PORT", value); err != nil || c.Port != "9090" {
+			t.Errorf("PORT=%q: port = %q, error = %v", value, c.Port, err)
+		}
+	}
+}
+
+func loadSetting(key, value string) (Config, error) {
+	return loadWithoutAuth(func(k string) string {
+		if k == key {
+			return value
+		}
+		return ""
+	})
+}
