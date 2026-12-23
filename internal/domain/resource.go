@@ -3,6 +3,7 @@ package domain
 import (
 	"net"
 	"net/url"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -90,20 +91,25 @@ func validResourceHost(host string) bool {
 	return true
 }
 
-// ResourceTypeFits reports whether a resource type belongs to a learning style.
-func ResourceTypeFits(profile, kind string) bool {
+// ResourceTypes returns the resource types of a learning style, nil for an unknown style.
+func ResourceTypes(profile string) []string {
 	switch profile {
 	case "visual":
-		return kind == "video" || kind == "diagram" || kind == "infographic"
+		return []string{"video", "diagram", "infographic"}
 	case "auditory":
-		return kind == "podcast" || kind == "lecture" || kind == "audio-course"
+		return []string{"podcast", "lecture", "audio-course"}
 	case "read_write":
-		return kind == "article" || kind == "textbook" || kind == "documentation"
+		return []string{"article", "textbook", "documentation"}
 	case "kinesthetic":
-		return kind == "exercise" || kind == "lab" || kind == "coding-challenge"
+		return []string{"exercise", "lab", "coding-challenge"}
 	default:
-		return false
+		return nil
 	}
+}
+
+// ResourceTypeFits reports whether a resource type belongs to a learning style.
+func ResourceTypeFits(profile, kind string) bool {
+	return slices.Contains(ResourceTypes(profile), kind)
 }
 
 func urlControl(r rune) bool { return unicode.In(r, unicode.Cc, unicode.Cf) }

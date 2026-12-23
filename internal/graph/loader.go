@@ -63,7 +63,10 @@ func decode(r io.Reader, checkCanceled func() error) (*InMemoryGraph, error) {
 	dec := json.NewDecoder(io.TeeReader(input, &read))
 	start, err := dec.Token()
 	if err != nil {
-		return nil, fmt.Errorf("decode graph: %w", stableJSONError(err))
+		if startsWithByteOrderMark(&read, input) {
+			return nil, fmt.Errorf("graph starts with a byte order mark; save the file as UTF-8 without BOM")
+		}
+		return nil, fmt.Errorf("decode graph: %w", stableJSONError(err, read.Bytes(), input.err))
 	}
 	if start != json.Delim('[') {
 		return nil, fmt.Errorf("graph must contain exactly one JSON array")
@@ -111,7 +114,7 @@ func decode(r io.Reader, checkCanceled func() error) (*InMemoryGraph, error) {
 			return nil, fmt.Errorf("tuple %d at line %d %w", i, lineAt(read.Bytes(), start), keysErr)
 		}
 		if err != nil {
-			return nil, fmt.Errorf("decode graph tuple %d at line %d: %w", i, lineAt(read.Bytes(), start), stableJSONError(err))
+			return nil, fmt.Errorf("decode graph tuple %d at line %d: %w", i, lineAt(read.Bytes(), start), stableJSONError(err, read.Bytes(), input.err))
 		}
 		tuple.Subject = strings.TrimSpace(tuple.Subject)
 		tuple.Relation = strings.TrimSpace(tuple.Relation)
@@ -130,7 +133,7 @@ func decode(r io.Reader, checkCanceled func() error) (*InMemoryGraph, error) {
 	}
 	end, err := dec.Token()
 	if err != nil {
-		return nil, fmt.Errorf("decode graph: %w", stableJSONError(err))
+		return nil, fmt.Errorf("decode graph: %w", stableJSONError(err, read.Bytes(), input.err))
 	}
 	if end != json.Delim(']') {
 		return nil, fmt.Errorf("graph must contain exactly one JSON array")
@@ -208,24 +211,67 @@ func lineAt(read []byte, position int) int {
 	return bytes.Count(read[:position], []byte{'\n'}) + 1
 }
 
+// byteOrderMark is what some editors write before UTF-8 text. JSON does not allow it.
+const byteOrderMark = "\xef\xbb\xbf"
+
+// startsWithByteOrderMark reads up to the length of the mark, because the
+// decoder can stop at its first byte.
+func startsWithByteOrderMark(read *bytes.Buffer, rest io.Reader) bool {
+	if missing := len(byteOrderMark) - read.Len(); missing > 0 && bytes.HasPrefix([]byte(byteOrderMark), read.Bytes()) {
+		_, _ = io.CopyN(read, rest, int64(missing))
+	}
+	return bytes.HasPrefix(read.Bytes(), []byte(byteOrderMark))
+}
+
+// graphSyntaxError replaces the text of a decoder error, which quotes the file.
 type graphSyntaxError struct {
-	syntax *json.SyntaxError
+	cause error
+	line  int
+	ends  bool // The text is correct up to its end.
 }
 
 func (e graphSyntaxError) Error() string {
-	return "invalid JSON syntax"
+	if e.ends {
+		return fmt.Sprintf("the file ends too early, in line %d", e.line)
+	}
+	return fmt.Sprintf("invalid JSON syntax in line %d", e.line)
 }
 
-func (e graphSyntaxError) Unwrap() error { return e.syntax }
+func (e graphSyntaxError) Unwrap() error { return e.cause }
 
-func stableJSONError(err error) error {
-	var syntax *json.SyntaxError
-	if errors.As(err, &syntax) {
-		// The quoted character and offset can vary when a read ends inside an
-		// invalid rune. Keep the original error available to callers.
-		return graphSyntaxError{syntax: syntax}
+// stableJSONError names the line of the mistake for a syntax error and for a
+// file that ends too early. readErr is the last error of the input: any other
+// than io.EOF is the reason itself.
+func stableJSONError(err error, read []byte, readErr error) error {
+	_, syntax := errors.AsType[*json.SyntaxError](err)
+	atEnd := errors.Is(readErr, io.EOF)
+	if !syntax && (!atEnd || !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF)) {
+		return err
 	}
-	return err
+	// The quoted character and offset of err can vary when a read ends inside an
+	// invalid rune. Keep the original error available to callers.
+	position, ends := mistakeAt(read)
+	return graphSyntaxError{cause: err, line: lineAt(read, position), ends: ends && atEnd}
+}
+
+// mistakeAt returns the position of the first syntax error in read. If the text
+// is correct up to its end, as for a cut file or the first letter of a word that
+// could become null, it returns the end of the text without trailing blanks and
+// true. For a comma too many the position is the comma. For a missing comma it
+// is the end of the value before it, because the next character can be lines
+// below. The result does not depend on how the input was read.
+func mistakeAt(read []byte) (position int, ends bool) {
+	dec := jsontext.NewDecoder(bytes.NewReader(read), jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
+	syntactic, ok := errors.AsType[*jsontext.SyntacticError](dec.SkipValue())
+	if !ok || errors.Is(syntactic, io.ErrUnexpectedEOF) {
+		return len(bytes.TrimRight(read, jsonWhitespace)), true
+	}
+	position = int(syntactic.ByteOffset)
+	before := bytes.TrimRight(read[:position], jsonWhitespace)
+	if len(before) > 0 && !bytes.ContainsRune([]byte(",:{["), rune(before[len(before)-1])) && bytes.ContainsRune([]byte(`"{[`), rune(read[position])) {
+		return len(before), false
+	}
+	return position, false
 }
 
 // graphReader exposes at most the byte limit and reads one extra byte to
