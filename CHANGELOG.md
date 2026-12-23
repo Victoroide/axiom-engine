@@ -6,11 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-23
+
 ### Fixed
 
-- Model calls that time out now open the circuit breaker with every `LLM_TIMEOUT`, as the guides say. Before, the breaker cleared its counts every 30 seconds and ignored calls that began earlier. Timeouts of 30 seconds or more never counted, and somewhat shorter ones often did not add up to three. While a provider did not answer, each plan waited for the whole timeout and each call was sent to the provider. The breaker now counts over four times `LLM_TIMEOUT`, at least 30 seconds; with the default of 15 seconds that is 60 seconds. With a provider that fails often but not always, it can open more often than before.
-- The example alert rule `AxiomEngineServerErrors` leaves out the metadata route of `axiom-server mcp-http`, which its readiness probe requests. Before, these requests counted as successful traffic, so with few tool calls the share of errors looked smaller than it was. If you copied the rule, add `metadata` to its three `route!~` lists.
-- `http_server_request_duration_seconds` and `axiom_llm_duration_seconds` have the additional buckets 45, 60, 90 and 120 seconds. Before, a quantile of calls longer than 30 seconds always read 30 seconds. The other buckets stay, so existing queries keep working.
+- Model calls that time out now open the circuit breaker much more reliably. While it is open, plans get a 503 at once and do not wait for the provider. Before, the breaker cleared its counts every 30 seconds and ignored calls that began earlier. Timeouts of 30 seconds or more never counted, and shorter ones, also the default of 15 seconds, often did not add up to three when plans came one after the other. Each plan then waited for the whole timeout and each call was sent to the provider. The breaker now counts over four times `LLM_TIMEOUT`, at least 30 seconds; with the default that is 60 seconds. With pauses between the calls of more than a third of `LLM_TIMEOUT`, it can still stay closed. With a provider that fails often but not always, it can open more often than before.
+- The example alert rule `AxiomEngineServerErrors` leaves out the metadata route of `axiom-server mcp-http`, which its readiness probe requests. Before, these requests counted as successful traffic, so with few tool calls the share of errors looked smaller than it was. The rule also needs ten requests in ten minutes, and the probes no longer count for that, so it stays silent when there are fewer. If you copied the rule, add `metadata` to its three `route!~` lists.
+- `http_server_request_duration_seconds` and `axiom_llm_duration_seconds` have the additional buckets 45, 60, 90 and 120 seconds. Before, a quantile of calls longer than 30 seconds always read 30 seconds. The other buckets stay, so existing queries keep working. Each route and each outcome has four more time series.
 - The error for an `LLM_BASE_URL` with a space at the end of the host, such as `"http://localhost:11434 "`, now names the space.
 
 ## [0.7.0] - 2026-12-23
@@ -408,7 +410,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Require `golang.org/x/crypto v0.58.1-0.20261009181718-2f1f834330b2`, removing the module-version finding for GO-2026-5932; the affected OpenPGP package is not imported by the service.
 - Pin the distroless runtime base to a digest that ships zlib1g 1:1.3.dfsg+really1.3.1-1+deb13u1, fixing CVE-2026-76844, CVE-2026-85091 and CVE-2026-27171.
 
-[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/Victoroide/axiom-engine/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/Victoroide/axiom-engine/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/Victoroide/axiom-engine/compare/v0.5.0...v0.6.0
 [0.5.0]: https://github.com/Victoroide/axiom-engine/compare/v0.4.0...v0.5.0
