@@ -1,9 +1,14 @@
 package service
 
-import "github.com/Victoroide/axiom-engine/internal/domain"
+import (
+	"sync/atomic"
+
+	"github.com/Victoroide/axiom-engine/internal/domain"
+)
 
 type planOptions struct {
 	progress func(domain.TopicProgress)
+	retries  *atomic.Int64 // second tries that the plan has left
 }
 
 // PlanOption configures one plan generation call.

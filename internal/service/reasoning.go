@@ -59,6 +59,7 @@ type Options struct {
 	MaxFailedTopics      int
 	MaxMasteredTopics    int
 	MaxConcurrency       int
+	MaxRetriesPerPlan    int // second tries of one plan; zero means none
 	QueueTimeout         time.Duration
 	Logger               *slog.Logger
 	Metrics              *metrics.Metrics
@@ -79,6 +80,7 @@ type ReasoningService struct {
 	maxMasteredTopics    int
 	queueTimeout         time.Duration
 	maxConcurrency       int
+	maxRetriesPerPlan    int
 	slots                *semaphore.Weighted
 	breaker              *gobreaker.CircuitBreaker[[]domain.PlanItem]
 }
@@ -122,7 +124,7 @@ func NewReasoningServiceWithCurriculum(curriculum *graph.Curriculum, planner Pla
 		}
 		return int(cb.State())
 	})
-	return &ReasoningService{resourceLinks: opts.ResourceLinks, approvedLinksOnly: opts.ApprovedLinksOnly, promptBudget: opts.PromptBudget, preserveDisplayJoins: opts.PreserveDisplayJoins, metrics: opts.Metrics, logger: logger, curriculum: curriculum, planner: planner, llmTimeout: opts.LLMTimeout, maxFailedTopics: opts.MaxFailedTopics, maxMasteredTopics: opts.MaxMasteredTopics, breaker: cb, queueTimeout: opts.QueueTimeout, maxConcurrency: opts.MaxConcurrency, slots: semaphore.NewWeighted(int64(opts.MaxConcurrency))}
+	return &ReasoningService{resourceLinks: opts.ResourceLinks, approvedLinksOnly: opts.ApprovedLinksOnly, promptBudget: opts.PromptBudget, preserveDisplayJoins: opts.PreserveDisplayJoins, metrics: opts.Metrics, logger: logger, curriculum: curriculum, planner: planner, llmTimeout: opts.LLMTimeout, maxFailedTopics: opts.MaxFailedTopics, maxMasteredTopics: opts.MaxMasteredTopics, breaker: cb, queueTimeout: opts.QueueTimeout, maxConcurrency: opts.MaxConcurrency, maxRetriesPerPlan: opts.MaxRetriesPerPlan, slots: semaphore.NewWeighted(int64(opts.MaxConcurrency))}
 }
 
 // breakerSettings opens the circuit after three failures in a row. The breaker
@@ -159,6 +161,8 @@ func (p *PreparedPlan) Generate(ctx context.Context, options ...PlanOption) (dom
 	for _, option := range options {
 		option(&opts)
 	}
+	opts.retries = &atomic.Int64{}
+	opts.retries.Store(int64(s.maxRetriesPerPlan))
 	llmStart := time.Now()
 	plans := make([][]domain.PlanItem, len(p.topics))
 	next := 0
@@ -264,38 +268,21 @@ func (p *PreparedPlan) generateTopic(ctx context.Context, prepared preparedTopic
 		}
 		return nil, &TopicError{Topic: topic, cause: &UnavailableError{RetryAfter: time.Second}}
 	}
-	started := false
-	defer func() {
-		if !started {
-			s.slots.Release(1)
-		}
-	}()
-	// A later topic lost time to other calls of its plan, so the request deadline
-	// can leave it less than the model timeout.
-	requestEnd, limited := ctx.Deadline()
-	shortened := later && limited && time.Until(requestEnd) < s.llmTimeout
-	llmCtx, cancel := context.WithTimeout(topicCtx, s.llmTimeout)
-	defer cancel()
-	items, err := s.breaker.Execute(func() (_ []domain.PlanItem, callErr error) {
-		callStart := time.Now()
-		defer func() { s.metrics.ObserveLLM(LLMOutcome(callErr), time.Since(callStart)) }()
-		// The circuit would count a panic that reaches it as a provider failure.
-		defer s.recoverPanic(llmCtx, "panic.recovered", &callErr)
-		started = true
-		items, callErr := s.generateTopic(llmCtx, prepared.request)
-		if callErr != nil {
-			s.logPlannerFailure(llmCtx, topic, callErr, time.Since(callStart))
-			if shortened && ctx.Err() != nil && errors.Is(callErr, context.DeadlineExceeded) {
-				return nil, errLateTopicCut
-			}
-			return nil, callErr
-		}
-		if missing := missingTopic(items, []string{topic}); missing != "" {
-			s.logger.WarnContext(llmCtx, "stage.validation", "request_id", requestIDFromContext(llmCtx), "topic", missing)
-			return nil, ErrInvalidOutput
-		}
-		return items, nil
-	})
+	callStart := time.Now()
+	items, started, err := p.callPlanner(ctx, topicCtx, prepared.request, later)
+	if s.startRetry(ctx, err, time.Since(callStart), opts.retries) {
+		request := prepared.request
+		// The same request often gets the same reply, so ask only for what is missing.
+		request.PrerequisiteOrder = withoutItem(request.PrerequisiteOrder, items)
+		var second []domain.PlanItem
+		// The first try took time from the second, as an earlier topic does.
+		second, _, err = p.callPlanner(ctx, topicCtx, request, true)
+		s.metrics.ObserveTopicRetry(err == nil)
+		items = append(items, second...)
+	}
+	if err != nil {
+		items = nil
+	}
 	if started && opts.progress != nil {
 		opts.progress(domain.TopicProgress{Topic: topic, Index: requestIndex, ItemsGenerated: len(items)})
 	}
@@ -315,6 +302,45 @@ func (p *PreparedPlan) generateTopic(ctx context.Context, prepared preparedTopic
 		return nil, &TopicError{Topic: topic, cause: errors.Join(ErrUpstream, err)}
 	}
 	return items, nil
+}
+
+// callPlanner sends one model call through the circuit and ends the permit that
+// its caller holds. With errTopicMissing it also returns the items of the reply.
+func (p *PreparedPlan) callPlanner(ctx, topicCtx context.Context, request TopicRequest, later bool) (items []domain.PlanItem, started bool, err error) {
+	s := p.service
+	topic := request.Topic
+	defer func() {
+		if !started {
+			s.slots.Release(1)
+		}
+	}()
+	// A later topic lost time to other calls of its plan, so the request deadline
+	// can leave it less than the model timeout.
+	requestEnd, limited := ctx.Deadline()
+	shortened := later && limited && time.Until(requestEnd) < s.llmTimeout
+	llmCtx, cancel := context.WithTimeout(topicCtx, s.llmTimeout)
+	defer cancel()
+	items, err = s.breaker.Execute(func() (_ []domain.PlanItem, callErr error) {
+		callStart := time.Now()
+		defer func() { s.metrics.ObserveLLM(LLMOutcome(callErr), time.Since(callStart)) }()
+		// The circuit would count a panic that reaches it as a provider failure.
+		defer s.recoverPanic(llmCtx, "panic.recovered", &callErr)
+		started = true
+		items, callErr := s.generateTopic(llmCtx, request)
+		if callErr != nil {
+			s.logPlannerFailure(llmCtx, topic, callErr, time.Since(callStart))
+			if shortened && ctx.Err() != nil && errors.Is(callErr, context.DeadlineExceeded) {
+				return nil, errLateTopicCut
+			}
+			return nil, callErr
+		}
+		if missing := missingTopic(items, []string{topic}); missing != "" {
+			s.logger.WarnContext(llmCtx, "stage.validation", "request_id", requestIDFromContext(llmCtx), "topic", missing)
+			return items, errTopicMissing
+		}
+		return items, nil
+	})
+	return items, started, err
 }
 
 func (s *ReasoningService) acquirePlannerPermit(ctx context.Context) error {

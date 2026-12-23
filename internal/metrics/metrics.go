@@ -31,6 +31,7 @@ type Metrics struct {
 	itemsDropped     *prometheus.CounterVec
 	resourcesDropped prometheus.Counter
 	prereqsMissing   prometheus.Counter
+	topicRetries     *prometheus.CounterVec
 	resourceLinks    *prometheus.CounterVec
 	stateMu          sync.RWMutex
 	breakerState     func() int
@@ -56,12 +57,16 @@ func New() *Metrics {
 		itemsDropped:     prometheus.NewCounterVec(prometheus.CounterOpts{Name: "axiom_plan_items_dropped_total", Help: "Plan items removed during deduplication or graph validation."}, []string{"reason"}),
 		resourcesDropped: prometheus.NewCounter(prometheus.CounterOpts{Name: "axiom_plan_resources_dropped_total", Help: "Resources removed by the output policy."}),
 		prereqsMissing:   prometheus.NewCounter(prometheus.CounterOpts{Name: "axiom_plan_prerequisites_missing_total", Help: "Prerequisites requested from the model that have no item in the returned plan."}),
+		topicRetries:     prometheus.NewCounterVec(prometheus.CounterOpts{Name: "axiom_llm_topic_retries_total", Help: "Second model calls for a topic after an unusable reply, by result."}, []string{"result"}),
 	}
 	for _, outcome := range []string{"ok", "throttled", "unavailable", "rejected", "invalid_output", "deadline", "canceled", "error"} {
 		m.llmCalls.WithLabelValues(outcome)
 	}
 	for _, direction := range []string{"input", "output"} {
 		m.llmTokens.WithLabelValues(direction)
+	}
+	for _, result := range []string{"ok", "failed"} {
+		m.topicRetries.WithLabelValues(result)
 	}
 	for _, reason := range []string{"duplicate", "validation"} {
 		m.itemsDropped.WithLabelValues(reason)
@@ -78,7 +83,7 @@ func New() *Metrics {
 		}
 		return float64(source())
 	})
-	m.registry.MustRegister(telemetry.LangSmithDroppedSpansCollector(), telemetry.FailedExportSpansCollector(), m.httpDuration, m.httpRequests, m.previousToken, m.llmCalls, m.llmDuration, m.llmTokens, m.inflight, m.afterCancel, m.queueWait, m.queueTimeouts, m.promptRejections, m.itemsDropped, m.resourcesDropped, m.prereqsMissing, m.resourceLinks, state, collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
+	m.registry.MustRegister(telemetry.LangSmithDroppedSpansCollector(), telemetry.FailedExportSpansCollector(), m.httpDuration, m.httpRequests, m.previousToken, m.llmCalls, m.llmDuration, m.llmTokens, m.inflight, m.afterCancel, m.queueWait, m.queueTimeouts, m.promptRejections, m.itemsDropped, m.resourcesDropped, m.prereqsMissing, m.topicRetries, m.resourceLinks, state, collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return m
 }
 
@@ -235,6 +240,17 @@ func (m *Metrics) ObserveDroppedResources(count int) {
 func (m *Metrics) ObserveMissingPrerequisites(count int) {
 	if m != nil {
 		m.prereqsMissing.Add(float64(count))
+	}
+}
+
+// ObserveTopicRetry records the second model call for a topic.
+func (m *Metrics) ObserveTopicRetry(ok bool) {
+	if m != nil {
+		result := "failed"
+		if ok {
+			result = "ok"
+		}
+		m.topicRetries.WithLabelValues(result).Inc()
 	}
 }
 
