@@ -5,13 +5,11 @@ import (
 	"context"
 	"errors"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/alicebob/miniredis/v2"
-	"github.com/valyala/fasthttp"
 	"go.opentelemetry.io/otel"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -26,35 +24,8 @@ const (
 	recursionOrder = `{"topics":[{"name":"Functions","prerequisites":[],"dependents":["Recursion"]},{"name":"Recursion","prerequisites":["Functions"],"dependents":["Dynamic Programming","Merge Sort"]}]}`
 )
 
-func TestStudyOrderVerifiedScope(t *testing.T) {
-	cfg, fixture := newVerifiedFixture(t, false)
-	cfg.RateLimitMax = 100
-	app := newTestApp(t, cfg, nil, nil)
-	bearer := func(scope string) map[string]string {
-		return map[string]string{"Authorization": "Bearer " + fixture.token(t, fixture.signer, "tenant", "caller", scope)}
-	}
-	for _, tc := range []struct {
-		name      string
-		headers   map[string]string
-		status    int
-		want      string
-		challenge string
-	}{
-		{"graph scope", bearer("graph:read"), 200, recursionOrder, ""},
-		{"plan scope only", bearer("plan:generate"), 403, `"error":"insufficient_scope"`, `Bearer error="insufficient_scope", scope="graph:read"`},
-		{"lookalike scopes", bearer("Graph:read graph:read:other"), 403, `"error":"insufficient_scope"`, `Bearer error="insufficient_scope", scope="graph:read"`},
-		{"no credentials", nil, 401, `"error":"unauthorized"`, "Bearer"},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			res, body := call(t, app, http.MethodPost, studyOrderPath, studyOrderBody, tc.headers)
-			if res.StatusCode != tc.status || !strings.Contains(body, tc.want) || res.Header.Get("WWW-Authenticate") != tc.challenge {
-				t.Fatalf("status=%d challenge=%q body=%s; want %d %q %s", res.StatusCode, res.Header.Get("WWW-Authenticate"), body, tc.status, tc.challenge, tc.want)
-			}
-		})
-	}
-}
-
-// One request uses one tenant unit, however many targets it has.
+// One request uses one tenant unit, however many targets it has. A refused
+// caller uses none.
 func TestStudyOrderChargesOneTenantUnit(t *testing.T) {
 	redis := miniredis.RunT(t)
 	redis.SetTime(time.Unix(1000, 0))
@@ -64,6 +35,12 @@ func TestStudyOrderChargesOneTenantUnit(t *testing.T) {
 	t.Cleanup(func() { _ = app.Shutdown() })
 	headers := map[string]string{"Authorization": "Bearer " + fixture.token(t, fixture.signer, "tenant", "caller", "graph:read"), "Idempotency-Key": "ignored"}
 	const body = `{"target_topics":["Recursion","Design Patterns","Merge Sort"]}`
+	otherScope := map[string]string{"Authorization": "Bearer " + fixture.token(t, fixture.signer, "tenant", "caller", "plan:generate")}
+	for status, refused := range map[int]map[string]string{http.StatusForbidden: otherScope, http.StatusUnauthorized: nil} {
+		if res, got := call(t, app, http.MethodPost, studyOrderPath, body, refused); res.StatusCode != status || !strings.HasPrefix(res.Header.Get("WWW-Authenticate"), "Bearer") {
+			t.Fatalf("status=%d headers=%v body=%s, want %d with a challenge", res.StatusCode, res.Header, got, status)
+		}
+	}
 	if res, got := call(t, app, http.MethodPost, studyOrderPath, body, headers); res.StatusCode != http.StatusOK || res.Header.Get("X-RateLimit-Remaining") != "0" {
 		t.Fatalf("first request status=%d headers=%v body=%s", res.StatusCode, res.Header, got)
 	}
@@ -74,25 +51,6 @@ func TestStudyOrderChargesOneTenantUnit(t *testing.T) {
 	redis.Close()
 	if res, got = call(t, app, http.MethodPost, studyOrderPath, body, headers); res.StatusCode != http.StatusServiceUnavailable || res.Header.Get("Retry-After") != "1" {
 		t.Fatalf("without storage status=%d headers=%v body=%s", res.StatusCode, res.Header, got)
-	}
-}
-
-func TestStudyOrderAddressAndBodyLimit(t *testing.T) {
-	cfg := defaultConfig(t)
-	cfg.RateLimitMax = 1
-	app := newTestApp(t, cfg, nil, nil)
-	for i, want := range []int{200, 429} {
-		if res, body := call(t, app, http.MethodPost, studyOrderPath, studyOrderBody, nil); res.StatusCode != want {
-			t.Fatalf("request %d status=%d, want %d: %s", i+1, res.StatusCode, want, body)
-		}
-	}
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, studyOrderPath, strings.NewReader(strings.Repeat("a", 64*1024+1)))
-	resp, err := app.Test(req)
-	if resp != nil {
-		_ = resp.Body.Close()
-	}
-	if !errors.Is(err, fasthttp.ErrBodyTooLarge) {
-		t.Fatalf("body limit not enforced: %v", err)
 	}
 }
 

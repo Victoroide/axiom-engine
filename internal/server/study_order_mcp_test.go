@@ -12,15 +12,11 @@ import (
 	"github.com/Victoroide/axiom-engine/internal/mcpserver"
 )
 
-// The route and the tool, local and over mcp-http, give the same JSON.
-func TestStudyOrderIsTheSameOnEveryServer(t *testing.T) {
-	cfg := defaultConfig(t)
-	app := newTestApp(t, cfg, nil, nil)
-	fx := newMCPFixture(t)
-	remote := fx.start(t, mcpOptions{})
-	token := fx.issuer.token(t, mcpPublicURL, privateID, callerID, "graph:read")
+// localSession connects a client to the server that the stdio command runs.
+func localSession(t *testing.T) *mcp.ClientSession {
+	t.Helper()
 	clientSide, serverSide := mcp.NewInMemoryTransports()
-	running, err := mcpserver.New(cfg, graph.NewInMemoryGraph(), &mcpPlanner{}, slog.New(slog.DiscardHandler), "test-version").Connect(t.Context(), serverSide, nil)
+	running, err := mcpserver.New(defaultConfig(t), graph.NewInMemoryGraph(), &mcpPlanner{}, slog.New(slog.DiscardHandler), "test-version").Connect(t.Context(), serverSide, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -30,6 +26,16 @@ func TestStudyOrderIsTheSameOnEveryServer(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = local.Close() })
+	return local
+}
+
+// The route and the tool, local and over mcp-http, give the same JSON.
+func TestStudyOrderIsTheSameOnEveryServer(t *testing.T) {
+	app := newTestApp(t, defaultConfig(t), nil, nil)
+	fx := newMCPFixture(t)
+	remote := fx.start(t, mcpOptions{})
+	token := fx.issuer.token(t, mcpPublicURL, privateID, callerID, "graph:read")
+	local := localSession(t)
 
 	// Decoded and encoded again, objects have sorted keys and lists keep their order.
 	canonical := func(t *testing.T, data []byte) string {
