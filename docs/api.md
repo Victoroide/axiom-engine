@@ -4,6 +4,8 @@ AxiomEngine provides HTTP endpoints for adaptive study plans, student cognitive 
 
 When `SWAGGER_ENABLED=true`, interactive documentation is available at `/swagger/index.html` and the specification is served at `/swagger/doc.json` (see [Configuration](configuration.md#environment-variables)). Machine-readable operation schemas are maintained in [docs/swagger.yaml](swagger.yaml).
 
+The specification has the format Swagger 2.0, also called OpenAPI 2.0. A client generator that reads only OpenAPI 3 refuses it. Convert it first, for example with `npx swagger2openapi@7 doc.json -o openapi3.json`.
+
 ---
 
 ## Authentication

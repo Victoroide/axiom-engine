@@ -224,7 +224,7 @@ A later version can add fields to a result. Ignore fields you do not know.
 - The output schemas accept fields they do not describe, in every object, so a client that has the tool list of an older version keeps working after an upgrade.
 - While replicas of two versions run, this also holds for a client with the newer list, if the new fields are optional.
 - Required fields must still be present, and described fields must have the described type.
-- The input schemas still refuse unknown arguments.
+- The input schemas still refuse unknown arguments. If a version adds one, as 0.9.0 does with `vark_profile`, upgrade all `mcp-http` replicas together: a client that has the new tool list can send it, and an older replica answers with a tool error. The same holds for more than `MAX_FAILED_TOPICS` entries in `target_topics`.
 - A client that has the tool list of version 0.4.0 or earlier must call `tools/list` again once, because those schemas refuse new fields.
 
 ### `generate_study_plan`

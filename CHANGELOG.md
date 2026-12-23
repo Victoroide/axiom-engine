@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+**Upgrade considerations:**
+
+These correct or complete the notes of 0.7.1 and 0.9.0.
+
+- **From 0.7.0 or earlier, example alert rule:** If you copied `AxiomEngineServerErrors`, add `|metadata` to the end of the pattern in its three `route!~` lists. The notes of 0.7.1 say so only under Fixed.
+- **From 0.7.0 or earlier, timeouts of the model:** Since 0.7.1, more plans get HTTP 503 at once instead of 504 after `LLM_TIMEOUT` while the provider times out. Check alerts and clients that react to these statuses.
+- **From 0.8.0 or earlier, `mcp-http` with several replicas:** Upgrade them together. An assistant that has read the tool list of a 0.9.0 replica can send `vark_profile`, or more than `MAX_FAILED_TOPICS` entries in `target_topics`, to a replica of 0.8.0 or earlier. Over MCP that replica answers with a tool error, not with the 400 that the notes of 0.9.0 name for the HTTP API.
+
 ### Fixed
 
 - The errors for a curriculum file now help to repair two common mistakes, at startup and in `validate-graph`. See [Validation Rules](docs/knowledge-graph.md#validation-rules).
