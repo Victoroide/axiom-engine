@@ -135,9 +135,11 @@ The key of the selected provider may contain only visible ASCII characters (`0x2
 | `PRESERVE_DISPLAY_JOINS` | `false` | `true` keeps contextual joiners and truncates at extended grapheme boundaries in HTTP and MCP resource titles and explanations. See the [response contract](api.md#response-contract). |
 | `RESOURCE_LINK_CHECK` | `false` | `true` makes outbound HTTP reachability checks on learning resource URLs before plans return. See the notes below. |
 | `RESOURCE_LINK_TIMEOUT` | `3s` | Positive duration. Budget for each distinct URL, counted from when the plan's links are queued. See the notes below. |
+| `RESOURCE_LINK_APPROVED_ONLY` | `false` | `true` keeps every link of the model out of the `resources` of a plan. They then hold only the [approved links](knowledge-graph.md#approved-links) of the curriculum, and `[]` for a topic without any. See the notes below. |
 
-- With `RESOURCE_LINK_CHECK=true`, invalid URLs, timeouts, non-2xx statuses and refused destinations drop the resource. Both `RESOURCE_LINK_CHECK` and `RESOURCE_LINK_TIMEOUT` are validated at startup even when checking is disabled.
+- `RESOURCE_LINK_CHECK` checks only links of the model, never approved ones. With `true`, invalid URLs, timeouts, non-2xx statuses and refused destinations drop the resource. Both `RESOURCE_LINK_CHECK` and `RESOURCE_LINK_TIMEOUT` are validated at startup even when checking is disabled.
 - `RESOURCE_LINK_TIMEOUT` includes waiting for a permit, the name lookup, redirects, HEAD and fallback GET. Link checks also end 500 ms before `REQUEST_TIMEOUT`, so that the finished plan is still returned. Links without a result by then are dropped like timeouts. The setting is used when `RESOURCE_LINK_CHECK=true`.
+- `RESOURCE_LINK_APPROVED_ONLY` does not change plans that Redis already stores for an `Idempotency-Key`: a retry with the same key returns their links of the model until `IDEMPOTENCY_TTL` ends. It also does not remove an address that the model writes into the text of an `explanation`.
 
 ### Curriculum graph settings
 
@@ -502,7 +504,7 @@ In either mode:
 When started with `axiom-server mcp`, the server runs in Model Context Protocol mode over standard I/O (`stdio`) instead of starting the HTTP server.
 
 In MCP mode, runtime settings are loaded via `internal/config/mcp.go`:
-- **Shared configuration**: `GRAPH_FILE`, `GRAPH_RELOAD_ENABLED`, `LOG_LEVEL`, `REQUEST_TIMEOUT`, `LLM_TIMEOUT`, `LLM_QUEUE_TIMEOUT`, `LLM_MAX_CONCURRENCY`, `LLM_MAX_CONTEXT_EDGES`, `LLM_MAX_OUTPUT_TOKENS`, `LLM_MAX_PREREQUISITES`, `LLM_MAX_TOPIC_INPUT_BYTES`, `LLM_MAX_REQUEST_INPUT_BYTES`, `LLM_OLLAMA_CONTEXT_TOKENS`, `MAX_FAILED_TOPICS`, `MAX_MASTERED_TOPICS`, `PRESERVE_DISPLAY_JOINS`, `RESOURCE_LINK_CHECK`, and `RESOURCE_LINK_TIMEOUT` retain their standard default values and bounds.
+- **Shared configuration**: `GRAPH_FILE`, `GRAPH_RELOAD_ENABLED`, `LOG_LEVEL`, `REQUEST_TIMEOUT`, `LLM_TIMEOUT`, `LLM_QUEUE_TIMEOUT`, `LLM_MAX_CONCURRENCY`, `LLM_MAX_CONTEXT_EDGES`, `LLM_MAX_OUTPUT_TOKENS`, `LLM_MAX_PREREQUISITES`, `LLM_MAX_TOPIC_INPUT_BYTES`, `LLM_MAX_REQUEST_INPUT_BYTES`, `LLM_OLLAMA_CONTEXT_TOKENS`, `MAX_FAILED_TOPICS`, `MAX_MASTERED_TOPICS`, `PRESERVE_DISPLAY_JOINS`, `RESOURCE_LINK_CHECK`, `RESOURCE_LINK_TIMEOUT`, and `RESOURCE_LINK_APPROVED_ONLY` retain their standard default values and bounds.
 - **Shutdown timeout**: `SHUTDOWN_TIMEOUT` also bounds MCP shutdown, with the same default. It must be a positive Go duration; the `11s` minimum of HTTP mode is not enforced, because there is no HTTP listener. See [Shutdown Lifecycle](mcp.md#shutdown-lifecycle).
 - **HTTP-only settings**: MCP ignores them even when their values would fail HTTP startup validation. These include [HTTP authentication settings](#verified-http-authentication), [tenant quota settings](#shared-tenant-quotas), `HTTP_LISTENER`, `REDIS_URL`, `IDEMPOTENCY_TTL`, `IDEMPOTENCY_MAX_ENTRIES`, `PORT`, `CORS_ALLOWED_ORIGINS`, `TRUSTED_PROXIES`, `RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW`, `METRICS_ENABLED`, `SWAGGER_ENABLED`, and `SHUTDOWN_DRAIN_DELAY`.
 - **Provider selection**: `LLM_PROVIDER`, `LLM_MODEL`, `LLM_BASE_URL` and provider API keys have the same validation and defaults as HTTP; the selected client registry is shared by all plan tools.

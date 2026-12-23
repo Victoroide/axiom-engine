@@ -214,7 +214,8 @@ func TestToolParametersAreDescribed(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var styles []string
+	styles := []string{"visual", "auditory", "read_write", "kinesthetic"}
+	var withStyle []string
 	for _, tool := range listed.Tools {
 		data, err := json.Marshal(tool.InputSchema)
 		if err != nil {
@@ -237,14 +238,17 @@ func TestToolParametersAreDescribed(t *testing.T) {
 				t.Errorf("parameter %s of %s has no description", name, tool.Name)
 			}
 			if name == "vark_profile" {
-				styles = property.Enum
+				withStyle = append(withStyle, tool.Name)
+				if !slices.Equal(property.Enum, styles) {
+					t.Errorf("%s accepts the learning styles %v, want %v", tool.Name, property.Enum, styles)
+				}
 			} else if property.Enum != nil {
 				t.Errorf("parameter %s of %s accepts only %v", name, tool.Name, property.Enum)
 			}
 		}
 	}
-	if want := []string{"visual", "auditory", "read_write", "kinesthetic"}; !slices.Equal(styles, want) {
-		t.Fatalf("accepted learning styles = %v, want %v", styles, want)
+	if want := []string{"generate_study_plan", "get_next_topics", "get_study_order"}; !slices.Equal(slices.Sorted(slices.Values(withStyle)), want) {
+		t.Fatalf("tools with a learning style = %v, want %v", withStyle, want)
 	}
 	for _, style := range styles {
 		result, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "generate_study_plan", Arguments: PlanInput{FailedTopics: []string{"Recursion"}, VARKProfile: style}})

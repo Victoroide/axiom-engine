@@ -18,6 +18,10 @@ func StudyOrderContext(ctx context.Context, req domain.StudyOrderRequest, maxTar
 	if err := ctx.Err(); err != nil {
 		return domain.StudyOrderResponse{}, err
 	}
+	profile, err := optionalLearningStyle(req.VARKProfile)
+	if err != nil {
+		return domain.StudyOrderResponse{}, err
+	}
 	targets, err := ValidateTopics("target_topics", req.TargetTopics, maxTargets, g)
 	if err != nil {
 		return domain.StudyOrderResponse{}, err
@@ -30,5 +34,5 @@ func StudyOrderContext(ctx context.Context, req domain.StudyOrderRequest, maxTar
 	if err != nil {
 		return domain.StudyOrderResponse{}, err
 	}
-	return domain.StudyOrderResponse{Topics: topics}, nil
+	return domain.StudyOrderResponse{Topics: studyTopics(topics, g, profile)}, nil
 }

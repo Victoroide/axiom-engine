@@ -51,7 +51,7 @@ Remediation timing depends on severity and operational considerations. Critical 
 
 - **Authorization boundary**: Shared credentials grant the same access to all holders. Verified mode uses signed tenant and caller claims to isolate replay and exact scopes to authorize operations. The calling platform decides which learners a caller may act for.
 - **Network protection**: Requests rejected for credentials or scopes consume no application rate-limit budget. Production deployments must enforce edge firewall filtering, gateway rate limiting or other network-level DDoS mitigation.
-- **Trusted operator inputs**: The knowledge graph specified by `GRAPH_FILE` is trusted operator input. Topic identifiers are constrained to bounded, printable, addressable strings, but graph relation text directly populates LLM prompt context. Operators must verify graph file integrity and control access to configuration assets.
+- **Trusted operator inputs**: The knowledge graph specified by `GRAPH_FILE` is trusted operator input. Topic identifiers are constrained to bounded, printable, addressable strings, but graph relation text directly populates LLM prompt context. [Approved links](docs/knowledge-graph.md#approved-links) in the file are trusted too: the service checks their form, not where they lead. Operators must verify graph file integrity and control access to configuration assets.
 
 ### Input validation and prompt injection defenses
 

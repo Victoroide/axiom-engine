@@ -37,6 +37,7 @@ Where to start:
 - **Distributed tracing**: OpenTelemetry traces over OTLP/HTTP to generic collectors or LangSmith, with correlated span hierarchies. Prompt and completion content goes only to receivers named in `TRACING_CONTENT_DESTINATIONS`.
 - **Hallucination validation**: concepts that are not in the graph, or that lie outside the requested topics and their prerequisites, are dropped before priorities are assigned.
 - **HTTP token authentication**: a shared token with rotation support, or signed access tokens with route scopes and caller-isolated replay.
+- **Approved links**: the curriculum can list the learning resources that you approve for a topic. Plans, study orders and next topics then give these instead of links of the model.
 - **Resource link validation**: with `RESOURCE_LINK_CHECK=true`, outbound `HEAD` and `GET` checks with SSRF protections drop unreachable links.
 
 ## Request Path
@@ -246,6 +247,7 @@ The service reads environment variables. The table lists the most important ones
 | `REDIS_URL` | `""` (unset) | Redis URL for rate limits and plan idempotency shared across replicas. |
 | `REQUEST_TIMEOUT` | `20s` | Maximum deadline for servicing an incoming HTTP reasoning request. |
 | `RESOURCE_LINK_CHECK` | `false` | `true` verifies recommended resource URLs with outbound HTTP checks before plans are returned. |
+| `RESOURCE_LINK_APPROVED_ONLY` | `false` | `true` keeps links of the model out of the `resources` of a plan, so that they have only [approved links](docs/knowledge-graph.md#approved-links). |
 | `SWAGGER_ENABLED` | `true` | `true` serves Swagger UI and OpenAPI documentation at `/swagger/*`. |
 | `TRACING_CAPTURE_CONTENT` | unset | `false` removes content from every receiver. Unset or `true` grants nothing without `TRACING_CONTENT_DESTINATIONS`. |
 | `TRACING_CONTENT_DESTINATIONS` | `""` (none) | Enabled receivers that may receive prompt, completion and input/output content: `langsmith`, `otlp` or `langsmith,otlp`. Unset sends structure only. |
@@ -446,7 +448,7 @@ For client configuration examples and tool schemas, see [docs/mcp.md](docs/mcp.m
 - **HTTP authorization**: shared tokens grant the same access to every holder. Verified tokens authorize route scopes and isolate replay by issuer, tenant and caller. The calling platform authorizes access to individual learners.
 - **Native library initialization**: the BAML CFFI library loads during package initialization, before `main`. A missing or mismatched library panics in plain text on `stderr`, before the structured JSON logger exists. See [native library failures](docs/operations.md#native-library-failures).
 - **Bedrock region resolution**: `BEDROCK_REQUIRE_EXPLICIT_REGION=true` validates `AWS_REGION` at startup and uses it for every Bedrock call until the process restarts. By default each call resolves the region from the environment, the selected AWS profile or EC2 instance metadata, so a changed source can change the region of later calls. See [Region Resolution](docs/configuration.md#region-resolution).
-- **Resource link reachability**: recommended resource URLs are not checked by default. `RESOURCE_LINK_CHECK=true` enables outbound HTTP reachability checks that drop non-resolving or refused resources before plans are returned.
+- **Resource link reachability**: links of the model are not checked by default, and approved links never. `RESOURCE_LINK_CHECK=true` enables outbound HTTP reachability checks that drop non-resolving or refused resources before plans are returned.
 - **Curriculum updates**: the curriculum follows the process lifecycle by default. For a local `GRAPH_FILE`, operators can opt into `SIGHUP` reloads and activate each replica separately. See [curriculum rollout](docs/operations.md#curriculum-rollout).
 - **MCP transport scope**: `axiom-server mcp` serves local clients over `stdio`. `axiom-server mcp-http` serves authenticated remote callers over TLS and requires verified tokens, a Redis tenant quota and its own resource audience. The ordinary HTTP server opens no MCP listener. See [Remote endpoint](docs/mcp.md#remote-endpoint).
 

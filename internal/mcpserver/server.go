@@ -54,12 +54,14 @@ type NextTopicsInput struct {
 	MasteredTopics []string `json:"mastered_topics,omitempty" jsonschema:"Topics the learner has mastered; mastering a topic does not master its prerequisites"`
 	TargetTopics   []string `json:"target_topics,omitempty" jsonschema:"Optional goals; only these topics and their prerequisites are searched"`
 	Limit          *int     `json:"limit,omitempty" jsonschema:"Number of topics to return, from 1 to 100; the default is 20"`
+	VARKProfile    string   `json:"vark_profile,omitempty" jsonschema:"Optional learning style to choose the links by"`
 }
 
 // StudyOrderInput selects the topics to reach and what a learner has mastered.
 type StudyOrderInput struct {
 	TargetTopics   []string `json:"target_topics" jsonschema:"Curriculum topics to reach, for example failed ones, named as in list_topics"`
 	MasteredTopics []string `json:"mastered_topics,omitempty" jsonschema:"Topics the learner has mastered; mastering a topic does not master its prerequisites"`
+	VARKProfile    string   `json:"vark_profile,omitempty" jsonschema:"Optional learning style to choose the links by"`
 }
 
 // New constructs tools backed by the same bounded pipeline as the HTTP API.
@@ -80,9 +82,9 @@ func newServer(cfg config.Config, curriculum *graph.Curriculum, planner service.
 	if cfg.ResourceLinks.Enabled {
 		resourceLinks = service.NewResourceLinkChecker(cfg.ResourceLinks.Timeout, policy, recorder)
 	}
-	reasoning := service.NewReasoningServiceWithCurriculum(curriculum, planner, service.Options{Metrics: recorder, ResourceLinks: resourceLinks, PromptBudget: cfg.PromptBudget, PreserveDisplayJoins: cfg.PreserveDisplayJoins, MaxMasteredTopics: cfg.Mastery.MaxTopics, LLMTimeout: cfg.LLMTimeout, MaxFailedTopics: cfg.MaxFailedTopics, MaxConcurrency: cfg.LLMMaxConcurrency, QueueTimeout: cfg.LLMQueueTimeout, Logger: logger})
+	reasoning := service.NewReasoningServiceWithCurriculum(curriculum, planner, service.Options{Metrics: recorder, ResourceLinks: resourceLinks, ApprovedLinksOnly: cfg.ResourceLinks.ApprovedOnly, PromptBudget: cfg.PromptBudget, PreserveDisplayJoins: cfg.PreserveDisplayJoins, MaxMasteredTopics: cfg.Mastery.MaxTopics, LLMTimeout: cfg.LLMTimeout, MaxFailedTopics: cfg.MaxFailedTopics, MaxConcurrency: cfg.LLMMaxConcurrency, QueueTimeout: cfg.LLMQueueTimeout, Logger: logger})
 	plan := newTool("generate_study_plan", "Generate study plan", "Generate a prerequisite-ordered study plan for curriculum topics a learner failed. Calls a language model and can take many seconds.", mcp.ToolAnnotations{DestructiveHint: boolHint(false), OpenWorldHint: boolHint(true)})
-	plan.InputSchema = planInputSchema()
+	plan.InputSchema = learningStyleSchema[PlanInput](plan.Name)
 	addTool(s, plan, func(ctx context.Context, _ *mcp.CallToolRequest, in PlanInput) (*mcp.CallToolResult, domain.PlanResponse, error) {
 		ctx, cancel := context.WithTimeout(ctx, cfg.RequestTimeout)
 		defer cancel()
@@ -108,12 +110,16 @@ func newServer(cfg config.Config, curriculum *graph.Curriculum, planner service.
 		out, err := service.TopicPathContext(ctx, in.Topic, curriculum.Current().Graph())
 		return nil, out, toolError(ctx, err)
 	})
-	addTool(s, readOnlyTool("get_next_topics", "Get next topics", "List topics that are not mastered and whose direct prerequisites are all mastered"), func(ctx context.Context, _ *mcp.CallToolRequest, in NextTopicsInput) (*mcp.CallToolResult, domain.NextTopicsResponse, error) {
-		out, err := service.NextTopicsContext(ctx, domain.NextTopicsRequest{MasteredTopics: in.MasteredTopics, TargetTopics: in.TargetTopics, Limit: in.Limit}, cfg.MaxFailedTopics, cfg.Mastery.MaxTopics, curriculum.Current().Graph())
+	next := readOnlyTool("get_next_topics", "Get next topics", "List topics that are not mastered and whose direct prerequisites are all mastered, with the links that the operator approved")
+	next.InputSchema = learningStyleSchema[NextTopicsInput](next.Name)
+	addTool(s, next, func(ctx context.Context, _ *mcp.CallToolRequest, in NextTopicsInput) (*mcp.CallToolResult, domain.NextTopicsResponse, error) {
+		out, err := service.NextTopicsContext(ctx, domain.NextTopicsRequest{MasteredTopics: in.MasteredTopics, TargetTopics: in.TargetTopics, Limit: in.Limit, VARKProfile: optional(in.VARKProfile)}, cfg.MaxFailedTopics, cfg.Mastery.MaxTopics, curriculum.Current().Graph())
 		return nil, out, toolError(ctx, err)
 	})
-	addTool(s, readOnlyTool("get_study_order", "Get study order", "List the target topics and all their prerequisites that are not mastered, in study order"), func(ctx context.Context, _ *mcp.CallToolRequest, in StudyOrderInput) (*mcp.CallToolResult, domain.StudyOrderResponse, error) {
-		out, err := service.StudyOrderContext(ctx, domain.StudyOrderRequest{TargetTopics: in.TargetTopics, MasteredTopics: in.MasteredTopics}, cfg.MaxStudyOrderTargets(), cfg.Mastery.MaxTopics, curriculum.Current().Graph())
+	order := readOnlyTool("get_study_order", "Get study order", "List the target topics and all their prerequisites that are not mastered, in study order, with the links that the operator approved")
+	order.InputSchema = learningStyleSchema[StudyOrderInput](order.Name)
+	addTool(s, order, func(ctx context.Context, _ *mcp.CallToolRequest, in StudyOrderInput) (*mcp.CallToolResult, domain.StudyOrderResponse, error) {
+		out, err := service.StudyOrderContext(ctx, domain.StudyOrderRequest{TargetTopics: in.TargetTopics, MasteredTopics: in.MasteredTopics, VARKProfile: optional(in.VARKProfile)}, cfg.MaxStudyOrderTargets(), cfg.Mastery.MaxTopics, curriculum.Current().Graph())
 		return nil, out, toolError(ctx, err)
 	})
 	s.AddReceivingMiddleware(classifyToolErrors)
@@ -125,16 +131,25 @@ func newServer(cfg config.Config, curriculum *graph.Curriculum, planner service.
 	return s
 }
 
-// planInputSchema adds the accepted learning styles to the schema of PlanInput,
-// because a struct tag can hold only a description. Like mcp.AddTool, it panics
-// if the type has no schema.
-func planInputSchema() *jsonschema.Schema {
-	schema, err := jsonschema.For[PlanInput](nil)
+// learningStyleSchema adds the accepted learning styles to the input schema of a
+// tool, because a struct tag can hold only a description. Like mcp.AddTool, it
+// panics if the type has no schema.
+func learningStyleSchema[In any](tool string) *jsonschema.Schema {
+	schema, err := jsonschema.For[In](nil)
 	if err != nil {
-		panic(fmt.Sprintf("mcpserver: input schema of generate_study_plan: %v", err))
+		panic(fmt.Sprintf("mcpserver: input schema of %s: %v", tool, err))
 	}
 	schema.Properties["vark_profile"].Enum = []any{"visual", "auditory", "read_write", "kinesthetic"}
 	return schema
+}
+
+// optional returns nil for an argument that the caller left out. The schema of
+// the tool refuses an empty learning style.
+func optional(value string) *string {
+	if value == "" {
+		return nil
+	}
+	return &value
 }
 
 // newTool builds a tool whose title is sent both as the tool title and as

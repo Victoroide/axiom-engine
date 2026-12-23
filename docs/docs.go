@@ -1034,7 +1034,7 @@ const docTemplate = `{
                 "operationId": "getNextTopics",
                 "parameters": [
                     {
-                        "description": "Mastered topics, optional target topics and a limit",
+                        "description": "Mastered topics, optional target topics, a limit and a learning style for the links",
                         "name": "body",
                         "in": "body",
                         "required": true,
@@ -1339,7 +1339,7 @@ const docTemplate = `{
                 "operationId": "getStudyOrder",
                 "parameters": [
                     {
-                        "description": "Target topics and optional mastered topics",
+                        "description": "Target topics, optional mastered topics and a learning style for the links",
                         "name": "body",
                         "in": "body",
                         "required": true,
@@ -2583,6 +2583,17 @@ const docTemplate = `{
                     "example": [
                         "Design Patterns"
                     ]
+                },
+                "vark_profile": {
+                    "description": "VARKProfile selects the approved links that fit a learning style. It has no\neffect on the topics.",
+                    "type": "string",
+                    "enum": [
+                        "visual",
+                        "auditory",
+                        "read_write",
+                        "kinesthetic"
+                    ],
+                    "example": "visual"
                 }
             }
         },
@@ -2596,7 +2607,7 @@ const docTemplate = `{
                 "topics": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/domain.Topic"
+                        "$ref": "#/definitions/domain.StudyTopic"
                     }
                 },
                 "total": {
@@ -2648,7 +2659,7 @@ const docTemplate = `{
                     "example": 1
                 },
                 "resources_unreachable": {
-                    "description": "ResourcesUnreachable counts sanitized resources removed by HTTP link checks.",
+                    "description": "ResourcesUnreachable counts sanitized resources of the LLM removed by HTTP link checks.",
                     "type": "integer",
                     "example": 1
                 },
@@ -2704,7 +2715,7 @@ const docTemplate = `{
                     "example": 1
                 },
                 "resources": {
-                    "description": "Resources contains 0-3 learning resources whose type strictly matches\nthe student's VARK profile.",
+                    "description": "Resources contains 0-3 learning resources. A topic with approved links in the\ncurriculum has only these, otherwise the links come from the LLM. Links of the\nLLM match the student's VARK profile, approved links if at least one does.",
                     "type": "array",
                     "maxItems": 3,
                     "items": {
@@ -2763,7 +2774,7 @@ const docTemplate = `{
             ],
             "properties": {
                 "resource_type": {
-                    "description": "ResourceType is normalized to lowercase and restricted to these values per VARK:\n  kinesthetic: \"exercise\", \"lab\", \"coding-challenge\"\n  visual:      \"video\", \"diagram\", \"infographic\"\n  auditory:    \"podcast\", \"lecture\", \"audio-course\"\n  read_write:  \"article\", \"textbook\", \"documentation\"",
+                    "description": "ResourceType has one of these values, which belong to these VARK profiles:\n  kinesthetic: \"exercise\", \"lab\", \"coding-challenge\"\n  visual:      \"video\", \"diagram\", \"infographic\"\n  auditory:    \"podcast\", \"lecture\", \"audio-course\"\n  read_write:  \"article\", \"textbook\", \"documentation\"",
                     "type": "string",
                     "enum": [
                         "video",
@@ -2823,6 +2834,17 @@ const docTemplate = `{
                     "example": [
                         "Design Patterns"
                     ]
+                },
+                "vark_profile": {
+                    "description": "VARKProfile selects the approved links that fit a learning style. It has no\neffect on the topics and their order.",
+                    "type": "string",
+                    "enum": [
+                        "visual",
+                        "auditory",
+                        "read_write",
+                        "kinesthetic"
+                    ],
+                    "example": "visual"
                 }
             }
         },
@@ -2835,7 +2857,48 @@ const docTemplate = `{
                 "topics": {
                     "type": "array",
                     "items": {
-                        "$ref": "#/definitions/domain.Topic"
+                        "$ref": "#/definitions/domain.StudyTopic"
+                    }
+                }
+            }
+        },
+        "domain.StudyTopic": {
+            "type": "object",
+            "required": [
+                "dependents",
+                "name",
+                "prerequisites"
+            ],
+            "properties": {
+                "dependents": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "Dynamic Programming",
+                        "Merge Sort"
+                    ]
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Recursion"
+                },
+                "prerequisites": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "Functions"
+                    ]
+                },
+                "resources": {
+                    "description": "Resources holds at most three approved links of the topic, chosen as in a\nplan. Without a vark_profile in the request they are the first ones. It is\nabsent for a topic without approved links.",
+                    "type": "array",
+                    "maxItems": 3,
+                    "items": {
+                        "$ref": "#/definitions/domain.Resource"
                     }
                 }
             }

@@ -19,7 +19,7 @@ import (
 // @Produce json
 // @Security InternalToken
 // @Security BearerAuth
-// @Param body body domain.NextTopicsRequest true "Mastered topics, optional target topics and a limit"
+// @Param body body domain.NextTopicsRequest true "Mastered topics, optional target topics, a limit and a learning style for the links"
 // @Success 200 {object} domain.NextTopicsResponse
 // @Failure 400 {object} domain.ErrorResponse
 // @Failure 401 {object} domain.ErrorResponse "Missing or invalid credentials"

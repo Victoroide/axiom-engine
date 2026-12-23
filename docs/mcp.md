@@ -194,7 +194,7 @@ The MCP server exposes six tools. `tools/list` returns a title and hints for eac
 
 ### Instructions for assistants
 
-The server also sends the field `instructions` of the protocol in the answers to `initialize` and `server/discover`. The text says that an assistant can pass the names of the user as they are and finds the right ones with `list_topics`, which tools give the order of study without a model, and what `generate_study_plan` costs. It is the same for every client, whatever the scopes of its token. The field is optional: a client decides whether its model sees the text.
+The server also sends the field `instructions` of the protocol in the answers to `initialize` and `server/discover`. The text says that an assistant can pass the names of the user as they are and finds the right ones with `list_topics`, which tools give the order of study without a model, that the links in their answers are approved by the operator, and what `generate_study_plan` costs. It is the same for every client, whatever the scopes of its token. The field is optional: a client decides whether its model sees the text.
 
 ### Titles and hints
 
@@ -255,7 +255,8 @@ Lists the topics a learner can study now: topics that are not mastered and whose
   - `mastered_topics` (array of strings, optional): Known concepts, canonically resolved and deduplicated within `MAX_MASTERED_TOPICS`. A mastered topic does not make its prerequisites mastered.
   - `target_topics` (array of strings, optional): Goals, within `MAX_FAILED_TOPICS`. Only the targets that are not mastered and their prerequisites are searched. Omit it to search the whole curriculum.
   - `limit` (integer, optional): Number of topics to return, with the range and default of the `limit` field in the [API reference](api.md#post-apiv1topicsnext).
-- **Output**: Structured JSON object containing `topics` (objects with `name`, `prerequisites`, and `dependents`) and `total`, the number of matches before `limit` applies. Every list is `[]` when empty.
+  - `vark_profile` (string, optional): Learning style that selects the approved links (`visual`, `auditory`, `read_write`, or `kinesthetic`). It does not change the topics.
+- **Output**: Structured JSON object containing `topics` (objects with `name`, `prerequisites`, `dependents`, and, for a topic with [approved links](knowledge-graph.md#approved-links), `resources`) and `total`, the number of matches before `limit` applies. Every list is `[]` when empty.
 
 With `Variables` mastered and `limit` 2, the tool arguments and the `structuredContent` of the result are:
 
@@ -280,7 +281,8 @@ Lists everything a learner still has to study to reach the target topics, in the
 - **Parameters**:
   - `target_topics` (array of strings, required): Topics to reach, for example the failed ones, within the larger of `MAX_FAILED_TOPICS` and `MAX_MASTERED_TOPICS`. With the defaults that is 500, so one call can order the whole example curriculum.
   - `mastered_topics` (array of strings, optional): Known concepts, within `MAX_MASTERED_TOPICS`. They are left out, but their unmastered prerequisites stay.
-- **Output**: Structured JSON object containing `topics` (objects with `name`, `prerequisites`, and `dependents`), `[]` when nothing is left to study.
+  - `vark_profile` (string, optional): As in `get_next_topics`.
+- **Output**: Structured JSON object containing `topics` (objects as in `get_next_topics`), `[]` when nothing is left to study.
 
 For one target, the tool arguments and the `structuredContent` of the result are:
 
@@ -296,6 +298,8 @@ For one target, the tool arguments and the `structuredContent` of the result are
   ]
 }
 ```
+
+Each approved link adds about 150 bytes. With three links for each topic, an order of 84 topics of the example curriculum has 47 KB instead of 9 KB, and one of all 130 topics 72 KB instead of 13 KB. A client can keep an answer of that length from its model, which then does not see the order. With one link for each topic, the 130 topics have 33 KB.
 
 ### `list_topics`
 

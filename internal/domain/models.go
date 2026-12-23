@@ -85,8 +85,8 @@ type PlanResponse struct {
 }
 
 // PlanItem represents a single actionable study unit within an adaptive plan.
-// Each item maps to a node in the knowledge graph and is enriched with
-// VARK-appropriate learning resources by the LLM.
+// Each item maps to a node in the knowledge graph and has learning resources
+// from the curriculum or the LLM.
 type PlanItem struct {
 	// Topic is the knowledge-graph node name this item targets.
 	Topic string `json:"topic" validate:"required" example:"Polymorphism"`
@@ -104,14 +104,14 @@ type PlanItem struct {
 	// at most 1000 runes. The opt-in display policy preserves contextual joiners.
 	Explanation string `maxLength:"1000" json:"explanation" validate:"required" example:"Polymorphism allows objects to be treated as instances of their parent class."`
 
-	// Resources contains 0-3 learning resources whose type strictly matches
-	// the student's VARK profile.
+	// Resources contains 0-3 learning resources. A topic with approved links in the
+	// curriculum has only these, otherwise the links come from the LLM. Links of the
+	// LLM match the student's VARK profile, approved links if at least one does.
 	Resources []Resource `json:"resources" validate:"required,max=3"`
 }
 
 // Resource describes a single learning asset recommended within a PlanItem.
-// The ResourceType field is constrained by the student's VARK profile to
-// ensure pedagogical alignment.
+// Each ResourceType belongs to one VARK profile.
 type Resource struct {
 	// Title is a name of at most 200 runes. The opt-in display policy preserves contextual joiners.
 	Title string `maxLength:"200" json:"title" validate:"required" example:"Polymorphism in Java – Visual Guide"`
@@ -119,7 +119,7 @@ type Resource struct {
 	// URL is an absolute HTTP(S) link without userinfo, at most 2048 characters.
 	URL string `maxLength:"2048" json:"url" validate:"required" example:"https://example.com/polymorphism-visual"`
 
-	// ResourceType is normalized to lowercase and restricted to these values per VARK:
+	// ResourceType has one of these values, which belong to these VARK profiles:
 	//   kinesthetic: "exercise", "lab", "coding-challenge"
 	//   visual:      "video", "diagram", "infographic"
 	//   auditory:    "podcast", "lecture", "audio-course"
@@ -157,7 +157,7 @@ type PipelineMeta struct {
 	// the model and have no study item in the plan.
 	PrerequisitesMissing int `json:"prerequisites_missing,omitempty" example:"1"`
 
-	// ResourcesUnreachable counts sanitized resources removed by HTTP link checks.
+	// ResourcesUnreachable counts sanitized resources of the LLM removed by HTTP link checks.
 	ResourcesUnreachable int `json:"resources_unreachable,omitempty" example:"1"`
 
 	// LLMLatencyMs is the wall-clock time (milliseconds) spent waiting

@@ -32,6 +32,43 @@ func loadReloadFixture(t *testing.T, root string) *graph.Snapshot {
 	return snapshot
 }
 
+// A plan keeps the approved links of the curriculum that it started with, also
+// when a reload adds or removes them while the model answers.
+func TestGraphReloadKeepsTheLinksOfARunningPlan(t *testing.T) {
+	load := func(entry string) *graph.Snapshot {
+		path := filepath.Join(t.TempDir(), "curriculum.json")
+		if err := os.WriteFile(path, []byte(`[{"subject":"Lesson","relation":"depends_on","object":"Root"}`+entry+`]`), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		snapshot, err := graph.LoadSnapshot(t.Context(), path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return snapshot
+	}
+	with, without := load(`,{"topic":"Lesson","resources":[{"title":"T","url":"https://approved.example","resource_type":"video"}]}`), load("")
+	for name, tc := range map[string]struct {
+		start, reload *graph.Snapshot
+		want          string
+	}{
+		"links removed": {with, without, "https://approved.example"},
+		"links added":   {without, with, "https://model.example"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			curriculum := graph.NewCurriculum(tc.start)
+			planner := plannerFunc(func(_ context.Context, req TopicRequest) ([]domain.PlanItem, error) {
+				curriculum.Publish(tc.reload)
+				return []domain.PlanItem{{Topic: req.Topic, Resources: []domain.Resource{{Title: "T", URL: "https://model.example", ResourceType: "video"}}}}, nil
+			})
+			svc := NewReasoningServiceWithCurriculum(curriculum, planner, Options{LLMTimeout: time.Second, MaxFailedTopics: 1, Logger: slog.New(slog.DiscardHandler)})
+			plan, err := svc.GeneratePlan(t.Context(), domain.AdaptivePlanRequest{FailedTopics: []string{"Lesson"}, VARKProfile: "visual"})
+			if err != nil || len(plan.Items) != 1 || len(plan.Items[0].Resources) != 1 || plan.Items[0].Resources[0].URL != tc.want {
+				t.Fatalf("plan = %+v, error = %v, want the link %s", plan.Items, err, tc.want)
+			}
+		})
+	}
+}
+
 func TestGraphReloadQueuedAndActivePlans(t *testing.T) {
 	old, next := loadReloadFixture(t, "Old Root"), loadReloadFixture(t, "New Root")
 	synctest.Test(t, func(t *testing.T) {

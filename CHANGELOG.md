@@ -6,9 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+**Upgrade considerations:**
+
+- **Approved links:** Nothing to do unless you add them. All earlier versions refuse a curriculum file with approved links, so upgrade every replica before you add the first one, and keep the previous file for a return to an older version.
+
 ### Added
 
-- The curriculum file can list approved links for each topic, in objects with `topic` and `resources` next to the tuples. A wrong entry stops the start, and a reload keeps the curriculum that is loaded. `validate-graph` counts the links and names the topics without any, and the startup record has the new field `approved_links`. No answer contains the links yet. Earlier versions refuse a file with approved links, so upgrade every replica before you add the first one.
+- The curriculum file can list approved links for each topic, in objects with `topic` and `resources` next to the tuples. A plan then has only these links for the topic, never one of the model: those that fit the learning style, or the first three if none does. They are not opened, not even with `RESOURCE_LINK_CHECK=true`. A curriculum without such objects gives the same answers as before. See [Approved links](docs/knowledge-graph.md#approved-links).
+- `POST /api/v1/topics/order`, `POST /api/v1/topics/next` and the MCP tools `get_study_order` and `get_next_topics` return at most three approved links of a topic in the new field `resources`, without a call to a model. The new optional field `vark_profile` of the request selects them as in a plan and changes nothing else. The texts for assistants say that the operator approved these links.
+- `RESOURCE_LINK_APPROVED_ONLY=true` keeps every link of the model out of the `resources` of a plan. The default is `false`. Plans that Redis already stores for an `Idempotency-Key` keep their links until `IDEMPOTENCY_TTL` ends.
+- `validate-graph` counts the approved links and names the topics without any, and the startup record has the new field `approved_links`. A wrong entry stops the start, and a reload keeps the curriculum that is loaded.
 
 ### Changed
 

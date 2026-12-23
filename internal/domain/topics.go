@@ -7,6 +7,18 @@ type Topic struct {
 	Dependents    []string `json:"dependents" validate:"required" example:"Dynamic Programming,Merge Sort"`
 }
 
+// StudyTopic is a topic to study, with the links that the operator approved for it.
+type StudyTopic struct {
+	Name          string   `json:"name" validate:"required" example:"Recursion"`
+	Prerequisites []string `json:"prerequisites" validate:"required" example:"Functions"`
+	Dependents    []string `json:"dependents" validate:"required" example:"Dynamic Programming,Merge Sort"`
+
+	// Resources holds at most three approved links of the topic, chosen as in a
+	// plan. Without a vark_profile in the request they are the first ones. It is
+	// absent for a topic without approved links.
+	Resources []Resource `json:"resources,omitempty" validate:"max=3"`
+}
+
 // TopicsResponse contains concepts sorted by their stored names.
 type TopicsResponse struct {
 	Topics []Topic `json:"topics" validate:"required"`
@@ -33,13 +45,17 @@ type NextTopicsRequest struct {
 
 	// Limit is the number of topics to return, from 1 to 100. The default is 20.
 	Limit *int `json:"limit,omitempty" minimum:"1" maximum:"100" default:"20" example:"20"`
+
+	// VARKProfile selects the approved links that fit a learning style. It has no
+	// effect on the topics.
+	VARKProfile *string `json:"vark_profile,omitempty" example:"visual" enums:"visual,auditory,read_write,kinesthetic"`
 }
 
 // NextTopicsResponse lists topics that are not mastered and whose direct
 // prerequisites all are. Total counts every match before the limit applies.
 type NextTopicsResponse struct {
-	Topics []Topic `json:"topics" validate:"required"`
-	Total  int     `json:"total" validate:"required" example:"2"`
+	Topics []StudyTopic `json:"topics" validate:"required"`
+	Total  int          `json:"total" validate:"required" example:"2"`
 }
 
 // StudyOrderRequest selects the topics to reach and what the learner has
@@ -53,10 +69,14 @@ type StudyOrderRequest struct {
 	// MasteredTopics lists what the learner knows. Mastering a topic does not
 	// imply mastery of its prerequisites.
 	MasteredTopics []string `json:"mastered_topics,omitempty" example:"Variables,Objects,Classes"`
+
+	// VARKProfile selects the approved links that fit a learning style. It has no
+	// effect on the topics and their order.
+	VARKProfile *string `json:"vark_profile,omitempty" example:"visual" enums:"visual,auditory,read_write,kinesthetic"`
 }
 
 // StudyOrderResponse lists every topic that is still to learn, each after its
 // prerequisites.
 type StudyOrderResponse struct {
-	Topics []Topic `json:"topics" validate:"required"`
+	Topics []StudyTopic `json:"topics" validate:"required"`
 }

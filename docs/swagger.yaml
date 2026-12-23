@@ -125,12 +125,23 @@ definitions:
         items:
           type: string
         type: array
+      vark_profile:
+        description: |-
+          VARKProfile selects the approved links that fit a learning style. It has no
+          effect on the topics.
+        enum:
+        - visual
+        - auditory
+        - read_write
+        - kinesthetic
+        example: visual
+        type: string
     type: object
   domain.NextTopicsResponse:
     properties:
       topics:
         items:
-          $ref: '#/definitions/domain.Topic'
+          $ref: '#/definitions/domain.StudyTopic'
         type: array
       total:
         example: 2
@@ -176,8 +187,8 @@ definitions:
         example: 1
         type: integer
       resources_unreachable:
-        description: ResourcesUnreachable counts sanitized resources removed by HTTP
-          link checks.
+        description: ResourcesUnreachable counts sanitized resources of the LLM removed
+          by HTTP link checks.
         example: 1
         type: integer
       subgraph_tuples:
@@ -238,8 +249,9 @@ definitions:
         type: integer
       resources:
         description: |-
-          Resources contains 0-3 learning resources whose type strictly matches
-          the student's VARK profile.
+          Resources contains 0-3 learning resources. A topic with approved links in the
+          curriculum has only these, otherwise the links come from the LLM. Links of the
+          LLM match the student's VARK profile, approved links if at least one does.
         items:
           $ref: '#/definitions/domain.Resource'
         maxItems: 3
@@ -287,7 +299,7 @@ definitions:
     properties:
       resource_type:
         description: |-
-          ResourceType is normalized to lowercase and restricted to these values per VARK:
+          ResourceType has one of these values, which belong to these VARK profiles:
             kinesthetic: "exercise", "lab", "coding-challenge"
             visual:      "video", "diagram", "infographic"
             auditory:    "podcast", "lecture", "audio-course"
@@ -348,6 +360,17 @@ definitions:
           type: string
         minItems: 1
         type: array
+      vark_profile:
+        description: |-
+          VARKProfile selects the approved links that fit a learning style. It has no
+          effect on the topics and their order.
+        enum:
+        - visual
+        - auditory
+        - read_write
+        - kinesthetic
+        example: visual
+        type: string
     required:
     - target_topics
     type: object
@@ -355,10 +378,42 @@ definitions:
     properties:
       topics:
         items:
-          $ref: '#/definitions/domain.Topic'
+          $ref: '#/definitions/domain.StudyTopic'
         type: array
     required:
     - topics
+    type: object
+  domain.StudyTopic:
+    properties:
+      dependents:
+        example:
+        - Dynamic Programming
+        - Merge Sort
+        items:
+          type: string
+        type: array
+      name:
+        example: Recursion
+        type: string
+      prerequisites:
+        example:
+        - Functions
+        items:
+          type: string
+        type: array
+      resources:
+        description: |-
+          Resources holds at most three approved links of the topic, chosen as in a
+          plan. Without a vark_profile in the request they are the first ones. It is
+          absent for a topic without approved links.
+        items:
+          $ref: '#/definitions/domain.Resource'
+        maxItems: 3
+        type: array
+    required:
+    - dependents
+    - name
+    - prerequisites
     type: object
   domain.Telemetry:
     properties:
@@ -1400,7 +1455,8 @@ paths:
         requires the graph:read scope.
       operationId: getNextTopics
       parameters:
-      - description: Mastered topics, optional target topics and a limit
+      - description: Mastered topics, optional target topics, a limit and a learning
+          style for the links
         in: body
         name: body
         required: true
@@ -1620,7 +1676,8 @@ paths:
         graph:read scope.'
       operationId: getStudyOrder
       parameters:
-      - description: Target topics and optional mastered topics
+      - description: Target topics, optional mastered topics and a learning style
+          for the links
         in: body
         name: body
         required: true

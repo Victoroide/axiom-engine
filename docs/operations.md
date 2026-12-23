@@ -164,7 +164,7 @@ Each record includes the active revision and cumulative `published_total` and `f
 
 Shutdown cancels any active reload as soon as draining starts and waits for the loader to release its file within the existing shutdown deadline.
 
-A missed signal or invalid replacement can leave the previous revision serving indefinitely. Each request keeps the snapshot it started with. Successful JSON responses retained for idempotency can still replay their original bytes until their original TTL expires.
+A missed signal or invalid replacement can leave the previous revision serving indefinitely. Each request keeps the snapshot it started with. Successful JSON responses retained for idempotency can still replay their original bytes until their original TTL expires, so a stored plan keeps the links that it was made with: approved links that you have removed since, and links of the model for a topic that had no approved links yet.
 
 To return to startup-only loading, disable `GRAPH_RELOAD_ENABLED` and restart the processes. A rolling restart can also activate a replacement.
 

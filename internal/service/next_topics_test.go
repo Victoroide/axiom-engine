@@ -14,7 +14,17 @@ import (
 	"github.com/Victoroide/axiom-engine/internal/graph"
 )
 
-func nextNames(topics []domain.Topic) []string {
+// curriculumNames returns the names of all topics, sorted.
+func curriculumNames(g *graph.InMemoryGraph) []string {
+	topics := g.Topics("")
+	names := make([]string, len(topics))
+	for i, topic := range topics {
+		names[i] = topic.Name
+	}
+	return names
+}
+
+func nextNames(topics []domain.StudyTopic) []string {
 	names := make([]string, len(topics))
 	for i, topic := range topics {
 		names[i] = topic.Name
@@ -26,7 +36,7 @@ func intPointer(n int) *int { return &n }
 
 func TestNextTopicsAcceptance(t *testing.T) {
 	g := graph.NewInMemoryGraph()
-	all := nextNames(g.Topics(""))
+	all := curriculumNames(g)
 	for _, tc := range []struct {
 		name string
 		req  domain.NextTopicsRequest
@@ -125,7 +135,7 @@ func TestNextTopicsTopicInBothLists(t *testing.T) {
 
 func TestNextTopicsEmptyListsAreNotNull(t *testing.T) {
 	g := graph.NewInMemoryGraph()
-	all := nextNames(g.Topics(""))
+	all := curriculumNames(g)
 	for _, req := range []domain.NextTopicsRequest{
 		{MasteredTopics: all},
 		{MasteredTopics: []string{}, TargetTopics: []string{}},
