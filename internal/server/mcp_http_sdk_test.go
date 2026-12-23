@@ -244,6 +244,9 @@ func TestMCPHTTPSDKRejectsUnsupportedProtocolVersions(t *testing.T) {
 		_ = cs.Close()
 		t.Fatal("a client limited to 2025-11-25 opened a session")
 	}
+	if !strings.Contains(err.Error(), mcpProtocol) {
+		t.Fatalf("the error does not name the supported revision: %v", err)
+	}
 	if planner.calls.Load() != 0 {
 		t.Fatalf("planner calls = %d", planner.calls.Load())
 	}

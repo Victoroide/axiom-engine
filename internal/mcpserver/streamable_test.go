@@ -212,6 +212,69 @@ func TestStreamableHTTPRejectsInvalidRequests(t *testing.T) {
 	}
 }
 
+// A client that opens with initialize shows its user the error text, so the text
+// and the data must name the revision that works.
+func TestStreamableHTTPTellsOlderClientsTheRevision(t *testing.T) {
+	const params = `{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"older","version":"1"}}`
+	const plain = `{"jsonrpc":"2.0","id":0,"method":"initialize","params":` + params + `}`
+	// The first requests of released clients, as recorded.
+	const typeScript = `{"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"check","version":"1"}},"jsonrpc":"2.0","id":0}`
+	const python1 = `{"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"mcp","version":"0.1.0"}},"jsonrpc":"2.0","id":0}`
+	const python2 = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"mcp","version":"0.1.0"}}}`
+	gate := &recordingGate{}
+	srv := httptest.NewServer(remoteHandler(t, &countingPlanner{}, RemoteOptions{Gate: gate}))
+	t.Cleanup(srv.Close)
+	for _, tc := range []struct {
+		name, body, id, requested string
+		versions, methods         []string
+	}{
+		{name: "TypeScript 1.32.3 and 2.6.0", body: typeScript, id: `0`, requested: "2025-11-25"},
+		{name: "Python 1.30.0", body: python1, id: `0`, requested: "2025-11-25"},
+		{name: "Python 2.4.0 with the older handshake", body: python2, id: `1`, requested: "2025-11-25"},
+		{name: "method header", body: plain, id: `0`, requested: "2025-11-25", methods: []string{"initialize"}},
+		{name: "older version header", body: plain, id: `0`, requested: "2025-11-25", versions: []string{"2025-11-25"}},
+		{name: "current version header", body: plain, id: `0`, requested: "2025-11-25", versions: []string{julyProtocol}},
+		{name: "repeated version header", body: plain, id: `0`, requested: "2025-11-25", versions: []string{"2025-11-25", julyProtocol}},
+		{name: "older version in header and metadata", body: streamableMessage("initialize", "2025-11-25", params), id: `1`, requested: "2025-11-25", versions: []string{"2025-11-25"}, methods: []string{"initialize"}},
+		{name: "text ID", body: `{"jsonrpc":"2.0","id":"a","method":"initialize","params":` + params + `}`, id: `"a"`, requested: "2025-11-25"},
+		{name: "no parameters", body: `{"jsonrpc":"2.0","id":0,"method":"initialize"}`, id: `0`},
+		{name: "parameters of another type", body: `{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":7}}`, id: `0`},
+		{name: "long version", body: `{"jsonrpc":"2.0","id":0,"method":"initialize","params":{"protocolVersion":"` + strings.Repeat("<", 65) + `"}}`, id: `0`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			req := streamableRequest(t, srv.URL, "initialize", "", tc.body)
+			req.Header["Mcp-Protocol-Version"], req.Header["Mcp-Method"] = tc.versions, tc.methods
+			status, headers, body := streamableHTTPReply(t, srv.Client(), req)
+			var reply struct {
+				ID     json.RawMessage `json:"id"`
+				Result json.RawMessage `json:"result"`
+				Error  struct {
+					Code    int64                              `json:"code"`
+					Message string                             `json:"message"`
+					Data    mcp.UnsupportedProtocolVersionData `json:"data"`
+				} `json:"error"`
+			}
+			if err := json.Unmarshal([]byte(body), &reply); err != nil || status != http.StatusBadRequest || string(reply.ID) != tc.id || reply.Error.Code != mcp.CodeUnsupportedProtocolVersion {
+				t.Fatalf("status=%d body=%s", status, body)
+			}
+			if !strings.Contains(reply.Error.Message, julyProtocol) || !slices.Equal(reply.Error.Data.Supported, []string{julyProtocol}) || reply.Error.Data.Requested != tc.requested {
+				t.Fatalf("error = %+v", reply.Error)
+			}
+			if len(reply.Result) != 0 || headers.Get("Mcp-Session-Id") != "" {
+				t.Fatalf("an older client received a session: %v %s", headers, body)
+			}
+		})
+	}
+	req := streamableRequest(t, srv.URL, "initialize", "", strings.Replace(plain, "2025-11-25", julyProtocol, 1))
+	req.Header.Del("Mcp-Protocol-Version")
+	if status, _, body := streamableHTTPReply(t, srv.Client(), req); status != http.StatusBadRequest || !strings.Contains(body, fmt.Sprint(mcp.CodeHeaderMismatch)) {
+		t.Fatalf("supported revision without its header: status=%d body=%s", status, body)
+	}
+	if _, operations := gate.seen(); len(operations) != 0 {
+		t.Fatalf("initialize was authorized: %v", operations)
+	}
+}
+
 func TestStreamableHTTPEncodedName(t *testing.T) {
 	h := NewStreamableHTTPHandler(streamableConfig(t), graph.NewInMemoryGraph(), plannerFunc(successfulPlanner), streamableLogger(), "test-version", true)
 	srv := httptest.NewServer(h)

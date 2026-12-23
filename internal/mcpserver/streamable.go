@@ -120,6 +120,9 @@ func newStreamableHandler(s *mcp.Server, logger *slog.Logger, opts streamableOpt
 		}
 		name, failure := validateStreamableHeaders(r.Header, request)
 		if failure != nil {
+			if request.Method == "initialize" {
+				failure = initializeFailure(request.Params, failure)
+			}
 			writeStreamableError(w, request.ID, failure)
 			return
 		}
@@ -283,12 +286,30 @@ func validateStreamableHeaders(header http.Header, request streamableEnvelope) (
 		}
 	}
 	if versions[0] != streamableProtocolVersion {
-		data, _ := json.Marshal(mcp.UnsupportedProtocolVersionData{
-			Supported: []string{streamableProtocolVersion}, Requested: versions[0],
-		})
-		return "", &jsonrpc.Error{Code: mcp.CodeUnsupportedProtocolVersion, Message: "unsupported protocol version", Data: data}
+		return "", unsupportedVersion(versions[0], "unsupported protocol version")
 	}
 	return name, nil
+}
+
+func unsupportedVersion(requested, message string) *jsonrpc.Error {
+	data, _ := json.Marshal(mcp.UnsupportedProtocolVersionData{Supported: []string{streamableProtocolVersion}, Requested: requested})
+	return &jsonrpc.Error{Code: mcp.CodeUnsupportedProtocolVersion, Message: message, Data: data}
+}
+
+// initializeFailure answers a client of an earlier revision. Such a client shows
+// its user only the message, so the message names the revision. The version it
+// asks for is repeated only if it is short, because the caller chooses it. A
+// client that asks for the supported revision keeps its own failure.
+func initializeFailure(raw json.RawMessage, failure *jsonrpc.Error) *jsonrpc.Error {
+	var params struct{ ProtocolVersion string }
+	_ = json.Unmarshal(raw, &params)
+	if params.ProtocolVersion == streamableProtocolVersion {
+		return failure
+	}
+	if len(params.ProtocolVersion) > 64 {
+		params.ProtocolVersion = ""
+	}
+	return unsupportedVersion(params.ProtocolVersion, "unsupported protocol version: this endpoint requires MCP protocol revision "+streamableProtocolVersion)
 }
 
 func matchesStreamableName(header, name string) bool {
