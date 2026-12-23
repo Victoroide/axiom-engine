@@ -115,28 +115,41 @@ Custom curricula can be loaded by setting the `GRAPH_FILE` environment variable 
 
 ### Approved Links
 
-An object with `topic` and `resources` lists the links that you approve for a topic. It stands in the same array as the tuples:
+An object with `topic` and `resources` lists the links that you approve for a topic. It stands in the same array as the tuples, so this is a complete file:
 
 ```json
-{
-  "topic": "Recursion",
-  "resources": [
-    {
-      "title": "Recursion, step by step",
-      "url": "https://example.com/recursion",
-      "resource_type": "video"
-    }
-  ]
-}
+[
+  {
+    "subject": "Recursion",
+    "relation": "depends_on",
+    "object": "Functions"
+  },
+  {
+    "topic": "Recursion",
+    "resources": [
+      {
+        "title": "Recursion, step by step",
+        "url": "https://example.com/recursion",
+        "resource_type": "video"
+      },
+      {
+        "title": "Recursion exercises",
+        "url": "https://example.com/recursion/exercises",
+        "resource_type": "exercise"
+      }
+    ]
+  }
+]
 ```
 
-The service checks and counts these links. No answer contains them yet.
+A study plan then has only these links as `resources` of the topic, never one of the model: those that fit the learning style of the request, or the first three if none does. The [study order](api.md#post-apiv1topicsorder) and the [next topics](api.md#post-apiv1topicsnext) return at most three of them for each topic, over HTTP and MCP, so they also reach callers without a model.
 
 - **Topic**: It must occur in a tuple, and each topic has at most one such object. The object can stand anywhere in the array. Capital letters and repeated spaces do not count, as in [requests](#node-naming).
-- **Links**: Each has the three keys of a resource in a study plan. `resource_type` is one of the twelve types of the [response contract](api.md#response-contract), in lowercase. A topic has at most three links for each learning style and no URL twice.
+- **Links**: Each has the three keys of a resource in a study plan. `resource_type` is one of the twelve types of the [response contract](api.md#response-contract), in lowercase. A topic has at most three links for each learning style and no URL twice. Put the best ones first: a caller who names no learning style gets the first three and no sign that there are more.
 - **URL**: An absolute `http` or `https` address without a user name. Private addresses and all ports are allowed. An internationalized host name needs its `xn--` form. The service percent-encodes the URL and changes nothing else.
-- **Your check**: The service does not open the links. Look at each page yourself.
-- **No secrets**: Leave out addresses that contain a password, a key or a signature.
+- **Your check**: The service does not open the links, not even with `RESOURCE_LINK_CHECK=true`. Look at each page yourself.
+- **No secrets**: Every caller that may read the curriculum or request a plan sees the links. Leave out addresses that contain a password, a key or a signature.
+- **Topics without links**: `validate-graph` [names them](#validating-a-curriculum). Their plans have the links of the model, unless you set [`RESOURCE_LINK_APPROVED_ONLY=true`](configuration.md#response-and-resource-link-settings).
 - **A file of your own**: If somebody else maintains the curriculum, keep your links in a second array and join the files with `jq -s add curriculum.json links.json > graph.json`.
 
 Versions before 0.9.0 refuse a file with approved links. See [Curriculum rollout](operations.md#curriculum-rollout).

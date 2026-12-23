@@ -33,10 +33,10 @@
       "readOnlyHint": true,
       "title": "Get next topics"
     },
-    "description": "List topics that are not mastered and whose direct prerequisites are all mastered",
-    "inputSchema": "sha256:dde39db6647aab2dd321d54da8161dfbdfe4f8de5909144bc0cf36662e75840b",
+    "description": "List topics that are not mastered and whose direct prerequisites are all mastered, with the links that the operator approved",
+    "inputSchema": "sha256:e57438c0d727ab77afc1e3327b3968e69438e8cb9282bcc4edef157efa99ffb4",
     "name": "get_next_topics",
-    "outputSchema": "sha256:6dfe39505dcd86c8425d1480f92d92a6230e54313116800a7dd2a907a9a2a5e9",
+    "outputSchema": "sha256:afa0559336e7bb2c024908bb522c4a89610cdf4bb78921adef6cecf5b6824507",
     "title": "Get next topics"
   },
   "get_study_order": {
@@ -46,10 +46,10 @@
       "readOnlyHint": true,
       "title": "Get study order"
     },
-    "description": "List the target topics and all their prerequisites that are not mastered, in study order",
-    "inputSchema": "sha256:3490b4a03c65ced9750c506fc585ed1f87c3985c74baf166b84f0bc1d240e5ea",
+    "description": "List the target topics and all their prerequisites that are not mastered, in study order, with the links that the operator approved",
+    "inputSchema": "sha256:542f686e057a797f61f7f187d883043695aae4741cf90e5251797210cdc913d5",
     "name": "get_study_order",
-    "outputSchema": "sha256:8480da96526696c0028f9e9d41db5598323fc2151f4cd7d1d150d04811c28aca",
+    "outputSchema": "sha256:d60cd0f3c65e6a0145b17860e45275981b95f69270e94bf67e5fa2f4673d50b2",
     "title": "Get study order"
   },
   "get_topic_path": {

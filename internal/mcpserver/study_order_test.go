@@ -29,6 +29,7 @@ func TestStudyOrderTool(t *testing.T) {
 		{"one target", map[string]any{"target_topics": []string{"Interfaces"}, "mastered_topics": []string{"Variables", "Objects"}}, []string{"Classes", "Abstract Classes", "Interfaces"}},
 		{"several targets", map[string]any{"target_topics": []string{"Merge Sort", "Recursion"}}, []string{"Functions", "Recursion", "Merge Sort"}},
 		{"null mastered list", map[string]any{"target_topics": []string{"recursion"}, "mastered_topics": nil}, []string{"Functions", "Recursion"}},
+		{"learning style without approved links", map[string]any{"target_topics": []string{"Recursion"}, "vark_profile": "visual"}, []string{"Functions", "Recursion"}},
 		{"nothing left", map[string]any{"target_topics": []string{"Recursion"}, "mastered_topics": []string{"Recursion"}}, []string{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -85,5 +86,29 @@ func TestStudyOrderToolErrors(t *testing.T) {
 				t.Fatalf("error=%+v, want validation_error %q", failure, tc.details)
 			}
 		})
+	}
+}
+
+func TestListsRefuseAWrongLearningStyleLikeAPlan(t *testing.T) {
+	cs := session(t, successfulPlanner)
+	for _, style := range []any{"", "Visual", "video", 5, nil} {
+		refusal := func(tool string, input map[string]any) domain.ErrorResponse {
+			t.Helper()
+			input["vark_profile"] = style
+			result, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: tool, Arguments: input})
+			if err != nil {
+				t.Fatal(err)
+			}
+			return failureOf(t, result)
+		}
+		want := refusal("generate_study_plan", map[string]any{"failed_topics": []string{"Recursion"}})
+		if want.Error != "validation_error" || !strings.Contains(want.Details, "vark_profile") {
+			t.Errorf("a plan with the learning style %v: %+v", style, want)
+		}
+		for tool, input := range map[string]map[string]any{"get_study_order": {"target_topics": []string{"Recursion"}}, "get_next_topics": {}} {
+			if got := refusal(tool, input); got != want {
+				t.Errorf("%s with the learning style %v: %+v, a plan gives %+v", tool, style, got, want)
+			}
+		}
 	}
 }

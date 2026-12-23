@@ -320,6 +320,9 @@ Adaptive plan items and learning resources follow an output validation and sanit
   - A final HTTP 2xx keeps every occurrence in original order. Other statuses, timeouts (including while queued), connection refusals, excess redirects (`>3`), and invalid or non-public destinations drop every occurrence; items remain usable with an empty `resources` list.
   - Checks end 500 ms before `REQUEST_TIMEOUT` at the latest. The plan is returned without the links that have no result by then. If less time is left when the checks would start, no link is checked and all are dropped. With an `Idempotency-Key`, this plan is stored and replayed like any other.
   - `_meta.resources_unreachable` counts individual occurrences removed by reachability checks (omitted when zero); output-policy removals are counted separately. When `RESOURCE_LINK_CHECK=false` (see [Configuration](configuration.md#environment-variables)), no outbound requests run and response bytes are unchanged.
+- **Approved Links**: A topic with [approved links](knowledge-graph.md#approved-links) has only these, unchanged. The item has all that fit `vark_profile`. If none fits, it has the first three of the topic, so only then the type does not match the learning style. The rules above for dropped, additional and unreachable resources apply to links of the model.
+  - With `RESOURCE_LINK_APPROVED_ONLY=true`, a topic without approved links has `"resources": []`.
+  - `explanation` is always text of the model. The service does not look for addresses in it. If learners should see only approved links, do not turn an address in this text into a link.
 - **Titles and Explanations**: Whitespace runs collapse to one space, leading and trailing whitespace is removed, and invalid UTF-8 bytes become U+FFFD. Titles are limited to 200 Unicode code points and explanations to 1,000. Without `PRESERVE_DISPLAY_JOINS=true`, the service strips other control and format characters (`Cc`, `Cf`) and truncates at code-point boundaries.
 - **Opt-In Display Joins**: With `PRESERVE_DISPLAY_JOINS=true`, the service removes other `Cc` and `Cf` characters (including bidi controls) and returns the longest prefix of complete extended grapheme clusters within the code-point limit ending in neither a space nor a ZWNJ, using Unicode 17.0.0 data ([Unicode Text Segmentation](https://www.unicode.org/reports/tr29/tr29-47.html)).
   - If no eligible cluster fits, or a title or explanation cleans to empty, the field is returned as `""` and the item or resource still follows all other validation rules.
@@ -736,6 +739,7 @@ Lists the topics a learner can study now, given the topics the learner has maste
 | `limit` | integer | `20` | 1 to 100, inclusive. Otherwise 400 `validation_error` with details `limit must be between 1 and 100`. `null` means the default |
 | `mastered_topics` | array of strings | none | At most `MAX_MASTERED_TOPICS` unique topics; the body limit of 64 KiB applies. An unknown topic returns 422 |
 | `target_topics` | array of strings | the whole curriculum | At most `MAX_FAILED_TOPICS` unique topics. An unknown topic returns 422 |
+| `vark_profile` | string | none | `visual`, `auditory`, `read_write` or `kinesthetic`. Any other value returns 400 `validation_error`. It selects [approved links](knowledge-graph.md#approved-links) and does not change the topics or their order |
 
 An absent, `null`, or empty list means none. A list with only blank entries returns 400 `validation_error`. Names use [canonical matching](knowledge-graph.md#node-naming), so another spelling or a repeated topic counts once. A topic can appear in both lists.
 
@@ -749,12 +753,14 @@ The result is sorted by the number of unmastered direct dependents inside the se
 
 `total` counts all matching topics before `limit` applies. Each entry in `topics` has the shape of `GET /api/v1/topics`: its direct prerequisites and dependents in the whole curriculum, sorted. Every list in the response is `[]` when empty, never `null`.
 
+A topic with [approved links](knowledge-graph.md#approved-links) also has `resources`, at most three links with the fields of a resource in a plan. The field is absent for other topics. With `vark_profile`, they are the links of a plan for this learning style: those that fit, or the first three of the topic if none does. Without it, they are the first three in the order of the curriculum file. The answer does not say when a topic has more.
+
 #### Responses
 
 Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-responses) (400 malformed request, 401, 403 for `graph:read`, 408, 413, 429, 431, 500, 503). The route consumes one tenant unit per request and never returns 409, 502, or 504.
 
 - **200 OK**: `topics` and `total`.
-- **400 Bad Request**: `invalid_request_body` for malformed JSON, a non-object body, unknown or duplicate fields, a wrong type, or a null element. `validation_error` for an invalid `limit`, too many topics, or a list of only blank entries.
+- **400 Bad Request**: `invalid_request_body` for malformed JSON, a non-object body, unknown or duplicate fields, a wrong type, or a null element. `validation_error` for an invalid `limit` or `vark_profile`, too many topics, or a list of only blank entries.
 - **415 Unsupported Media Type**: `Content-Type` is missing or is not `application/json`.
 - **422 Unprocessable Entity**: Unknown topic in `mastered_topics` or `target_topics` (`validation_error` with quoted topic names).
 
@@ -821,6 +827,7 @@ Lists everything a learner still has to study to reach the target topics, in stu
 |---|---|---|
 | `target_topics` | array of strings, required | 1 or more unique topics, at most the larger of `MAX_FAILED_TOPICS` and `MAX_MASTERED_TOPICS`, by default 500. An unknown topic returns 422 |
 | `mastered_topics` | array of strings | At most `MAX_MASTERED_TOPICS` unique topics. Absent, `null`, and `[]` mean none. An unknown topic returns 422 |
+| `vark_profile` | string | Selects approved links, as in `POST /api/v1/topics/next` |
 
 The body limit of 64 KiB applies to both lists together. Blank entries, other spellings and repeated topics follow the rules of [`POST /api/v1/topics/next`](#post-apiv1topicsnext).
 
@@ -832,14 +839,14 @@ The body limit of 64 KiB applies to both lists together. Blank entries, other sp
 
 For the same topics, an adaptive plan has the same order. A plan can have fewer topics, because the model can leave out prerequisites. The [prompt budget](configuration.md#curriculum-prompt-budget) of a plan does not apply here.
 
-Entries in `topics` and empty lists have the same shape as in `POST /api/v1/topics/next`.
+Entries in `topics`, their approved links and empty lists have the same shape as in `POST /api/v1/topics/next`.
 
 #### Responses
 
 Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-responses) (400 malformed request, 401, 403 for `graph:read`, 408, 413, 429, 431, 500, 503). The route consumes one tenant unit per request and never returns 409, 502, 504, or `curriculum_context_too_large`.
 
 - **200 OK**: `topics`, which is empty when nothing is left to study.
-- **400 Bad Request**: `invalid_request_body` for malformed JSON, a non-object body, unknown or duplicate fields, a wrong type, or a null element. `validation_error` for a missing or empty `target_topics`, too many topics, or a list of only blank entries.
+- **400 Bad Request**: `invalid_request_body` for malformed JSON, a non-object body, unknown or duplicate fields, a wrong type, or a null element. `validation_error` for a missing or empty `target_topics`, an invalid `vark_profile`, too many topics, or a list of only blank entries.
 - **415**, **422** and a canceled request: As for `POST /api/v1/topics/next`.
 
 #### Example

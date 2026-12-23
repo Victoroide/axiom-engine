@@ -52,6 +52,7 @@ type Planner interface {
 // Options configures the bounded reasoning pipeline.
 type Options struct {
 	ResourceLinks        *ResourceLinkChecker
+	ApprovedLinksOnly    bool // Plans contain no link of the model.
 	PromptBudget         config.PromptBudget
 	PreserveDisplayJoins bool
 	LLMTimeout           time.Duration
@@ -66,6 +67,7 @@ type Options struct {
 // ReasoningService coordinates validated, concurrent topic generation.
 type ReasoningService struct {
 	resourceLinks        *ResourceLinkChecker
+	approvedLinksOnly    bool
 	promptBudget         config.PromptBudget
 	preserveDisplayJoins bool
 	metrics              *metrics.Metrics
@@ -120,7 +122,7 @@ func NewReasoningServiceWithCurriculum(curriculum *graph.Curriculum, planner Pla
 		}
 		return int(cb.State())
 	})
-	return &ReasoningService{resourceLinks: opts.ResourceLinks, promptBudget: opts.PromptBudget, preserveDisplayJoins: opts.PreserveDisplayJoins, metrics: opts.Metrics, logger: logger, curriculum: curriculum, planner: planner, llmTimeout: opts.LLMTimeout, maxFailedTopics: opts.MaxFailedTopics, maxMasteredTopics: opts.MaxMasteredTopics, breaker: cb, queueTimeout: opts.QueueTimeout, maxConcurrency: opts.MaxConcurrency, slots: semaphore.NewWeighted(int64(opts.MaxConcurrency))}
+	return &ReasoningService{resourceLinks: opts.ResourceLinks, approvedLinksOnly: opts.ApprovedLinksOnly, promptBudget: opts.PromptBudget, preserveDisplayJoins: opts.PreserveDisplayJoins, metrics: opts.Metrics, logger: logger, curriculum: curriculum, planner: planner, llmTimeout: opts.LLMTimeout, maxFailedTopics: opts.MaxFailedTopics, maxMasteredTopics: opts.MaxMasteredTopics, breaker: cb, queueTimeout: opts.QueueTimeout, maxConcurrency: opts.MaxConcurrency, slots: semaphore.NewWeighted(int64(opts.MaxConcurrency))}
 }
 
 // breakerSettings opens the circuit after three failures in a row. The breaker
@@ -198,6 +200,7 @@ func (p *PreparedPlan) Generate(ctx context.Context, options ...PlanOption) (dom
 	_, outputSpan := telemetry.Start(ctx, "plan.validate_output")
 	defer outputSpan.End()
 	duplicates := countTotalItems(plans) - len(merged)
+	clearModelLinks(merged, p.snapshot.Graph(), s.approvedLinksOnly)
 	merged, resourcesDropped := sanitizeOutput(merged, req.VARKProfile, s.preserveDisplayJoins)
 	s.metrics.ObserveDroppedResources(resourcesDropped)
 	if resourcesDropped > 0 {
@@ -221,6 +224,7 @@ func (p *PreparedPlan) Generate(ctx context.Context, options ...PlanOption) (dom
 		telemetry.Fail(outputSpan, "invalid_output")
 		return domain.PlanResponse{}, &TopicError{Topic: missing, cause: ErrInvalidOutput}
 	}
+	addApprovedLinks(validated, p.snapshot.Graph(), req.VARKProfile)
 	prerequisitesMissing := countMissingPrerequisites(validated, p.topics)
 	s.metrics.ObserveMissingPrerequisites(prerequisitesMissing)
 	if prerequisitesMissing > 0 {

@@ -87,6 +87,8 @@ func TestNextTopicsRoute(t *testing.T) {
 		{"null lists", `{"mastered_topics":null,"target_topics":null,"limit":null}`, 200, ""},
 		{"empty lists", `{"mastered_topics":[],"target_topics":[]}`, 200, ""},
 		{"limit one", `{"limit":1}`, 200, `{"topics":[{"name":"Arrays","prerequisites":[],"dependents":["Binary Search","Hash Tables"]}],"total":4}`},
+		{"learning style without approved links", `{"limit":1,"vark_profile":"visual"}`, 200, `{"topics":[{"name":"Arrays","prerequisites":[],"dependents":["Binary Search","Hash Tables"]}],"total":4}`},
+		{"unknown learning style", `{"vark_profile":"video"}`, 400, `{"error":"validation_error","details":"vark_profile must be visual, auditory, read_write or kinesthetic"}`},
 		{"design patterns", `{"mastered_topics":["Variables","Objects","Classes"],"target_topics":["Design Patterns"]}`, 200, ""},
 		{"interfaces", `{"mastered_topics":["interfaces"],"target_topics":["design patterns"]}`, 200, ""},
 		{"nothing left", `{"mastered_topics":["Arrays","Functions","Pointers","Variables"],"target_topics":["Variables"]}`, 200, `{"topics":[],"total":0}`},

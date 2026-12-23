@@ -78,11 +78,26 @@ func ValidateTopics(field string, topics []string, maxTopics int, g *graph.InMem
 	return normalized, nil
 }
 
-func validateRequest(req domain.AdaptivePlanRequest, maxTopics, maxMastered int, g *graph.InMemoryGraph) (domain.AdaptivePlanRequest, error) {
-	switch req.VARKProfile {
+func validateLearningStyle(profile string) error {
+	switch profile {
 	case "visual", "auditory", "read_write", "kinesthetic":
+		return nil
 	default:
-		return req, &ValidationError{Details: "vark_profile must be visual, auditory, read_write or kinesthetic"}
+		return &ValidationError{Details: "vark_profile must be visual, auditory, read_write or kinesthetic"}
+	}
+}
+
+// optionalLearningStyle returns "" for a request without a learning style.
+func optionalLearningStyle(profile *string) (string, error) {
+	if profile == nil {
+		return "", nil
+	}
+	return *profile, validateLearningStyle(*profile)
+}
+
+func validateRequest(req domain.AdaptivePlanRequest, maxTopics, maxMastered int, g *graph.InMemoryGraph) (domain.AdaptivePlanRequest, error) {
+	if err := validateLearningStyle(req.VARKProfile); err != nil {
+		return req, err
 	}
 	if req.StudentID != "" && !ValidIdentifier(req.StudentID) {
 		return req, &ValidationError{Details: "student_id must match ^[A-Za-z0-9._:-]{1,128}$"}

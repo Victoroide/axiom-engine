@@ -113,6 +113,15 @@ func TestSchemaRequestRequiredFields(t *testing.T) {
 	}
 }
 
+// checkOptionalStyle checks the learning style of a request for a list of topics.
+func checkOptionalStyle(t *testing.T, request schemaDefinition) {
+	t.Helper()
+	styles, _ := acceptedByCode(t)
+	if got := request.Properties["vark_profile"].Enum; !reflect.DeepEqual(sorted(got), sorted(styles)) {
+		t.Errorf("vark_profile enum=%v, want %v", got, styles)
+	}
+}
+
 func TestSchemaNextTopicsRequest(t *testing.T) {
 	request, ok := loadDefinitions(t)[definitionName(reflect.TypeFor[domain.NextTopicsRequest]())]
 	if !ok {
@@ -121,6 +130,7 @@ func TestSchemaNextTopicsRequest(t *testing.T) {
 	if len(request.Required) != 0 {
 		t.Errorf("required=%v, every field is optional", request.Required)
 	}
+	checkOptionalStyle(t, request)
 	for _, name := range []string{"mastered_topics", "target_topics", "limit"} {
 		if _, ok := request.Properties[name]; !ok {
 			t.Errorf("property %q is missing", name)
@@ -142,9 +152,10 @@ func TestSchemaStudyOrderRequest(t *testing.T) {
 	if !ok {
 		t.Fatal("study order request definition is missing")
 	}
-	if !reflect.DeepEqual(request.Required, []string{"target_topics"}) || len(request.Properties) != 2 {
-		t.Errorf("required=%v properties=%v, want target_topics required and mastered_topics optional", request.Required, request.Properties)
+	if !reflect.DeepEqual(request.Required, []string{"target_topics"}) || len(request.Properties) != 3 {
+		t.Errorf("required=%v properties=%v, want target_topics required, mastered_topics and vark_profile optional", request.Required, request.Properties)
 	}
+	checkOptionalStyle(t, request)
 	targets, mastered := request.Properties["target_topics"], request.Properties["mastered_topics"]
 	if targets.MinItems == nil || *targets.MinItems != 1 {
 		t.Errorf("target_topics minItems=%v, want 1", targets.MinItems)
@@ -205,7 +216,7 @@ func TestSchemaResponseRequiredFields(t *testing.T) {
 }
 
 // acceptedByCode reads the values the service accepts from its own source:
-// the learning styles from the switch in validateRequest and the resource types
+// the learning styles from the switch in validateLearningStyle and the resource types
 // per learning style from ResourceTypeFits.
 func acceptedByCode(t *testing.T) (styles []string, kinds map[string][]string) {
 	t.Helper()
@@ -238,14 +249,14 @@ func acceptedByCode(t *testing.T) (styles []string, kinds map[string][]string) {
 		return nil
 	}
 	var profileSwitch *ast.SwitchStmt
-	ast.Inspect(function("../../internal/service/validation.go", "validateRequest"), func(n ast.Node) bool {
+	ast.Inspect(function("../../internal/service/validation.go", "validateLearningStyle"), func(n ast.Node) bool {
 		if sw, ok := n.(*ast.SwitchStmt); ok && profileSwitch == nil {
 			profileSwitch = sw
 		}
 		return profileSwitch == nil
 	})
 	if profileSwitch == nil {
-		t.Fatal("no switch on the learning style in validateRequest")
+		t.Fatal("no switch on the learning style in validateLearningStyle")
 	}
 	for _, clause := range profileSwitch.Body.List {
 		for _, expr := range clause.(*ast.CaseClause).List {

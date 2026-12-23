@@ -37,6 +37,10 @@ func TestStudyOrderRoute(t *testing.T) {
 		{"nothing left", `{"target_topics":["Recursion"],"mastered_topics":["Recursion"]}`, 200, `{"topics":[]}`},
 		{"no target", `{}`, 400, `{"error":"validation_error","details":"target_topics must contain at least one topic"}`},
 		{"unknown target", `{"target_topics":["Nope"]}`, 422, `{"error":"validation_error","details":"target_topics contains unknown topics: \"Nope\""}`},
+		{"learning style without approved links", `{"target_topics":["Recursion"],"vark_profile":"visual"}`, 200, recursion},
+		{"null learning style", `{"target_topics":["Recursion"],"vark_profile":null}`, 200, recursion},
+		{"unknown learning style", `{"target_topics":["Recursion"],"vark_profile":"Visual"}`, 400, `{"error":"validation_error","details":"vark_profile must be visual, auditory, read_write or kinesthetic"}`},
+		{"empty learning style", `{"target_topics":["Recursion"],"vark_profile":""}`, 400, `{"error":"validation_error","details":"vark_profile must be visual, auditory, read_write or kinesthetic"}`},
 		{"field of another route", `{"target_topics":["Recursion"],"limit":1}`, 400, `{"error":"invalid_request_body","details":"unknown field \"limit\""}`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

@@ -19,7 +19,7 @@ import (
 // @Produce json
 // @Security InternalToken
 // @Security BearerAuth
-// @Param body body domain.StudyOrderRequest true "Target topics and optional mastered topics"
+// @Param body body domain.StudyOrderRequest true "Target topics, optional mastered topics and a learning style for the links"
 // @Success 200 {object} domain.StudyOrderResponse
 // @Failure 400 {object} domain.ErrorResponse
 // @Failure 401 {object} domain.ErrorResponse "Missing or invalid credentials"

@@ -29,6 +29,10 @@ func NextTopicsContext(ctx context.Context, req domain.NextTopicsRequest, maxTar
 	if limit < 1 || limit > MaxNextTopicsLimit {
 		return domain.NextTopicsResponse{}, &ValidationError{Details: "limit must be between 1 and 100"}
 	}
+	profile, err := optionalLearningStyle(req.VARKProfile)
+	if err != nil {
+		return domain.NextTopicsResponse{}, err
+	}
 	mastered, err := ValidateMasteredTopics("mastered_topics", req.MasteredTopics, nil, maxMastered, g)
 	if err != nil {
 		return domain.NextTopicsResponse{}, err
@@ -43,5 +47,5 @@ func NextTopicsContext(ctx context.Context, req domain.NextTopicsRequest, maxTar
 	if err != nil {
 		return domain.NextTopicsResponse{}, err
 	}
-	return domain.NextTopicsResponse{Topics: topics, Total: total}, nil
+	return domain.NextTopicsResponse{Topics: studyTopics(topics, g, profile), Total: total}, nil
 }
