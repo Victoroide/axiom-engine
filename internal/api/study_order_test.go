@@ -117,6 +117,35 @@ func TestStudyOrderAnswersForEveryExampleTopic(t *testing.T) {
 			t.Errorf("%s: got %v, want %v", topic.Name, got, want)
 		}
 	}
+	// The same order comes from the path of each target, one after the other.
+	names := make([]string, len(all))
+	for i, topic := range all {
+		names[i] = topic.Name
+	}
+	slices.Reverse(names)
+	for _, targets := range [][]string{names[:35], names} {
+		var want []string
+		for _, target := range targets {
+			path, _ := g.Path(target)
+			for _, name := range append(path.PrerequisiteChain, target) {
+				if !slices.Contains(want, name) {
+					want = append(want, name)
+				}
+			}
+		}
+		got := order(t, domain.StudyOrderRequest{TargetTopics: targets})
+		if !slices.Equal(got, want) {
+			t.Errorf("%d targets: got %v, want %v", len(targets), got, want)
+		}
+		for i, name := range got {
+			path, _ := g.Path(name)
+			for _, before := range path.PrerequisiteChain {
+				if !slices.Contains(got[:i], before) {
+					t.Errorf("%d targets: %s comes before its prerequisite %s", len(targets), name, before)
+				}
+			}
+		}
+	}
 	const tooLarge = `{"failed_topics":["HTTPS"],"vark_profile":"visual"}`
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/adaptive-plan", strings.NewReader(tooLarge))
 	req.Header.Set("Content-Type", "application/json")

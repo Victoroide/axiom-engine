@@ -113,7 +113,7 @@ func newServer(cfg config.Config, curriculum *graph.Curriculum, planner service.
 		return nil, out, toolError(ctx, err)
 	})
 	addTool(s, readOnlyTool("get_study_order", "Get study order", "List the target topics and all their prerequisites that are not mastered, in study order"), func(ctx context.Context, _ *mcp.CallToolRequest, in StudyOrderInput) (*mcp.CallToolResult, domain.StudyOrderResponse, error) {
-		out, err := service.StudyOrderContext(ctx, domain.StudyOrderRequest{TargetTopics: in.TargetTopics, MasteredTopics: in.MasteredTopics}, cfg.MaxFailedTopics, cfg.Mastery.MaxTopics, curriculum.Current().Graph())
+		out, err := service.StudyOrderContext(ctx, domain.StudyOrderRequest{TargetTopics: in.TargetTopics, MasteredTopics: in.MasteredTopics}, cfg.MaxStudyOrderTargets(), cfg.Mastery.MaxTopics, curriculum.Current().Graph())
 		return nil, out, toolError(ctx, err)
 	})
 	s.AddReceivingMiddleware(classifyToolErrors)

@@ -194,7 +194,7 @@ Defaults and bounds of each setting are in [Configuration](configuration.md#envi
 | LLM queue timeout | `LLM_QUEUE_TIMEOUT` | Maximum wait for a concurrency permit before the breaker check. See [Queue Saturation](operations.md#queue-saturation). |
 | LLM timeout | `LLM_TIMEOUT` | Bounds the wait for an individual planner result. Must fit within `REQUEST_TIMEOUT`. See [Timeouts](#timeouts). |
 | Max failed topics | `MAX_FAILED_TOPICS` | Bounds the topics of one plan, each with its own model call. Exceeding it returns 400 `validation_error`. |
-| Max mastered topics | `MAX_MASTERED_TOPICS` | Bounds accepted learner history topics. Exceeding it returns 400 `validation_error`. |
+| Max mastered topics | `MAX_MASTERED_TOPICS` | Bounds accepted learner history topics. The targets of a study order call no model, so the larger of this limit and `MAX_FAILED_TOPICS` bounds them. Exceeding it returns 400 `validation_error`. |
 | Rate limiting | `RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW`, `REDIS_URL` | Sliding-window IP limiter on `/api/v1`, after authentication. Exceeding it returns 429 `rate_limit_exceeded`. See [Rate Limiting](api.md#rate-limiting). |
 | Request body limit | fixed, 64 KiB (65,536 bytes) | Fiber application body limit. Exceeding it returns 413 `payload_too_large`. |
 | Request timeout | `REQUEST_TIMEOUT` | Bounds total HTTP request processing in the reasoning pipeline. Exceeding it returns 504 `gateway_timeout`. |

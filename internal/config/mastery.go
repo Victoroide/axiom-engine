@@ -8,6 +8,13 @@ type Mastery struct {
 	MaxTopics int
 }
 
+// MaxStudyOrderTargets is the most target topics of a study order: the larger of
+// MAX_FAILED_TOPICS and MAX_MASTERED_TOPICS. A study order calls no model, so it
+// can take more topics than a plan, and never fewer.
+func (c Config) MaxStudyOrderTargets() int {
+	return max(c.MaxFailedTopics, c.Mastery.MaxTopics)
+}
+
 func loadMastery(getenv func(string) string, c *Config) error {
 	c.Mastery.MaxTopics = DefaultMaxMasteredTopics
 	return setPositiveInt(getenv, "MAX_MASTERED_TOPICS", &c.Mastery.MaxTopics)

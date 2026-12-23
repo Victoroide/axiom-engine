@@ -819,10 +819,10 @@ Lists everything a learner still has to study to reach the target topics, in stu
 
 | Field | Type | Rule |
 |---|---|---|
-| `target_topics` | array of strings, required | 1 to `MAX_FAILED_TOPICS` unique topics. An unknown topic returns 422 |
-| `mastered_topics` | array of strings | At most `MAX_MASTERED_TOPICS` unique topics; the body limit of 64 KiB applies. Absent, `null`, and `[]` mean none. An unknown topic returns 422 |
+| `target_topics` | array of strings, required | 1 or more unique topics, at most the larger of `MAX_FAILED_TOPICS` and `MAX_MASTERED_TOPICS`, by default 500. An unknown topic returns 422 |
+| `mastered_topics` | array of strings | At most `MAX_MASTERED_TOPICS` unique topics. Absent, `null`, and `[]` mean none. An unknown topic returns 422 |
 
-Blank entries, other spellings and repeated topics follow the rules of [`POST /api/v1/topics/next`](#post-apiv1topicsnext).
+The body limit of 64 KiB applies to both lists together. Blank entries, other spellings and repeated topics follow the rules of [`POST /api/v1/topics/next`](#post-apiv1topicsnext).
 
 #### Order of the topics
 

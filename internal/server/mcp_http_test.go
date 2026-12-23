@@ -16,6 +16,7 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/Victoroide/axiom-engine/internal/config"
+	"github.com/Victoroide/axiom-engine/internal/graph"
 )
 
 const (
@@ -199,7 +200,7 @@ func TestMCPHTTPChecksScopesPerOperation(t *testing.T) {
 
 // A token with one scope gets the same instructions as a local client.
 func TestMCPHTTPSendsTheInstructionsOfTheLocalServer(t *testing.T) {
-	want := localSession(t).InitializeResult().Instructions
+	want := localSession(t, defaultConfig(t), graph.NewInMemoryGraph()).InitializeResult().Instructions
 	fx := newMCPFixture(t)
 	i := fx.start(t, mcpOptions{})
 	for _, scope := range []string{"graph:read", "plan:generate"} {

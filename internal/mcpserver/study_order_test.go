@@ -71,7 +71,7 @@ func TestStudyOrderToolErrors(t *testing.T) {
 	}{
 		{"no target", map[string]any{}, `invalid tool arguments: required: missing properties: ["target_topics"]`},
 		{"empty targets", map[string]any{"target_topics": []string{}}, "target_topics must contain at least one topic"},
-		{"too many targets", map[string]any{"target_topics": many[:11]}, "target_topics must contain at most 10 unique topics"},
+		{"too many targets", map[string]any{"target_topics": many}, "target_topics must contain at most 500 unique topics"},
 		{"too many mastered", map[string]any{"target_topics": []string{"Recursion"}, "mastered_topics": many}, "mastered_topics must contain at most 500 unique topics"},
 		{"unknown target", map[string]any{"target_topics": []string{"absent"}}, `target_topics contains unknown topics: "absent"`},
 		{"unknown mastered", map[string]any{"target_topics": []string{"Recursion"}, "mastered_topics": []string{"absent"}}, `mastered_topics contains unknown topics: "absent"`},

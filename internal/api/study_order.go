@@ -1,8 +1,12 @@
 package api
 
 import (
+	"context"
+
 	"github.com/gofiber/fiber/v3"
 
+	"github.com/Victoroide/axiom-engine/internal/domain"
+	"github.com/Victoroide/axiom-engine/internal/graph"
 	"github.com/Victoroide/axiom-engine/internal/service"
 )
 
@@ -10,7 +14,7 @@ import (
 // @Summary Put the topics that are still to learn in study order
 // @ID getStudyOrder
 // @Tags Curriculum
-// @Description Returns the target topics and all their prerequisites, each topic once and after its own prerequisites. This is the order of a study plan for the same topics, but no model is called and the size limits of a plan do not apply. Mastered topics are left out, and their unmastered prerequisites stay. A mastered target adds nothing. The service stores nothing about the learner. An Idempotency-Key header has no effect. Verified mode requires the graph:read scope.
+// @Description Returns the target topics and all their prerequisites, each topic once and after its own prerequisites. This is the order of a study plan for the same topics, but no model is called and the limits of a plan do not apply: target_topics can have as many topics as the larger of MAX_FAILED_TOPICS and MAX_MASTERED_TOPICS. Mastered topics are left out, and their unmastered prerequisites stay. A mastered target adds nothing. The service stores nothing about the learner. An Idempotency-Key header has no effect. Verified mode requires the graph:read scope.
 // @Accept json
 // @Produce json
 // @Security InternalToken
@@ -37,5 +41,7 @@ import (
 // @Header 429 {integer} Retry-After "Seconds to wait before retrying"
 // @Router /api/v1/topics/order [post]
 func (h *Handler) handleStudyOrder(c fiber.Ctx) error {
-	return answerTopics(h, c, service.StudyOrderContext)
+	return answerTopics(h, c, func(ctx context.Context, req domain.StudyOrderRequest, g *graph.InMemoryGraph) (domain.StudyOrderResponse, error) {
+		return service.StudyOrderContext(ctx, req, h.maxStudyTargets, h.maxMastered, g)
+	})
 }

@@ -97,6 +97,7 @@ Bodies are read after authentication under the 10-second read timeout; a body th
 The body limit follows from the topic limits: 64 KiB plus 1,539 bytes for each topic that `MAX_FAILED_TOPICS` and `MAX_MASTERED_TOPICS` allow together, and never more than 4 MiB. With the defaults it is 850,426 bytes.
 
 - For up to 2,682 topics, a request fits if it names each topic once, written as in `list_topics`, and the rest stays within 64 KiB. The script of the names and the JSON escaping do not matter.
+- A study order can have two lists of `MAX_MASTERED_TOPICS` topics, which share this limit. Up to 2,672 topics in each list, they fit if a name takes at most 784 bytes on average as the body writes it. A name of 128 characters needs at most 771 bytes, or more if some of its characters take two `\u` escapes, as emoji do.
 - A larger body receives HTTP 413 with a JSON-RPC error that names the limit. Some clients do not show this text; look for `status` 413 in `mcp.access`.
 
 The request `id` can have up to 256 bytes, counted as the body writes it, with quotes. A longer one receives HTTP 400 with the JSON-RPC error `-32600`. An error for an ID or a body that is too large has no `id`.
@@ -193,7 +194,7 @@ The MCP server exposes six tools. `tools/list` returns a title and hints for eac
 
 ### Instructions for assistants
 
-The server also sends the field `instructions` of the protocol in the answers to `initialize` and `server/discover`. The text says that topic names come from `list_topics`, which tools give the order of study without a model, and what `generate_study_plan` costs. It is the same for every client, whatever the scopes of its token. The field is optional: a client decides whether its model sees the text.
+The server also sends the field `instructions` of the protocol in the answers to `initialize` and `server/discover`. The text says that an assistant can pass the names of the user as they are and finds the right ones with `list_topics`, which tools give the order of study without a model, and what `generate_study_plan` costs. It is the same for every client, whatever the scopes of its token. The field is optional: a client decides whether its model sees the text.
 
 ### Titles and hints
 
@@ -277,7 +278,7 @@ With `Variables` mastered and `limit` 2, the tool arguments and the `structuredC
 Lists everything a learner still has to study to reach the target topics, in the order of a study plan. It calls no model and stores nothing about the learner. It takes the same input and returns the same output as [`POST /api/v1/topics/order`](api.md#post-apiv1topicsorder), which also defines the order, the limits, and what a mastered target does. An assistant can write the explanations itself, or show the order when `generate_study_plan` fails.
 
 - **Parameters**:
-  - `target_topics` (array of strings, required): Topics to reach, for example the failed ones, within `MAX_FAILED_TOPICS`.
+  - `target_topics` (array of strings, required): Topics to reach, for example the failed ones, within the larger of `MAX_FAILED_TOPICS` and `MAX_MASTERED_TOPICS`. With the defaults that is 500, so one call can order the whole example curriculum.
   - `mastered_topics` (array of strings, optional): Known concepts, within `MAX_MASTERED_TOPICS`. They are left out, but their unmastered prerequisites stay.
 - **Output**: Structured JSON object containing `topics` (objects with `name`, `prerequisites`, and `dependents`), `[]` when nothing is left to study.
 

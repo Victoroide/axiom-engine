@@ -43,7 +43,10 @@ const (
 	maxOtherBodyBytes = 64 << 10
 )
 
-// requestBodyLimit fits every request with as many topics as the settings allow.
+// requestBodyLimit fits every request that names as many topics as the two
+// limits allow together. A study order can have two lists of MAX_MASTERED_TOPICS.
+// They share this space, about 784 bytes for a name, and 128 characters with one
+// JSON escape each need 771. More space would only let a caller use more memory.
 // It stays within the limit of the SDK, which reads the body again.
 func requestBodyLimit(cfg config.Config) int64 {
 	const most = mcp.DefaultMaxRequestBodyBytes

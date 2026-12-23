@@ -46,7 +46,8 @@ type NextTopicsResponse struct {
 // mastered. The server stores none of it.
 type StudyOrderRequest struct {
 	// TargetTopics lists the topics to reach, for example the failed ones. At
-	// least one is required.
+	// least one is required, and at most the larger of MAX_FAILED_TOPICS and
+	// MAX_MASTERED_TOPICS are allowed.
 	TargetTopics []string `json:"target_topics" validate:"required,min=1" example:"Design Patterns"`
 
 	// MasteredTopics lists what the learner knows. Mastering a topic does not
