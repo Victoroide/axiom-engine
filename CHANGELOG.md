@@ -6,11 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-22
+
 **Upgrade considerations:**
 
 - **MCP clients:** `generate_study_plan` returns the new field `_meta.prerequisites_missing` when a plan has missing prerequisites. A client that checks results against the tool list of 0.4.0 or earlier refuses such a plan. Upgrade all `mcp-http` replicas together, then reconnect the clients or let them call `tools/list` again, once. From this version on, the output schemas accept new fields. A contract test that compares the whole `tools/list` result needs the new list.
 - **Curriculum files:** A file with a repeated key, or with a key in another case such as `Subject`, loaded before and is now refused at startup and at reload. Run `axiom-server validate-graph <file>` of the new version on your `GRAPH_FILE` before the upgrade.
-- **IP rate limit with Redis:** While instances of this version and of 0.4.0 or earlier run together, each group counts for itself. An address can then get up to twice `RATE_LIMIT_MAX` requests through in a window. You do not have to do anything, and the old keys expire by themselves.
+- **IP rate limit with Redis:** While instances of this version and of 0.4.0 or earlier run together, each group counts for itself. An address can then get up to twice `RATE_LIMIT_MAX` requests through in a window. You do not have to do anything about that, and the old keys expire by themselves. Services with different values of `RATE_LIMIT_WINDOW` no longer share the budget of an address. Give them the same value if they should share it.
+- **Access tokens in verified mode:** A valid token without scopes now gets HTTP 403 instead of 401. With a key set without a usable key, a request with an access token gets HTTP 503 instead of 401; a request without a token, or with one whose header is refused, still gets 401. Check alerts and clients that react to these statuses.
+- **Compose:** The `axiom-engine` service now runs with a read-only file system and without Linux capabilities. If your override file makes the service write files, for example into a directory inside the container, add a volume or a `tmpfs` for that path.
+- **Order of plan items:** Items can come in another order than before for the same request. A test that compares a whole plan needs the new order. Stored replays keep the order they were stored with.
+- **Shutdown:** With `HTTP_LISTENER=net-http`, shutdown cuts off running HTTP API requests 1.8 seconds before `SHUTDOWN_TIMEOUT` instead of one second. If you set `SHUTDOWN_TIMEOUT` yourself, make it at least `REQUEST_TIMEOUT` plus two seconds, and at least `12s` if clients use HTTP/2. With the default `REQUEST_TIMEOUT` the default of `25s` needs no change. When reloading is off, `SIGHUP` now ends the service like `SIGTERM`: running requests finish first.
+- **Logs of the stdio server:** The record `server.started` of `axiom-server mcp` no longer has the nine fields that only the HTTP API uses, such as `port` and `auth`. A filter that reads them there needs a change.
 
 ### Added
 
@@ -20,7 +27,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
-- Accept additional fields in every object of the MCP output schemas, so that a client can check results of a later version against the tool list it already has. Described fields, required fields and input schemas do not change. See [New fields after an upgrade](docs/mcp.md#new-fields-after-an-upgrade).
+- Accept additional fields in every object of the MCP output schemas, so that a client can check results of a later version against the tool list it already has. Apart from the new field `prerequisites_missing`, the described fields, the required fields and the input schemas do not change. See [New fields after an upgrade](docs/mcp.md#new-fields-after-an-upgrade).
 - Run the `axiom-engine` service in [docker-compose.yml](docker-compose.yml) with `read_only: true`, `cap_drop: [ALL]` and `security_opt: [no-new-privileges:true]`, with no writable mount. Document that Compose fixes container port `8080`, ignores `PORT` in `.env` and replaces `ports` via an override file, and list `jq` and `python3` in the prerequisites.
 - The default of `MAX_MASTERED_TOPICS` is now `500` instead of `100`, so a learner can master every topic of the shipped curricula. The largest one has 130 topics. Set the variable to `100` to keep the old limit.
 
@@ -38,10 +45,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - With Redis, a changed `RATE_LIMIT_WINDOW` applies from the next request. Before, an address could stay refused for the rest of the old window, for example for an hour after a change from `1h` to `1m`. Services with different windows on one Redis no longer share the budget of an address. See [HTTP Rate-Limit Storage](docs/operations.md#http-rate-limit-storage).
 - The access record `mcp.access` of `axiom-server mcp-http` now has the status that `http_server_requests_total` counts when a request ends before an answer is written: 408 if the client left, 503 if the shutdown ended it. Before, it had `"status":0`.
 - `axiom-server mcp-http` now tells a client that starts with the older `initialize` request which protocol revision it needs: the answer is the JSON-RPC error `-32022` with the supported revision in its text and data. Before, the client showed only `Mcp-Protocol-Version must appear once and match the request body`. The guide names the client settings that work. See [Remote endpoint](docs/mcp.md#remote-endpoint).
-- `axiom-server validate-graph` now prints both relation types in `relations`, `0` for a type without tuples. Before, a file with only `depends_on` had no `is_a`, so a script that reads `relations.is_a` found nothing. The two plan streams in the API reference now show what the service sends: `subgraph_tuples` 3 instead of 8 and 4, and `items_generated` 2 in the topic event of the second one. The reference for `mastered_topics` now says that a list of only blank entries returns HTTP 400.
+- `axiom-server validate-graph` now prints both relation types in `relations`, `0` for a type without tuples. Before, a file with only `depends_on` had no `is_a`, so a script that reads `relations.is_a` found nothing. The two plan streams in the API reference now show what the service sends: `subgraph_tuples` 3 instead of 8 and 4, `items_generated` 2 instead of 1 in both topic events, and in the first plan also the item for `Recursion`. The reference for `mastered_topics` now says that a list of only blank entries returns HTTP 400.
 - `axiom-server help`, `-h` and `--help` now print a table of the commands `healthcheck`, `mcp`, `mcp-http` and `validate-graph` and exit with code 0. An unknown command prints the same table on stderr and exits with code 1. Before, the answer named only `healthcheck`, and without a token in the environment it was an error about the token. The table is printed before any setting is read.
 - The startup record `server.started` of `axiom-server mcp` no longer has `port`, `auth`, `swagger_enabled`, `metrics_enabled`, `rate_limit_max`, `rate_limit_window`, `shutdown_drain_delay`, `cors_origins_count` and `trusted_proxies_count`. The command works over stdio and reads none of them, and `"auth":"disabled"` was a false alarm. The record of the HTTP API is the same.
-- The published image now reports its release, for example `v0.5.0`, as the server version to MCP clients, the same text as the release archive. Before, it reported `dev`. The image build passes its `VERSION` argument to the compiler; a build without it reports what it did before.
+- The published image now reports its release, for example `v0.5.0`, as the server version to MCP clients, the same text as the release archive. Before, it reported `dev`. The image build passes its `VERSION` argument to the compiler; a build without it reports what it did before. `VERSION` may contain only letters, digits and `. _ + / -`; the build stops on any other character.
 
 ## [0.4.0] - 2026-12-22
 
@@ -335,7 +342,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Require `golang.org/x/crypto v0.58.1-0.20261009181718-2f1f834330b2`, removing the module-version finding for GO-2026-5932; the affected OpenPGP package is not imported by the service.
 - Pin the distroless runtime base to a digest that ships zlib1g 1:1.3.dfsg+really1.3.1-1+deb13u1, fixing CVE-2026-76844, CVE-2026-85091 and CVE-2026-27171.
 
-[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/Victoroide/axiom-engine/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/Victoroide/axiom-engine/compare/v0.3.2...v0.4.0
 [0.3.2]: https://github.com/Victoroide/axiom-engine/compare/v0.3.1...v0.3.2
 [0.3.1]: https://github.com/Victoroide/axiom-engine/compare/v0.3.0...v0.3.1
