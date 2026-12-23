@@ -89,12 +89,15 @@ func classify(err error) error {
 	case strings.HasPrefix(header, "finish reason error:"):
 		failure.Reason = service.ReasonUnfinishedReply
 		// The last line has the finish reason. The lines before it can hold the reply.
-		switch message[strings.LastIndexByte(message, '\n')+1:] {
+		last := strings.LastIndexByte(message, '\n')
+		switch message[last+1:] {
 		case "finish reason: length", "finish reason: max_tokens":
 			failure.Reason = service.ReasonTokenLimit
+			failure.Repeatable = quotesReply(message[:max(last, 0)])
 		}
 	case errors.Is(class, service.ErrInvalidOutput):
 		failure.Reason = service.ReasonUnreadableReply
+		failure.Repeatable = strings.HasPrefix(header, "parsing error:") && quotesReply(message)
 	case native && slices.ContainsFunc(sources, func(m []string) bool {
 		return slices.Contains([]string{"credentialsnotloaded", "invalidconfiguration", "providererror", "timedouterror"}, m[1])
 	}):
@@ -107,4 +110,12 @@ func classify(err error) error {
 		failure.Status = code
 	}
 	return failure
+}
+
+// quotesReply reports whether an error of the native client ends with a reply
+// that has text. An empty reply can be a refusal or used up by reasoning.
+func quotesReply(message string) bool {
+	const mark = "\nraw response: "
+	start := strings.LastIndex(message, mark)
+	return start >= 0 && strings.TrimSpace(message[start+len(mark):]) != ""
 }

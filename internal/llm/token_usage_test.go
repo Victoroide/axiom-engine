@@ -247,6 +247,9 @@ func TestTokenUsageOfReplyWithoutText(t *testing.T) {
 			if !errors.Is(err, service.ErrInvalidOutput) {
 				t.Fatalf("plan error = %v, want invalid output", err)
 			}
+			if upstream := new(service.UpstreamError); errors.As(err, &upstream) && upstream.Repeatable {
+				t.Errorf("a possible refusal is repeatable: %v", err)
+			}
 			ledger.assert(t, 1, 1)
 			assertTokenSeries(t, scrapeMetrics(t, recorder), want[0], want[1])
 		})

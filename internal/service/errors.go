@@ -34,12 +34,15 @@ const (
 // UpstreamError adds to an upstream error what the provider or its client
 // reported. Reason, Exception and Status hold values from fixed sets or a
 // number and are safe to log. Err can contain prompts and replies and is not.
+// Repeatable marks a reply of the model that another call can replace. It is
+// false for a reply without text, which can be a refusal.
 type UpstreamError struct {
-	Class     error
-	Reason    string
-	Exception string
-	Status    int
-	Err       error
+	Class      error
+	Reason     string
+	Exception  string
+	Status     int
+	Repeatable bool
+	Err        error
 }
 
 // Error returns the class and the original message.
