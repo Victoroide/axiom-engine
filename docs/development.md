@@ -312,6 +312,8 @@ Each package suite runs under `make test` (or `go test -race <path>`):
   - Covers HTTP JSON and SSE with remote parents, graph-only traces, stdio server process, invalid lists, concurrent export and shutdown, content-named resource and scope attributes, structured message values over the cap, queue saturation, stalled/failing receivers, bounded shutdown with an unfinished LangSmith group behind a stalled generic exporter, and no files written during export.
   - Confirms a queued view does not keep its source span reachable, denied receivers receive no content marker, token, learner identifier, or subject claim, and approved receivers get exact documented attributes.
 
+Tests that hand a port to a command take it from `freePort` in `cmd/server`, which stays below the ports that the system gives out. A port that a test asks from the system and gives back can go to another test that runs at the same time.
+
 #### Focused service and concurrency tests
 
 Run planner panic isolation directly ([the reasoning service tests](../internal/service/reasoning_test.go)):

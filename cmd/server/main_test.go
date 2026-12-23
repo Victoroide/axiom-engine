@@ -168,18 +168,8 @@ func testSecondSignalStopsServer(t *testing.T, backToBack bool) {
 	const shutdownTimeout = 25 * time.Second
 	// Finish before the incomplete body's read timeout or the shutdown budget.
 	const waitTimeout = shutdownTimeout / 4
-	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	address := ln.Addr().String()
-	_, port, err := net.SplitHostPort(address)
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := ln.Close(); err != nil {
-		t.Fatal(err)
-	}
+	port := freePort(t)
+	address := "127.0.0.1:" + port
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^"+t.Name()+"$") //nolint:gosec // Reexecute this test binary to exercise process signals.
 	cmd.Env = append(httpFixtureEnv(), "AXIOM_SIGNAL_TEST=1", "PORT="+port, "SHUTDOWN_TIMEOUT="+shutdownTimeout.String(), "SHUTDOWN_DRAIN_DELAY=0s", "GRAPH_FILE=", "LOG_LEVEL=info", "AWS_MAX_ATTEMPTS=3", "AWS_RETRY_MODE=standard", "BEDROCK_REQUIRE_EXPLICIT_REGION=false")
 	output, err := cmd.StdoutPipe()
@@ -542,17 +532,7 @@ func TestTracingFlushAfterDrain(t *testing.T) {
 		w.Header().Set("Content-Type", "application/x-protobuf")
 	}))
 	defer receiver.Close()
-	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	_, port, err := net.SplitHostPort(listener.Addr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := listener.Close(); err != nil {
-		t.Fatal(err)
-	}
+	port := freePort(t)
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestTracingFlushAfterDrain$") //nolint:gosec // Reexecute this test binary to exercise shutdown.
 	cmd.Env = append(httpFixtureEnv(), "AXIOM_TRACE_DRAIN_CHILD=1", "PORT="+port, "SHUTDOWN_TIMEOUT=11s", "SHUTDOWN_DRAIN_DELAY=12s", "GRAPH_FILE=", "BAML_LOG=off", "AWS_MAX_ATTEMPTS=3", "AWS_RETRY_MODE=standard", "BEDROCK_REQUIRE_EXPLICIT_REGION=false", "TRACING_ENABLED=true", "LANGSMITH_TRACING=false", "OTEL_EXPORTER_OTLP_ENDPOINT="+receiver.URL, "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=", "OTEL_BSP_SCHEDULE_DELAY=60000")
 	output, err := cmd.StdoutPipe()

@@ -15,13 +15,16 @@ import (
 	"fmt"
 	"io"
 	"math/big"
+	mathrand "math/rand/v2"
 	"net"
 	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"testing"
 	"time"
@@ -68,18 +71,28 @@ func writeMCPHTTPFiles(t *testing.T) mcpHTTPFiles {
 	return files
 }
 
+// givenPorts holds the ports that freePort has returned in this process.
+var givenPorts sync.Map
+
+// freePort returns a port that nobody listens on, each one only once. It lies below
+// the ports that Linux and macOS give out by themselves (from 32768 and 49152), so
+// that no other test running at the same time gets it before the command uses it.
 func freePort(t *testing.T) string {
 	t.Helper()
-	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
+	var err error
+	for range 100 {
+		port := strconv.Itoa(20000 + mathrand.IntN(10000)) //nolint:gosec // Not a secret.
+		if _, given := givenPorts.LoadOrStore(port, true); given {
+			continue
+		}
+		var ln net.Listener
+		if ln, err = (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:"+port); err == nil {
+			_ = ln.Close()
+			return port
+		}
 	}
-	defer func() { _ = ln.Close() }()
-	_, port, err := net.SplitHostPort(ln.Addr().String())
-	if err != nil {
-		t.Fatal(err)
-	}
-	return port
+	t.Fatalf("no free port from 20000 to 29999, last error: %v", err)
+	return ""
 }
 
 // mcpHTTPSettings is a complete, valid configuration. The issuer is never
