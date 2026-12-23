@@ -778,3 +778,46 @@ func TestMarkdownRendersJavaTypeParametersAndOneTerminalNewline(t *testing.T) {
 		t.Error("Markdown must end with one newline")
 	}
 }
+
+func TestDamagedInputNamesFileAndPlace(t *testing.T) {
+	const dir = "editions/ap-csa-fall-2025/"
+	const graphPath = "../../internal/graph/seed.json"
+	for _, tc := range []struct{ name, file, old, replacement, want string }{
+		{"repeated disputes", "seed.crosswalk.json", `"rationale":`, `"disputes": [], "disputes": [], "rationale":`, `"disputes" within "/mappings/0"`},
+		{"status in another case", "seed.crosswalk.json", `"status":`, `"Status": "mapped", "status":`, `"Status" within "/mappings/0"`},
+		{"unknown crosswalk key", "seed.crosswalk.json", `"concepts":`, `"concept":`, `"concept" within "/mappings/0"`},
+		{"repeated denominator", "manifest.json", `"denominator":`, `"denominator": 1, "denominator":`, `"denominator"`},
+		{"unknown objective key", "manifest.json", `"topic":`, `"Topic":`, `"Topic" within "/objectives/0"`},
+		{"invalid manifest", "manifest.json", `"denominator": 73`, `"denominator": 0`, "denominator must be positive"},
+		{"damaged graph", "seed.json", `"depends_on"`, `"depends_on`, "tuple 0 at line"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			paths := map[string]string{
+				"manifest.json":       dir + "manifest.json",
+				"seed.crosswalk.json": dir + "seed.crosswalk.json",
+				"seed.json":           graphPath,
+			}
+			data, err := os.ReadFile(paths[tc.file])
+			if err != nil {
+				t.Fatal(err)
+			}
+			if !bytes.Contains(data, []byte(tc.old)) {
+				t.Fatalf("%s has no %s", tc.file, tc.old)
+			}
+			root, err := os.OpenRoot(t.TempDir())
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer func() { _ = root.Close() }()
+			if err := root.WriteFile("damaged.json", bytes.Replace(data, []byte(tc.old), []byte(tc.replacement), 1), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			damaged := filepath.Join(root.Name(), "damaged.json")
+			paths[tc.file] = damaged
+			_, err = EvaluateFiles(paths["manifest.json"], paths["seed.crosswalk.json"], paths["seed.json"])
+			if err == nil || !strings.Contains(err.Error(), damaged) || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("error = %v, want %s and %s", err, damaged, tc.want)
+			}
+		})
+	}
+}

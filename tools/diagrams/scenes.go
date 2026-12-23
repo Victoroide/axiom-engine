@@ -1,11 +1,9 @@
 package main
 
 import (
-	"bytes"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"os"
 	"path/filepath"
 	"slices"
@@ -87,18 +85,7 @@ func buildDiagrams(root string, fonts *fontSet) (result []diagram, err error) {
 }
 
 func decodePlacement(data []byte, p *placement) error {
-	decoder := json.NewDecoder(bytes.NewReader(data))
-	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(p); err != nil {
-		return err
-	}
-	if err := decoder.Decode(new(any)); !errors.Is(err, io.EOF) {
-		if err == nil {
-			return errors.New("trailing placement data")
-		}
-		return fmt.Errorf("trailing placement data: %w", err)
-	}
-	return nil
+	return json.Unmarshal(data, p, json.RejectUnknownMembers(true))
 }
 
 func addNode(d *diagram, id, title string, lines ...string) {
