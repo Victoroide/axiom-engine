@@ -463,7 +463,7 @@ definitions:
           Possible values:
             "failed"   -- the student explicitly failed this topic.
             "learning" -- this topic is a prerequisite of a failed topic.
-            "mastered" -- no evidence of deficit; presumed mastered.
+            "mastered" -- in the learner history; without a history, only a guess.
             "unassessed" -- no evidence when learner history is supplied.
         enum:
         - failed
@@ -1827,8 +1827,9 @@ paths:
   /api/v1/tutor/student/{student_id}/cognitive-graph:
     get:
       description: Return concept nodes annotated with failed, learning, mastered
-        or unassessed state. Verified mode requires the graph:read scope for GET and
-        HEAD.
+        or unassessed state. Without the parameter mastered, the state mastered is
+        a guess, not evidence. Verified mode requires the graph:read scope for GET
+        and HEAD.
       operationId: getCognitiveGraph
       parameters:
       - description: Student identifier
@@ -1844,7 +1845,9 @@ paths:
         required: true
         type: string
       - collectionFormat: multi
-        description: Mastered topic names; may be repeated or comma-separated
+        description: 'Mastered topic names; may be repeated or comma-separated. Send
+          it empty if you know of none: topics without evidence are then unassessed
+          instead of mastered'
         in: query
         items:
           type: string

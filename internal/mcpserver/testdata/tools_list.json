@@ -20,8 +20,8 @@
       "readOnlyHint": true,
       "title": "Get cognitive graph"
     },
-    "description": "Show failed topics with their neighbors in the curriculum and a state for each: failed, learning, mastered or unassessed",
-    "inputSchema": "sha256:891609f6793ab8c622fe97207b8fb3169877b8e3ae526d8584f483ce11329c27",
+    "description": "Map failed topics and their neighbors in the curriculum, with a state for each: failed, learning (a prerequisite not known to be mastered), mastered or unassessed. For an order of study, use get_study_order",
+    "inputSchema": "sha256:60311ad13f88b3d6b4f5658d1772c9ea6049cc81f9413844a42b7311c7da3d37",
     "name": "get_cognitive_graph",
     "outputSchema": "sha256:303fcf58341f8c12a1facae3d1d1cbb431d5d318eddd75204c481590d3dbfb9b",
     "title": "Get cognitive graph"

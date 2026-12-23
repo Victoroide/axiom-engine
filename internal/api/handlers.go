@@ -156,7 +156,7 @@ func validationResponse(c fiber.Ctx, err *service.ValidationError) error {
 
 // handleCognitiveGraph returns a deterministic concept neighborhood.
 // @Summary Get cognitive shadow graph
-// @Description Return concept nodes annotated with failed, learning, mastered or unassessed state. Verified mode requires the graph:read scope for GET and HEAD.
+// @Description Return concept nodes annotated with failed, learning, mastered or unassessed state. Without the parameter mastered, the state mastered is a guess, not evidence. Verified mode requires the graph:read scope for GET and HEAD.
 // @ID getCognitiveGraph
 // @Tags Tutor
 // @Produce json
@@ -164,7 +164,7 @@ func validationResponse(c fiber.Ctx, err *service.ValidationError) error {
 // @Security BearerAuth
 // @Param student_id path string true "Student identifier" example(student-42)
 // @Param topics query string true "Comma-separated failed topic names; may be repeated" example(Polymorphism,Recursion)
-// @Param mastered query []string false "Mastered topic names; may be repeated or comma-separated" collectionFormat(multi)
+// @Param mastered query []string false "Mastered topic names; may be repeated or comma-separated. Send it empty if you know of none: topics without evidence are then unassessed instead of mastered" collectionFormat(multi)
 // @Param target_topic query string false "Center the subgraph on one topic; must be one of topics" example(Recursion)
 // @Success 200 {object} domain.CognitiveGraphResponse
 // @Failure 400 {object} domain.ErrorResponse

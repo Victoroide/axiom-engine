@@ -35,7 +35,7 @@ type PlanInput struct {
 // CognitiveGraphInput selects failed concepts and an optional target.
 type CognitiveGraphInput struct {
 	Topics      []string `json:"topics" jsonschema:"Curriculum topics the learner failed, named as in list_topics"`
-	Mastered    []string `json:"mastered,omitempty" jsonschema:"Optional known topics; an empty list marks other nodes unassessed"`
+	Mastered    []string `json:"mastered,omitempty" jsonschema:"Topics the learner has mastered; send [] if you know of none. Without this list, topics that are not prerequisites are shown as mastered without any evidence"`
 	TargetTopic string   `json:"target_topic,omitempty" jsonschema:"Optional topic to center the graph on; must be one of topics"`
 }
 
@@ -96,7 +96,7 @@ func newServer(cfg config.Config, curriculum *graph.Curriculum, planner service.
 		}
 		return nil, out, toolError(ctx, err)
 	})
-	addTool(s, readOnlyTool("get_cognitive_graph", "Get cognitive graph", "Show failed topics with their neighbors in the curriculum and a state for each: failed, learning, mastered or unassessed"), func(ctx context.Context, _ *mcp.CallToolRequest, in CognitiveGraphInput) (*mcp.CallToolResult, domain.CognitiveGraphResponse, error) {
+	addTool(s, readOnlyTool("get_cognitive_graph", "Get cognitive graph", "Map failed topics and their neighbors in the curriculum, with a state for each: failed, learning (a prerequisite not known to be mastered), mastered or unassessed. For an order of study, use get_study_order"), func(ctx context.Context, _ *mcp.CallToolRequest, in CognitiveGraphInput) (*mcp.CallToolResult, domain.CognitiveGraphResponse, error) {
 		out, err := service.CognitiveGraphContext(ctx, in.Topics, []string{in.TargetTopic}, in.Mastered, cfg.MaxFailedTopics, cfg.Mastery.MaxTopics, curriculum.Current().Graph())
 		return nil, out, toolError(ctx, err)
 	})

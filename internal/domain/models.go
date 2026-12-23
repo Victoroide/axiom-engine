@@ -183,7 +183,7 @@ type VisualNode struct {
 	// Possible values:
 	//   "failed"   -- the student explicitly failed this topic.
 	//   "learning" -- this topic is a prerequisite of a failed topic.
-	//   "mastered" -- no evidence of deficit; presumed mastered.
+	//   "mastered" -- in the learner history; without a history, only a guess.
 	//   "unassessed" -- no evidence when learner history is supplied.
 	CognitiveState string `json:"cognitive_state" validate:"required" example:"failed" enums:"failed,learning,mastered,unassessed"`
 }
