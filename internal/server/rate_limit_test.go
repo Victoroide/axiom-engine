@@ -449,6 +449,84 @@ func TestRedisIsNotWrittenForARefusal(t *testing.T) {
 	}
 }
 
+func TestRedisAppliesAChangedWindowAtOnce(t *testing.T) {
+	redis, _ := redisClock(t)
+	send := fiberClient(limitedApp(t, redis, 50, time.Hour))
+	for range 60 {
+		send(limitedPath)
+	}
+	changed := fiberClient(limitedApp(t, redis, 50, time.Minute))
+	if status, header := changed(limitedPath); status != http.StatusOK || header.Get("X-RateLimit-Remaining") != "49" || header.Get("X-RateLimit-Reset") != "60" {
+		t.Fatalf("first request after the change: status=%d headers=%v", status, header)
+	}
+}
+
+// Services with different windows have separate budgets. A caller that goes back
+// and forth between them must not start either one again.
+func TestRedisKeepsTheBudgetsOfDifferentWindowsApart(t *testing.T) {
+	redis, wait := redisClock(t)
+	services := []limitedClient{
+		fiberClient(limitedApp(t, redis, 5, time.Hour)),
+		mcpClient(t, redis, 5, time.Minute),
+	}
+	admitted := make([]int, len(services))
+	for i := range 60 {
+		if status, _ := services[i%2](limitedPath); status == http.StatusOK {
+			admitted[i%2]++
+		}
+		if i%10 == 9 {
+			wait(time.Second)
+		}
+	}
+	if admitted[0] != 5 || admitted[1] != 5 {
+		t.Fatalf("admitted=%v, want 5 for each window", admitted)
+	}
+}
+
+func TestIPRateBucketKeyNamesTheWindow(t *testing.T) {
+	const ip = "2001:db8::/64"
+	seen := map[string]time.Duration{ipRatePrefix + ip: 0} // The key of 0.4.0 and earlier.
+	for _, window := range []time.Duration{
+		time.Nanosecond, time.Microsecond, time.Millisecond, 500 * time.Millisecond, time.Second, 1001 * time.Millisecond, 1500 * time.Millisecond,
+		time.Minute, time.Minute + time.Nanosecond, 61 * time.Second, time.Hour, 24 * time.Hour,
+	} {
+		key := ipRateBucket(ip, 50, window).key
+		if other, taken := seen[key]; taken {
+			t.Errorf("windows %v and %v share the key %q", window, other, key)
+		}
+		seen[key] = window
+		if !strings.HasPrefix(key, ipRatePrefix) || !strings.HasSuffix(key, ":"+ip) {
+			t.Errorf("key=%q", key)
+		}
+	}
+	if a, b := ipRateBucket(ip, 50, time.Minute), ipRateBucket(ip, 100, 60*time.Second); a.key != b.key {
+		t.Errorf("one window has the keys %q and %q", a.key, b.key)
+	}
+}
+
+// While instances of 0.4.0 run beside this version, they add their refusals to
+// a key of their own. It must neither refuse requests here nor live longer.
+func TestRedisLeavesTheKeysOfEarlierVersionsToExpire(t *testing.T) {
+	redis, wait := redisClock(t)
+	old := ipRatePrefix + limitedPeer.IP.String()
+	redis.HSet(old, "current", "900", "previous", "50", "expires", strconv.FormatInt(1_700_000_000+30, 10))
+	redis.SetTTL(old, 90*time.Second)
+	send := fiberClient(limitedApp(t, redis, 50, time.Minute))
+	admitted := 0
+	for range 90 {
+		if status, _ := send(limitedPath); status == http.StatusOK {
+			admitted++
+		}
+		if !redis.Exists(old) || redis.HGet(old, "current") != "900" {
+			t.Fatalf("the earlier key changed: %v", redis.Keys())
+		}
+		wait(time.Second)
+	}
+	if admitted < 74 || redis.Exists(old) {
+		t.Fatalf("admitted=%d of 90 in a minute and a half, keys=%v", admitted, redis.Keys())
+	}
+}
+
 // A real server keeps its own time, so the caller sends until it is admitted in
 // a second and a third window without ever pausing for long.
 func TestRealRedisAdmitsACallerThatDoesNotStop(t *testing.T) {
