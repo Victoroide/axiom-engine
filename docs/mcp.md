@@ -271,7 +271,7 @@ A recovered planner panic emits a `planner.panic` record on stderr with `error_c
 
 ## Running in Docker
 
-For production, add the read-only and privilege-dropping flags shown in [Container image](deployment.md#container-image) to the commands below.
+The commands below run a local build. [Container image](deployment.md#container-image) shows how to build it, how to use the published image instead, and which read-only and privilege-dropping flags to add for production.
 
 Run the MCP server in the container image using standard I/O redirection without allocating a pseudoterminal:
 
@@ -287,26 +287,49 @@ The container image preconfigures `BAML_LIBRARY_PATH=/app/libbaml_cffi.so`, `BAM
 
 ### Remote endpoint in Docker
 
-The image's default command exposes only the HTTP API port. Run the remote endpoint with `mcp-http`, mount the certificate and key, bind to the container's address, publish its port, and disable the image's health check, because it probes the HTTP API:
+The image's default command exposes only the HTTP API port. To run the remote endpoint instead:
 
-```sh
-docker run --rm --no-healthcheck -p 8443:8443 -v /etc/axiom:/etc/axiom:ro \
-  -e MCP_BIND_ADDR=172.20.0.10:8443 -e MCP_PUBLIC_URL=https://mcp.example/mcp \
-  -e MCP_TLS_CERT_FILE=/etc/axiom/tls.crt -e MCP_TLS_KEY_FILE=/etc/axiom/tls.key \
-  --env-file axiom.env --network axiom --ip 172.20.0.10 axiom-engine:local mcp-http
-```
+1. Create a network, so that the container can have a fixed address. If Docker reports an overlap, choose another free range and use an address from it in step 4:
+
+   ```sh
+   docker network create --subnet 10.77.0.0/24 axiom
+   ```
+
+2. Create `axiom.env` with `touch axiom.env && chmod 600 axiom.env`, so that only you can read it, because it can hold your provider key. Write one `NAME=value` on each line, without `export` and without quotes:
+   - `AXIOM_AUTH_MODE`, `AXIOM_AUTH_ISSUER`, `AXIOM_AUTH_AUDIENCE`, `AXIOM_AUTH_JWKS_URL`, `AXIOM_TENANT_QUOTA_ENABLED` and `REDIS_URL`, as in the example under [Remote endpoint](#remote-endpoint). `localhost` in `REDIS_URL` would be the container itself, so name a host that the network `axiom` can reach.
+   - The settings of your [model provider](configuration.md#model-provider-settings), which only `generate_study_plan` uses.
+
+3. On Linux, let the container read the key. Its process has the user and group ID 65532, and these commands give access to that group but not to everybody. The group must also be able to enter the directory:
+
+   ```sh
+   sudo chown root:65532 /etc/axiom/tls.key
+   sudo chmod 640 /etc/axiom/tls.key
+   ```
+
+4. Start the endpoint. The command mounts the certificate and key, binds to the container's address, publishes its port, and disables the image's health check, because that check probes the HTTP API:
+
+   ```sh
+   docker run --rm --no-healthcheck -p 8443:8443 -v /etc/axiom:/etc/axiom:ro \
+     -e MCP_BIND_ADDR=10.77.0.10:8443 -e MCP_PUBLIC_URL=https://mcp.example/mcp \
+     -e MCP_TLS_CERT_FILE=/etc/axiom/tls.crt -e MCP_TLS_KEY_FILE=/etc/axiom/tls.key \
+     --env-file axiom.env --network axiom --ip 10.77.0.10 axiom-engine:local mcp-http
+   ```
 
 ---
 
 ## Testing with MCP Inspector
 
-Inspect and run tools interactively with the official MCP Inspector:
+Inspect and run tools interactively with the official MCP Inspector. It passes only a few basic variables, such as `HOME` and `PATH`, from your shell to the server, so give each setting with its own `-e`:
 
 ```sh
-npx @modelcontextprotocol/inspector /absolute/path/axiom-server-launch mcp
+npx @modelcontextprotocol/inspector \
+  -e BAML_LIBRARY_PATH=/absolute/path/libbaml_cffi-aarch64-apple-darwin.dylib \
+  -e BAML_LIBRARY_DISABLE_DOWNLOAD=true \
+  -e AWS_REGION=us-east-1 \
+  /absolute/path/axiom-server-launch mcp
 ```
 
-Set `BAML_LIBRARY_PATH`, `BAML_LIBRARY_DISABLE_DOWNLOAD=true`, and your provider settings in the launching shell. See [Server Execution](#server-execution).
+Use the [library of your platform](deployment.md#run-an-archive) and the settings of your [model provider](configuration.md#model-provider-settings). To keep an API key out of the shell history, pass it from a variable, for example `-e OPENAI_API_KEY="$OPENAI_API_KEY"`. While the Inspector runs, the key is still visible in the process list, so do not do this on a machine that you share.
 
 ---
 
