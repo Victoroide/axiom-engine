@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-var commandNames = []string{"healthcheck", "mcp", "mcp-http", "validate-graph", "help"}
+var commandNames = []string{"healthcheck", "mcp", "mcp-http", "validate-graph", "version", "help"}
 
 // runEntryPoint starts the real entry point without any AXIOM_ setting, so a
 // command that read the settings first would fail on the missing token.
@@ -58,7 +58,7 @@ func TestHelpNamesEveryCommandOnStdout(t *testing.T) {
 }
 
 func TestUnknownCommandNamesEveryCommandOnStderr(t *testing.T) {
-	for _, arg := range []string{"version", "mcp-httpp", "healthcheck extra"} {
+	for _, arg := range []string{"versions", "version extra", "--version extra", "mcp-httpp", "healthcheck extra"} {
 		t.Run(arg, func(t *testing.T) {
 			stdout, stderr, code := runEntryPoint(t, strings.Fields(arg)...)
 			if code != 1 || stdout != "" {
