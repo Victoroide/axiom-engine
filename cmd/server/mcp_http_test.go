@@ -398,34 +398,85 @@ func TestOrdinaryCommandsOpenNoRemoteMCPPort(t *testing.T) {
 					strings.HasPrefix(entry, "AXIOM_TENANT_") || strings.HasPrefix(entry, "REDIS_URL=")
 			})
 			var stdin io.Reader
-			pipeReader, pipeWriter := io.Pipe()
+			pipeReader, pipeWriter, err := os.Pipe() // With an io.Pipe, Wait would also wait for its end.
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = pipeWriter.Close() })
 			if mode == "stdio" {
 				stdin = pipeReader
 			}
 			cmd, records := startChild(t, mode, env, stdin)
+			_ = pipeReader.Close()
 			if mode == "default" {
 				waitForRecord(t, records, "server.listening")
 				waitForHealth(t, restPort)
 			} else {
-				time.Sleep(500 * time.Millisecond)
+				const initRequest = `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"test-client","version":"1"}}}` + "\n"
+				if _, err := io.WriteString(pipeWriter, initRequest); err != nil {
+					t.Fatal(err)
+				}
+				select {
+				case response, ok := <-records:
+					result, _ := response["result"].(map[string]any)
+					info, _ := result["serverInfo"].(map[string]any)
+					if !ok || response["jsonrpc"] != "2.0" || response["id"] != float64(1) || response["error"] != nil || info["name"] != "axiom-engine" {
+						t.Fatalf("unexpected initialize response: %v", response)
+					}
+				case <-time.After(30 * time.Second):
+					t.Fatal("timed out waiting for MCP initialize response")
+				}
 			}
-			if conn, err := (&net.Dialer{Timeout: time.Second}).DialContext(t.Context(), "tcp", "127.0.0.1:"+mcpPort); err == nil {
-				_ = conn.Close()
-				t.Fatalf("the %s command opened the remote MCP port", mode)
+			stop := func() error {
+				if mode == "stdio" {
+					return pipeWriter.Close()
+				}
+				return cmd.Process.Signal(syscall.SIGTERM)
 			}
-			if mode == "stdio" {
-				_ = pipeWriter.Close()
-			} else if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
-				t.Fatal(err)
-			}
-			go func() {
+			assertPortClosedUntilExit(t, mcpPort, mode, cmd, func() error {
 				for range records {
 				}
-			}()
-			if err := cmd.Wait(); err != nil {
-				t.Fatalf("exit: %v", err)
-			}
+				return cmd.Wait()
+			}, stop)
 		})
+	}
+}
+
+// assertPortClosedUntilExit tries the port while the command runs, for a second
+// before stop and then until the process has ended.
+func assertPortClosedUntilExit(t *testing.T, port, mode string, cmd *exec.Cmd, wait, stop func() error) {
+	t.Helper()
+	done := make(chan error, 1)
+	go func() { done <- wait() }()
+	fail := func(reason string) {
+		_ = cmd.Process.Kill()
+		err := <-done
+		t.Fatalf("the %s command %s, then ended with %v", mode, reason, err)
+	}
+	dialer := &net.Dialer{Timeout: 500 * time.Millisecond}
+	stopAt, deadline, stopped := time.After(time.Second), time.After(30*time.Second), false
+	for {
+		for _, host := range []string{"127.0.0.1", "::1"} {
+			if conn, err := dialer.DialContext(t.Context(), "tcp", net.JoinHostPort(host, port)); err == nil {
+				_ = conn.Close()
+				fail("opened the remote MCP port")
+			}
+		}
+		select {
+		case err := <-done:
+			if err != nil || !stopped {
+				t.Fatalf("the %s command ended with %v, stopped=%t", mode, err, stopped)
+			}
+			return
+		case <-stopAt:
+			stopped = true
+			if err := stop(); err != nil {
+				fail("could not be stopped: " + err.Error())
+			}
+		case <-deadline:
+			fail("did not exit")
+		case <-time.After(50 * time.Millisecond):
+		}
 	}
 }
 
