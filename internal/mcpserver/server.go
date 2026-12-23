@@ -140,9 +140,10 @@ func readOnlyTool(name, title, description string) *mcp.Tool {
 
 func boolHint(v bool) *bool { return &v }
 
+// withToolRequestID gives a tool call an ID unless the listener has set one.
 func withToolRequestID(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
-		if method == "tools/call" {
+		if method == "tools/call" && telemetry.RequestID(ctx) == "" {
 			ctx = telemetry.WithRequestID(ctx, uuid.NewString())
 		}
 		return next(ctx, method, req)

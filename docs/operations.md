@@ -237,6 +237,8 @@ At `WARN`, requests still succeed with the cached keys for `keys_valid_seconds`.
 
 An access record holds the request ID, HTTP method, route (`/mcp`, `metadata` or `unmatched`), status, duration and client IP. Once the token is verified and the operation is recognized, it also holds `rpc_method` and, for a tool call, `tool`. Requests then denied for scope or quota hold these fields too, so read `status` to see the outcome. It never holds tokens, issuer, tenant or caller values.
 
+The answer has the same request ID in its `X-Request-ID` header, and so have the spans of a tool call and the records `planner.failed`, `planner.panic`, `panic.recovered`, `stage.validation`, `stage.output` and `mcp.tool`. A failed tool call is an HTTP 200 answer. Its error names the kind of failure, and if a model call failed, `planner.failed` with this ID gives the cause. The server makes the ID and ignores an `X-Request-ID` that the client sends.
+
 | Status | Meaning and first check |
 |---|---|
 | 400 with a JSON-RPC error | A header disagrees with the body, the protocol version is unsupported, or the method or tool is not served. |
