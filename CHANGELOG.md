@@ -11,6 +11,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Settings that stop startup:** These values were accepted before and are now refused with the name of the setting. Check them before the upgrade:
   - `OPENAI_API_KEY`, `ANTHROPIC_API_KEY`, `GOOGLE_API_KEY` and `LANGSMITH_API_KEY` with a space, a line break or a character outside visible ASCII, and `LLM_API_KEY` with a line break or another control character, or with a space at the start or the end. Only a key that is in use is checked. A key with a space at the start or the end usually worked before; remove the space.
   - `LANGSMITH_PROJECT` with a line break or another control character, when `LANGSMITH_TRACING=true`.
+  - `LLM_BASE_URL` and `LANGSMITH_ENDPOINT` with a `?` or `#`, also at the end, or with a space at the end. `LANGSMITH_ENDPOINT` is checked even when tracing is off. A full address in `LLM_BASE_URL` such as `https://host/v1/chat/completions#` worked before; write the part before `/chat/completions`.
+  - `CORS_ALLOWED_ORIGINS` with an origin that has no host, such as `https://:8443`, or a `%` in its host. Such entries never matched.
+  - `RATE_LIMIT_WINDOW` with a fraction of a second, for example `500ms` or `1500ms`. Both worked as `1s`.
+  - `TRUSTED_PROXIES` with an IPv6 zone, such as `fe80::1%eth0` (write `fe80::1`), or with an IPv4-mapped network shorter than `/96`, such as `::ffff:10.0.0.0/8` (write `10.0.0.0/8`). The first was never trusted, the second covered no IPv4 address.
 
 ### Added
 
@@ -21,6 +25,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Refuse repeated and misspelled keys in the files of the evaluation tools under `evaluation/`, where a second `critical_error` or `disputes` could hide the first, and name the file and the place in the error. `coverage-report` also refuses a stray argument, which made it ignore all flags after it.
 - An optional setting that you uncomment in `.env` and leave empty is now empty. In `.env.example`, 18 settings without a value had a comment on the same line, and Docker Compose takes such a comment as the value. `LLM_API_KEY`, for example, was then sent as `# optional for openai-generic`. These comments now stand above their setting. If you copied `.env.example` before, check your `.env` for lines such as `REDIS_URL=  # ...`.
 - An API key that cannot be sent, for example one that kept the line break of the file it came from, now stops startup with an error that names the setting and not the value. Before, the service started, every plan failed with HTTP 502, and `planner.failed` gave no reason. The same applies to `LANGSMITH_API_KEY` and `LANGSMITH_PROJECT`, with which every trace export failed. See [Model provider settings](docs/configuration.md#model-provider-settings).
+- A `*` in `CORS_ALLOWED_ORIGINS` that is neither alone nor the whole first label, for example `https://*`, now stops startup with an error that names the setting. Before, the process ended with a stack trace. `https://a.example:443` and `http://a.example:80` now match; browsers leave out the default port, so they never did. The guide now describes `https://*.example.com`, which allows all subdomains. See [Server settings](docs/configuration.md#server-settings).
+- `RATE_LIMIT_WINDOW` no longer loses its fraction without a word, and `TRUSTED_PROXIES` no longer accepts and counts entries that are never trusted. Both now stop startup. So does an `LLM_BASE_URL` or `LANGSMITH_ENDPOINT` that ends in `?`, `#` or a space, with which requests usually went to a wrong path.
+- `axiom-server healthcheck` now works with a `PORT` such as `+8080`, which the server already accepted.
 
 ## [0.5.0] - 2026-12-22
 

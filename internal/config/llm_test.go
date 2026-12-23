@@ -146,3 +146,22 @@ func TestUnusedAPIKeysAreIgnored(t *testing.T) {
 		}
 	}
 }
+
+// The service appends its own path to these addresses, so nothing may follow theirs.
+func TestBaseURLsEndWithTheirPath(t *testing.T) {
+	for key, env := range map[string]map[string]string{
+		"LLM_BASE_URL":       {"LLM_PROVIDER": "openai-generic", "LLM_MODEL": "chosen"},
+		"LANGSMITH_ENDPOINT": {"LANGSMITH_TRACING": "true", "LANGSMITH_API_KEY": "key"},
+	} {
+		env["AXIOM_AUTH_DISABLED"] = "true"
+		for value, valid := range map[string]bool{
+			"https://example.com/v1": true, "https://example.com/v1/": true,
+			"https://example.com/v1?": false, "https://example.com/v1#": false, "https://example.com/v1 ": false, "https://example.com/v1/ ": false,
+		} {
+			env[key] = value
+			if _, err := Load(func(k string) string { return env[k] }); (err == nil) != valid || (err != nil && !strings.HasPrefix(err.Error(), key+" ")) {
+				t.Errorf("%s=%q: error = %v, want valid = %v", key, value, err, valid)
+			}
+		}
+	}
+}

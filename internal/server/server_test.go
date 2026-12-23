@@ -512,6 +512,38 @@ func TestCORS(t *testing.T) {
 	}
 }
 
+func TestCORSMatchesConfiguredOrigins(t *testing.T) {
+	for _, tc := range []struct {
+		setting string
+		origins map[string]bool
+	}{
+		{"https://*.example.com", map[string]bool{
+			"https://a.example.com": true, "https://b.a.example.com": true,
+			"https://example.com": false, "http://a.example.com": false, "https://a.example.com:8443": false, "https://a.example.com.evil.test": false, "https://aexample.com": false,
+		}},
+		{"http://*.example.com:8080", map[string]bool{"http://a.example.com:8080": true, "http://a.example.com": false, "http://a.example.com:80": false}},
+		{"https://a.example:443, http://b.example:80", map[string]bool{"https://a.example": true, "http://b.example": true, "http://a.example": false, "https://b.example": false}},
+	} {
+		cfg, err := config.Load(func(k string) string {
+			return map[string]string{"AXIOM_AUTH_DISABLED": "true", "CORS_ALLOWED_ORIGINS": tc.setting}[k]
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		app := newTestApp(t, cfg, nil, nil)
+		for origin, allowed := range tc.origins {
+			want := ""
+			if allowed {
+				want = origin
+			}
+			r, _ := call(t, app, "GET", "/livez", "", map[string]string{"Origin": origin})
+			if got := r.Header.Get("Access-Control-Allow-Origin"); got != want {
+				t.Errorf("%s: origin %s is answered with %q, want %q", tc.setting, origin, got, want)
+			}
+		}
+	}
+}
+
 func TestCognitiveGraph(t *testing.T) {
 	app := newTestApp(t, defaultConfig(t), nil, nil)
 	for _, tc := range []struct {

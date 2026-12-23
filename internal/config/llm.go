@@ -78,13 +78,18 @@ func loadLLM(getenv func(string) string, c *Config) error {
 			return fmt.Errorf("LLM_BASE_URL is supported only for openai, ollama or openai-generic")
 		}
 		u, err := url.Parse(l.BaseURL)
-		if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.RawQuery != "" || u.Fragment != "" {
-			return fmt.Errorf("LLM_BASE_URL must be an absolute HTTP or HTTPS URL without credentials, query or fragment")
+		if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || !endsWithPath(l.BaseURL) {
+			return fmt.Errorf("LLM_BASE_URL must be an absolute HTTP or HTTPS URL without credentials, query, fragment or a space at the end")
 		}
 		l.BaseURL = strings.TrimRight(l.BaseURL, "/")
 	}
 	c.LLM = l
 	return nil
+}
+
+// endsWithPath reports whether another path can be appended to the URL.
+func endsWithPath(raw string) bool {
+	return !strings.ContainsAny(raw, "?#") && !strings.HasSuffix(raw, " ")
 }
 
 // checkAPIKey refuses a key that cannot be sent as a header value, such as one
