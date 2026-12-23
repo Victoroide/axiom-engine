@@ -54,6 +54,7 @@ type Config struct {
 	LLMMaxConcurrency     int
 	LLMQueueTimeout       time.Duration
 	MaxFailedTopics       int
+	LLMRetriesPerPlan     int
 	MetricsEnabled        bool
 	SwaggerEnabled        bool
 	GraphFile             string
@@ -75,6 +76,7 @@ func defaults() Config {
 		LLMMaxConcurrency:  16,
 		LLMQueueTimeout:    2 * time.Second,
 		MaxFailedTopics:    10,
+		LLMRetriesPerPlan:  1,
 		LogLevel:           slog.LevelInfo,
 		ShutdownDrainDelay: 0,
 	}
@@ -155,6 +157,13 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if c.LLMMaxConcurrency > 1024 {
 		return Config{}, fmt.Errorf("LLM_MAX_CONCURRENCY must be between 1 and 1024")
+	}
+	if v := getenv("LLM_MAX_RETRIES_PER_PLAN"); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 0 || n > 100 {
+			return Config{}, fmt.Errorf("LLM_MAX_RETRIES_PER_PLAN must be an integer between 0 and 100")
+		}
+		c.LLMRetriesPerPlan = n
 	}
 	if getenv("LLM_QUEUE_TIMEOUT") == "" {
 		c.LLMQueueTimeout = min(2*time.Second, c.LLMTimeout/2)

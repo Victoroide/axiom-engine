@@ -30,7 +30,7 @@ func TestMCPHTTPUsesOneRequestID(t *testing.T) {
 	} {
 		t.Run(record, func(t *testing.T) {
 			recorder := recordSpans(t)
-			i := fx.start(t, mcpOptions{settings: map[string]string{"TRACING_ENABLED": "true"}, planner: &mcpPlanner{next: planner}})
+			i := fx.start(t, mcpOptions{settings: map[string]string{"TRACING_ENABLED": "true", "LLM_MAX_RETRIES_PER_PLAN": "0"}, planner: &mcpPlanner{next: planner}})
 			const chosen = "chosen-by-the-client"
 			reply := toolCall(t, i, token, "generate_study_plan", planArgs, setHeader("X-Request-ID", chosen))
 			id := reply.Header.Get("X-Request-ID")
@@ -136,5 +136,27 @@ func TestMCPHTTPTracesContainNoIdentityOrTokens(t *testing.T) {
 		if strings.Contains(exported, secret) {
 			t.Errorf("an exported span contains %q", secret)
 		}
+	}
+}
+
+// The setting reaches the tools too. A second call that helps leaves no error.
+func TestMCPHTTPSecondTryOfTopic(t *testing.T) {
+	fx := newMCPFixture(t)
+	token := fx.issuer.token(t, mcpPublicURL, privateID, callerID, allScopes)
+	for retries, want := range map[string]int32{"": 2, "0": 1} {
+		t.Run("retries="+retries, func(t *testing.T) {
+			planner := &mcpPlanner{}
+			planner.next = func(_ context.Context, r service.TopicRequest) ([]domain.PlanItem, error) {
+				if planner.calls.Load() == 1 {
+					return nil, nil
+				}
+				return []domain.PlanItem{{Topic: r.Topic}}, nil
+			}
+			i := fx.start(t, mcpOptions{settings: map[string]string{"LLM_MAX_RETRIES_PER_PLAN": retries}, planner: planner})
+			reply := toolCall(t, i, token, "generate_study_plan", planArgs)
+			if failed := strings.Contains(reply.Body, `"isError":true`); planner.calls.Load() != want || failed != (want == 1) {
+				t.Errorf("%d calls, want %d: %s", planner.calls.Load(), want, reply.Body)
+			}
+		})
 	}
 }

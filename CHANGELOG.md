@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+**Upgrade considerations:**
+
+- **Plans with an unusable model reply:** The service now calls the model once more for one topic of such a plan. No setting needs to change, and `LLM_MAX_RETRIES_PER_PLAN=0` keeps the behavior of 0.10.0.
+  - Costs: a plan makes at most one model call more than it has topics. Its other topics go on during that call, while before, the first unusable reply stopped them. Rate limits, tenant quotas and `LLM_MAX_REQUEST_INPUT_BYTES` do not count the extra call.
+  - Errors: a plan that still fails gets its answer later, and it can be the 503 or 504 of the second call instead of 502.
+  - Records: `planner.failed`, and `stage.validation` with a `topic`, no longer mean that the plan failed. Count failed plans by `request.failed` or by their status.
+  - Alerts: the example rule `AxiomEngineModelCallsFailing` counts calls, so it can fire although plans succeed. `axiom_llm_topic_retries_total` shows how often the second call helped.
+
+### Changed
+
+- One unusable model reply no longer loses the whole plan. If a reply cannot be read, was cut at `LLM_MAX_OUTPUT_TOKENS` or has no item for its topic, the service calls the model once more for that topic. A plan makes at most one such call by default. The new setting `LLM_MAX_RETRIES_PER_PLAN` sets the number, and `0` turns it off. The new metric `axiom_llm_topic_retries_total` counts these calls by result. See [Second Try of a Topic](docs/architecture.md#second-try-of-a-topic).
+
 ## [0.10.0] - 2026-12-24
 
 **Upgrade considerations:**

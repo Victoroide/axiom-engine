@@ -131,7 +131,8 @@ sequenceDiagram
    2. Check the shared circuit breaker before dispatch.
    3. Invoke the configured model provider through the BAML adapter (`internal/llm/baml.go`) with a `TopicRequest` (see [Prompt Inputs](#prompt-inputs)). The generated BAML function returns study items. `LLM_TIMEOUT` bounds the wait for the planner result (see [Timeouts](#timeouts)).
    4. If the model output has no usable item for the topic, the service logs a `stage.validation` warning and returns `ErrInvalidOutput`. The breaker does not count it as a failure.
-   5. Store the items in `plans[i]`, where `i` is the original request index, so the order does not depend on goroutine completion timing.
+   5. After an unusable reply, call the model once more if the [rules for a second try](#second-try-of-a-topic) allow it.
+   6. Store the items in `plans[i]`, where `i` is the original request index, so the order does not depend on goroutine completion timing.
 
    With `service.WithProgress`, the service calls the progress callback concurrently as each topic completes. It delivers `domain.TopicProgress` with the topic name, request index, and generated item count, and it leaks no state across calls.
 5. **Merge and deduplication**: `mergeAndDeduplicate` in `internal/service/pipeline.go` walks the per-topic results in request order. It tracks visited topic names in a map and drops duplicate concept recommendations.
@@ -239,9 +240,21 @@ Each process has one circuit breaker for its configured backend. The `"llm"` bre
 
 ### Upstream Retries
 
-BAML configures no application-level retry policy. With `LLM_PROVIDER=aws-bedrock`, the embedded AWS SDK owns retries exclusively. With the default `AWS_MAX_ATTEMPTS=3` and `AWS_RETRY_MODE=standard`, sustained upstream throttling (HTTP 429) results in three total attempts before the call returns `service.ErrThrottled`. Client-side rejections, such as HTTP 403 `AccessDeniedException`, and invalid model outputs fail on the first attempt without retries.
+BAML configures no application-level retry policy. With `LLM_PROVIDER=aws-bedrock`, the embedded AWS SDK owns retries exclusively. With the default `AWS_MAX_ATTEMPTS=3` and `AWS_RETRY_MODE=standard`, sustained upstream throttling (HTTP 429) results in three total attempts before the call returns `service.ErrThrottled`. Client-side rejections, such as HTTP 403 `AccessDeniedException`, and invalid model outputs fail on the first attempt without retries of the SDK.
 
-For other providers these settings are ignored, and the service configures no retries. For the settings, see [Configuration](configuration.md#aws-bedrock-settings).
+For other providers these settings are ignored, and the client configures no retries. For the settings, see [Configuration](configuration.md#aws-bedrock-settings).
+
+### Second Try of a Topic
+
+The service itself repeats a model call in one case only: the model wrote a reply, and it cannot be used. That is a reply that is not the requested JSON, one cut at `LLM_MAX_OUTPUT_TOKENS`, or one without an item for its topic. All of these must be true:
+
+- The topic has had only one call, and the plan has second tries left (`LLM_MAX_RETRIES_PER_PLAN`).
+- `REQUEST_TIMEOUT` leaves at least as much time as the first call took.
+- The request is still active, the circuit breaker is closed, and a concurrency permit is free. A second try does not wait in the queue.
+
+If the first reply has items but none for its topic, the service keeps them and asks only for what is missing: the topic and the prerequisites without an item. Otherwise it sends the same request again. All checks of a plan run on both replies together.
+
+Every other failure ends the plan as before: a reply without text or stopped by a filter, which can be a refusal, a rejected request, throttling, a connection error, a timeout and a panic. A refusal written as ordinary text looks like any other reply that cannot be read, so it gets a second try. If the second call fails too, its error decides the response. If `REQUEST_TIMEOUT` ends it, the response is HTTP 504, and the breaker does not count the call.
 
 ### Error Handling
 
@@ -287,6 +300,7 @@ The service exposes these Prometheus metrics:
   - Missing usable output for a requested topic is recorded as `invalid_output`.
   - Queue rejections and calls blocked by an open circuit breaker do not dispatch upstream calls, so these counts exclude them.
 - `axiom_llm_duration_seconds{outcome}`: Histogram of dispatched upstream call duration in seconds until completion or enforced deadline cancellation. Buckets are `0.05, 0.1, 0.25, 0.5, 1, 2, 4, 8, 12, 16, 20, 30, 45, 60, 90, 120` seconds.
+- `axiom_llm_topic_retries_total{result}`: Counter of [second tries](#second-try-of-a-topic), with the result `ok` when the topic then has its item and `failed` otherwise. Both calls also count in `axiom_llm_calls_total`.
 - `axiom_llm_tokens_total{direction}`: Counter of the tokens that model providers report for dispatched calls. It does not need tracing. The fixed directions `input` and `output` both start at 0.
   - Each call adds its reported usage once, including a call whose output the service rejects. Attempts that the AWS SDK retries belong to one call and report no usage of their own.
   - A timeout or a cancellation cancels the provider call, which then adds nothing even if the provider bills it. Only a reply that had already arrived is still counted.

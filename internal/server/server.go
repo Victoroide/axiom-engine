@@ -390,7 +390,7 @@ func registerAPI(app *fiber.App, cfg config.Config, deps Dependencies, logger *s
 	if curriculum == nil {
 		curriculum = graph.StaticCurriculum(deps.Graph)
 	}
-	reasoning := service.NewReasoningServiceWithCurriculum(curriculum, deps.Planner, service.Options{ResourceLinks: resourceLinks, ApprovedLinksOnly: cfg.ResourceLinks.ApprovedOnly, PromptBudget: cfg.PromptBudget, PreserveDisplayJoins: cfg.PreserveDisplayJoins, LLMTimeout: cfg.LLMTimeout, MaxFailedTopics: cfg.MaxFailedTopics, MaxMasteredTopics: cfg.Mastery.MaxTopics, MaxConcurrency: cfg.LLMMaxConcurrency, QueueTimeout: cfg.LLMQueueTimeout, Logger: logger, Metrics: recorder})
+	reasoning := service.NewReasoningServiceWithCurriculum(curriculum, deps.Planner, service.Options{ResourceLinks: resourceLinks, ApprovedLinksOnly: cfg.ResourceLinks.ApprovedOnly, PromptBudget: cfg.PromptBudget, PreserveDisplayJoins: cfg.PreserveDisplayJoins, LLMTimeout: cfg.LLMTimeout, MaxFailedTopics: cfg.MaxFailedTopics, MaxMasteredTopics: cfg.Mastery.MaxTopics, MaxConcurrency: cfg.LLMMaxConcurrency, MaxRetriesPerPlan: cfg.LLMRetriesPerPlan, QueueTimeout: cfg.LLMQueueTimeout, Logger: logger, Metrics: recorder})
 	var replay fiber.Handler
 	if cfg.Idempotency.TTL > 0 {
 		var store idempotency.Store = idempotency.NewMemory(cfg.Idempotency.TTL, cfg.Idempotency.MaxEntries)

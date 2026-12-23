@@ -164,7 +164,9 @@ func TestMetricsClassifiesLLMOutcomes(t *testing.T) {
 		{"invalid_output", nil},
 	} {
 		t.Run(tc.outcome, func(t *testing.T) {
-			app := newTestApp(t, metricsConfig(t), func(context.Context, service.TopicRequest) ([]domain.PlanItem, error) {
+			cfg := metricsConfig(t)
+			cfg.LLMRetriesPerPlan = 0 // one call for each plan
+			app := newTestApp(t, cfg, func(context.Context, service.TopicRequest) ([]domain.PlanItem, error) {
 				return nil, tc.err
 			}, nil)
 			call(t, app, "POST", "/api/v1/adaptive-plan", `{"failed_topics":["Recursion"],"vark_profile":"visual"}`, nil)
