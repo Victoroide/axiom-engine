@@ -1906,7 +1906,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Return concept nodes annotated with failed, learning, mastered or unassessed state. Verified mode requires the graph:read scope for GET and HEAD.",
+                "description": "Return concept nodes annotated with failed, learning, mastered or unassessed state. Without the parameter mastered, the state mastered is a guess, not evidence. Verified mode requires the graph:read scope for GET and HEAD.",
                 "produces": [
                     "application/json"
                 ],
@@ -1938,7 +1938,7 @@ const docTemplate = `{
                             "type": "string"
                         },
                         "collectionFormat": "multi",
-                        "description": "Mastered topic names; may be repeated or comma-separated",
+                        "description": "Mastered topic names; may be repeated or comma-separated. Send it empty if you know of none: topics without evidence are then unassessed instead of mastered",
                         "name": "mastered",
                         "in": "query"
                     },
@@ -2979,7 +2979,7 @@ const docTemplate = `{
             ],
             "properties": {
                 "cognitive_state": {
-                    "description": "CognitiveState indicates the student's cognitive state for this concept.\nPossible values:\n  \"failed\"   -- the student explicitly failed this topic.\n  \"learning\" -- this topic is a prerequisite of a failed topic.\n  \"mastered\" -- no evidence of deficit; presumed mastered.\n  \"unassessed\" -- no evidence when learner history is supplied.",
+                    "description": "CognitiveState indicates the student's cognitive state for this concept.\nPossible values:\n  \"failed\"   -- the student explicitly failed this topic.\n  \"learning\" -- this topic is a prerequisite of a failed topic.\n  \"mastered\" -- in the learner history; without a history, only a guess.\n  \"unassessed\" -- no evidence when learner history is supplied.",
                     "type": "string",
                     "enum": [
                         "failed",

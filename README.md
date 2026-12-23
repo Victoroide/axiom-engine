@@ -275,10 +275,10 @@ Response:
 
 ### Cognitive Shadow Graph
 
-Inspect concept mastery and prerequisite states for a learner:
+Inspect concept mastery and prerequisite states for a learner. An empty `mastered` says that no mastered topic is known:
 
 ```sh
-curl -i "http://localhost:8080/api/v1/tutor/student/student-42/cognitive-graph?topics=Polymorphism,Recursion" \
+curl -i "http://localhost:8080/api/v1/tutor/student/student-42/cognitive-graph?topics=Polymorphism,Recursion&mastered=" \
   -H "X-Internal-Token: $AXIOM_INTERNAL_TOKEN"
 ```
 
@@ -288,13 +288,13 @@ Response:
 {
   "nodes": [
     {"id": "Classes", "label": "Classes", "cognitive_state": "learning"},
-    {"id": "Design Patterns", "label": "Design Patterns", "cognitive_state": "mastered"},
-    {"id": "Dynamic Programming", "label": "Dynamic Programming", "cognitive_state": "mastered"},
+    {"id": "Design Patterns", "label": "Design Patterns", "cognitive_state": "unassessed"},
+    {"id": "Dynamic Programming", "label": "Dynamic Programming", "cognitive_state": "unassessed"},
     {"id": "Functions", "label": "Functions", "cognitive_state": "learning"},
-    {"id": "Generics", "label": "Generics", "cognitive_state": "mastered"},
+    {"id": "Generics", "label": "Generics", "cognitive_state": "unassessed"},
     {"id": "Inheritance", "label": "Inheritance", "cognitive_state": "learning"},
-    {"id": "Interfaces", "label": "Interfaces", "cognitive_state": "mastered"},
-    {"id": "Merge Sort", "label": "Merge Sort", "cognitive_state": "mastered"},
+    {"id": "Interfaces", "label": "Interfaces", "cognitive_state": "unassessed"},
+    {"id": "Merge Sort", "label": "Merge Sort", "cognitive_state": "unassessed"},
     {"id": "Polymorphism", "label": "Polymorphism", "cognitive_state": "failed"},
     {"id": "Recursion", "label": "Recursion", "cognitive_state": "failed"}
   ],
