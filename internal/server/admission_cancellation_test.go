@@ -253,7 +253,7 @@ func TestAdmissionRefusalStopsTheRequest(t *testing.T) {
 	access := verifiedAccess{admission: &RedisAdmission{redisWindow: window, ipMaximum: 5, ipWindow: time.Minute}}
 	for name, gate := range map[string]fiber.Handler{
 		"shared":   window.New(&limiter.Config{Max: 5, Expiration: time.Minute, KeyGenerator: func(fiber.Ctx) string { return "k" }}),
-		"verified": func(c fiber.Ctx) error { return access.admit(c, auth.Principal{}, false) },
+		"verified": func(c fiber.Ctx) error { return access.admit(c, auth.Principal{}) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			reached := false

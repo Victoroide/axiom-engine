@@ -19,6 +19,7 @@ import (
 // @Description Verified mode requires the graph:read scope for GET and HEAD.
 // @Param q query string false "Canonical substring of a topic name"
 // @Success 200 {object} domain.TopicsResponse
+// @Failure 400 {object} domain.ErrorResponse "Malformed HTTP request"
 // @Failure 401 {object} domain.ErrorResponse "Missing or invalid credentials"
 // @Failure 403 {object} domain.ErrorResponse "Verified access token lacks graph:read"
 // @Header 401,403 {string} WWW-Authenticate "Bearer challenge in verified mode"
@@ -30,9 +31,9 @@ import (
 // @Failure 503 {object} domain.ErrorResponse "Shared storage or access token keys unavailable, or server shutdown"
 // @Header 503 {integer} Retry-After "Seconds to wait before retrying"
 // @Header all {string} X-Request-ID "Resolved request correlation identifier"
-// @Header 200,413,429,503 {integer} X-RateLimit-Limit "Maximum requests per IP window"
-// @Header 200,413,429,503 {integer} X-RateLimit-Remaining "Requests remaining in the IP window"
-// @Header 200,413,429,503 {integer} X-RateLimit-Reset "Seconds until the IP window resets"
+// @Header 200,400,408,413,429,431,503 {integer} X-RateLimit-Limit "Maximum requests per IP window"
+// @Header 200,400,408,413,429,431,503 {integer} X-RateLimit-Remaining "Requests remaining in the IP window"
+// @Header 200,400,408,413,429,431,503 {integer} X-RateLimit-Reset "Seconds until the IP window resets"
 // @Header 429 {integer} Retry-After "Seconds to wait before retrying"
 // @Router /api/v1/topics [get]
 func (h *Handler) handleTopics(c fiber.Ctx) error {
@@ -51,6 +52,7 @@ func (h *Handler) handleTopics(c fiber.Ctx) error {
 // @Description Verified mode requires the graph:read scope for GET and HEAD.
 // @Param topic path string true "Topic name with canonical matching"
 // @Success 200 {object} domain.TopicPathResponse
+// @Failure 400 {object} domain.ErrorResponse "Malformed HTTP request"
 // @Failure 401 {object} domain.ErrorResponse "Missing or invalid credentials"
 // @Failure 403 {object} domain.ErrorResponse "Verified access token lacks graph:read"
 // @Header 401,403 {string} WWW-Authenticate "Bearer challenge in verified mode"
@@ -63,9 +65,9 @@ func (h *Handler) handleTopics(c fiber.Ctx) error {
 // @Failure 503 {object} domain.ErrorResponse "Shared storage or access token keys unavailable, or server shutdown"
 // @Header 503 {integer} Retry-After "Seconds to wait before retrying"
 // @Header all {string} X-Request-ID "Resolved request correlation identifier"
-// @Header 200,413,422,429,503 {integer} X-RateLimit-Limit "Maximum requests per IP window"
-// @Header 200,413,422,429,503 {integer} X-RateLimit-Remaining "Requests remaining in the IP window"
-// @Header 200,413,422,429,503 {integer} X-RateLimit-Reset "Seconds until the IP window resets"
+// @Header 200,400,408,413,422,429,431,503 {integer} X-RateLimit-Limit "Maximum requests per IP window"
+// @Header 200,400,408,413,422,429,431,503 {integer} X-RateLimit-Remaining "Requests remaining in the IP window"
+// @Header 200,400,408,413,422,429,431,503 {integer} X-RateLimit-Reset "Seconds until the IP window resets"
 // @Header 429 {integer} Retry-After "Seconds to wait before retrying"
 // @Router /api/v1/topics/{topic}/path [get]
 func (h *Handler) handleTopicPath(c fiber.Ctx) error {

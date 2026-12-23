@@ -3,6 +3,7 @@ package server
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"strconv"
@@ -19,8 +20,8 @@ import (
 	"github.com/Victoroide/axiom-engine/internal/config"
 )
 
-// rejectedRequest is a request that the HTTP parser rejects after it has read
-// the headers, so the middleware still sees the caller.
+// rejectedRequest is a request whose body the HTTP parser rejects. The
+// middleware still sees the caller.
 type rejectedRequest struct {
 	id, framing, code string
 	status            int
@@ -28,6 +29,8 @@ type rejectedRequest struct {
 
 var rejectedRequests = []rejectedRequest{
 	{"oversized", "Content-Length: 65537\r\n\r\n", "payload_too_large", http.StatusRequestEntityTooLarge},
+	{"oversized-chunk", "Transfer-Encoding: chunked\r\n\r\n10001\r\n" + strings.Repeat(" ", 65537) + "\r\n", "payload_too_large", http.StatusRequestEntityTooLarge},
+	{"malformed-chunk", "Transfer-Encoding: chunked\r\n\r\nZ\r\n", "bad_request", http.StatusBadRequest},
 	{"trailer", wireChunkedPlanTrailers("X-Probe", "Range: bytes=0-1\r\n"), "bad_request", http.StatusBadRequest},
 }
 
@@ -122,8 +125,8 @@ func (r rejectedRequest) send(t *testing.T, addr wireAddress, headers http.Heade
 	if retry := resp.Header.Values("Retry-After"); len(retry) != 0 {
 		t.Errorf("%s: Retry-After=%q, want none", r.id, retry)
 	}
-	if status := accessStatus(t, logs.String(), r.id); status != r.status {
-		t.Errorf("%s: access record status=%d, want %d", r.id, status, r.status)
+	if record := accessRecord(t, logs.String(), r.id); record.Status != r.status || record.Method != http.MethodPost || record.Path != wirePlan {
+		t.Errorf("%s: access record=%+v, want POST %s and %d", r.id, record, wirePlan, r.status)
 	}
 	status, class := spanOutcome(t, spans, r.id)
 	if status != int64(r.status) || class != "http_"+strconv.Itoa(r.status) {
@@ -136,12 +139,16 @@ func (r rejectedRequest) send(t *testing.T, addr wireAddress, headers http.Heade
 func assertRejectionMetrics(t *testing.T, addr wireAddress) {
 	t.Helper()
 	metrics := wireMetrics(t, addr)
+	counts := map[int]int{}
 	for _, rejected := range rejectedRequests {
-		if !strings.Contains(metrics, `http_server_requests_total{method="unmatched",route="unmatched",status="`+strconv.Itoa(rejected.status)+`"} 1`+"\n") {
-			t.Errorf("%s: missing count for %d:\n%s", rejected.id, rejected.status, metrics)
+		counts[rejected.status]++
+	}
+	for status, count := range counts {
+		if !strings.Contains(metrics, fmt.Sprintf("http_server_requests_total{method=%q,route=%q,status=\"%d\"} %d\n", http.MethodPost, wirePlan, status, count)) {
+			t.Errorf("missing %d requests with status %d:\n%s", count, status, metrics)
 		}
 	}
-	for _, status := range []string{"401", "403", "429", "503"} {
+	for _, status := range []string{"204", "401", "403", "429", "502", "503"} {
 		if strings.Contains(metrics, `status="`+status+`"`) {
 			t.Errorf("status %s was counted but not sent:\n%s", status, metrics)
 		}
@@ -177,23 +184,29 @@ func spanOutcome(t *testing.T, spans *tracetest.SpanRecorder, requestID string) 
 	return 0, ""
 }
 
-func accessStatus(t *testing.T, logs, requestID string) int {
+type wireAccess struct {
+	Msg          string `json:"msg"`
+	RequestID    string `json:"request_id"`
+	Method       string `json:"method"`
+	Path         string `json:"path"`
+	IP           string `json:"ip"`
+	Status       int    `json:"status"`
+	Disconnected bool   `json:"client_disconnected"`
+}
+
+func accessRecord(t *testing.T, logs, requestID string) wireAccess {
 	t.Helper()
 	for line := range strings.Lines(logs) {
-		var record struct {
-			Msg       string `json:"msg"`
-			RequestID string `json:"request_id"`
-			Status    int    `json:"status"`
-		}
+		var record wireAccess
 		if err := json.Unmarshal([]byte(line), &record); err != nil {
 			t.Fatal(err)
 		}
 		if record.Msg == "http.access" && record.RequestID == requestID {
-			return record.Status
+			return record
 		}
 	}
 	t.Fatalf("no access record for %q: %s", requestID, logs)
-	return 0
+	return wireAccess{}
 }
 
 // wireMetrics returns the request counters of the service.

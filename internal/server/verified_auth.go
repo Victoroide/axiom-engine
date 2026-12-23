@@ -68,15 +68,10 @@ type verifiedAccess struct {
 	verifier  *auth.Verifier
 	limit     fiber.Handler
 	admission *RedisAdmission
-	routes    []fiber.Route
 }
 
 func (a *verifiedAccess) authorize(c fiber.Ctx) error {
-	parserError := parserRejected(c)
-	endpoint := c.Endpoint()
-	if parserError {
-		endpoint = a.rejectedOperation(c)
-	}
+	endpoint := requestRoute(c)
 	if endpoint == nil {
 		return c.Next()
 	}
@@ -84,14 +79,6 @@ func (a *verifiedAccess) authorize(c fiber.Ctx) error {
 	ctx := c.Context()
 	principal, err := a.verifier.Verify(ctx, verifiedBearer(c), scope)
 	unavailable, noKeys := errors.AsType[auth.KeysUnavailableError](err)
-	if parserError {
-		// Charge authorized requests with intact metadata while the parser
-		// retains ownership of the error response.
-		if err != nil || ctx.Err() != nil {
-			return c.Next()
-		}
-		return a.admit(c, principal, true)
-	}
 	switch {
 	case ctx.Err() != nil:
 		return api.WriteRequestCancellation(c, ctx)
@@ -112,35 +99,19 @@ func (a *verifiedAccess) authorize(c fiber.Ctx) error {
 	if len(c.Request().Header.PeekAll("Idempotency-Key")) != 0 {
 		c.Locals(verifiedReplayKey{}, verifiedNamespace(principal))
 	}
-	return a.admit(c, principal, false)
+	return a.admit(c, principal)
 }
 
-func (a *verifiedAccess) admit(c fiber.Ctx, principal auth.Principal, parserError bool) error {
+func (a *verifiedAccess) admit(c fiber.Ctx, principal auth.Principal) error {
 	if a.admission == nil {
 		return a.limit(c)
 	}
 	decision := a.admission.Admit(c.Context(), c.IP(), principal)
-	if parserError {
-		decision.RetryAfter = 0
-		decision.writeHeaders(c)
-		return c.Next()
-	}
 	decision.writeHeaders(c)
 	if decision.Status != fiber.StatusOK {
 		return c.Status(decision.Status).JSON(decision.Refusal)
 	}
 	return c.Next()
-}
-
-func (a *verifiedAccess) rejectedOperation(c fiber.Ctx) *fiber.Route {
-	for i := range a.routes {
-		route := &a.routes[i]
-		methodMatches := route.Method == c.Method() || (c.Method() == fiber.MethodHead && route.Method == fiber.MethodGet)
-		if route.Name != "" && methodMatches && fiber.RoutePatternMatch(c.Path(), route.Path, c.App().Config()) {
-			return route
-		}
-	}
-	return nil
 }
 
 func verifiedBearer(c fiber.Ctx) string {

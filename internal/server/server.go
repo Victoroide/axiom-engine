@@ -6,7 +6,9 @@ import (
 	"crypto/sha256"
 	"crypto/subtle"
 	"errors"
+	"io"
 	"log/slog"
+	"net"
 	"net/http"
 	"net/netip"
 	"regexp"
@@ -116,6 +118,7 @@ func newWithRedisAdmission(cfg config.Config, deps Dependencies, logger *slog.Lo
 		app.Get("/metrics", adaptor.HTTPHandler(recorder.Handler()))
 	}
 	registerAPI(app, cfg, deps, logger, recorder, admission)
+	app.State().Set(routesKey, app.GetRoutes(true))
 	wrapHTTPHandler(app, logger, errorHandler, recorder, cfg.Tracing.Enabled || cfg.LangSmith.Enabled, cfg.VerifiedAuth != nil)
 	if admission != nil {
 		app.Hooks().OnPostShutdown(func(_ error) error { return admission.Close() })
@@ -123,21 +126,14 @@ func newWithRedisAdmission(cfg config.Config, deps Dependencies, logger *slog.Lo
 	return app
 }
 
+// wrapHTTPHandler answers and records the requests that Fiber runs no middleware
+// for, because the router does not know their method.
 func wrapHTTPHandler(app *fiber.App, logger *slog.Logger, errorHandler fiber.ErrorHandler, recorder *metrics.Metrics, tracing, verifiedMode bool) {
 	methods := make(map[string]struct{}, len(app.Config().RequestMethods))
 	for _, method := range app.Config().RequestMethods {
 		methods[method] = struct{}{}
 	}
-	handler := app.Server().Handler
-	app.Server().Handler = func(ctx *fasthttp.RequestCtx) {
-		if verifiedMode && nativeCredentialTrailer(&ctx.Request.Header) {
-			ctx.SetUserValue(credentialTrailerKey{}, true)
-			defer ctx.RemoveUserValue(credentialTrailerKey{})
-		}
-		if _, ok := methods[string(ctx.Method())]; ok {
-			handler(ctx)
-			return
-		}
+	unrouted := func(ctx *fasthttp.RequestCtx, answer func(fiber.Ctx) error) {
 		start := time.Now()
 		c := app.AcquireCtx(ctx)
 		defer app.ReleaseCtx(c)
@@ -153,10 +149,36 @@ func wrapHTTPHandler(app *fiber.App, logger *slog.Logger, errorHandler fiber.Err
 			defer finishRequestTrace(c, span, nil)
 		}
 		setSecurityHeaders(c, securityHeaders)
-		if err := errorHandler(c, fiber.ErrNotImplemented); err != nil {
+		if err := answer(c); err != nil {
 			logger.ErrorContext(c.Context(), "request.failed", "request_id", id, "error_class", "internal_error")
 		}
-		captureHTTP(c).observe(logger, recorder, start, false)
+		captureHTTP(c).observe(logger, recorder, start, clientLeft(c))
+	}
+	server := app.Server()
+	handler, reject := server.Handler, server.ErrorHandler
+	server.Handler = func(ctx *fasthttp.RequestCtx) {
+		if verifiedMode && nativeCredentialTrailer(&ctx.Request.Header) {
+			ctx.SetUserValue(credentialTrailerKey{}, true)
+			defer ctx.RemoveUserValue(credentialTrailerKey{})
+		}
+		if _, ok := methods[string(ctx.Method())]; ok {
+			handler(ctx)
+			return
+		}
+		unrouted(ctx, func(c fiber.Ctx) error { return errorHandler(c, fiber.ErrNotImplemented) })
+	}
+	server.ErrorHandler = func(ctx *fasthttp.RequestCtx, err error) {
+		// Only the client's connection can fail while a request is read. Fiber
+		// answers 502 for that, which would count as a failure of the service.
+		var broken net.Error
+		if errors.As(err, &broken) && !broken.Timeout() {
+			err = io.ErrUnexpectedEOF
+		}
+		if _, ok := methods[string(ctx.Method())]; ok {
+			reject(ctx, err)
+			return
+		}
+		unrouted(ctx, func(fiber.Ctx) error { reject(ctx, err); return nil })
 	}
 }
 
@@ -223,6 +245,9 @@ func newApp(cfg config.Config, errorHandler fiber.ErrorHandler) *fiber.App {
 func useMiddleware(app *fiber.App, cfg config.Config, logger *slog.Logger, errorHandler fiber.ErrorHandler, recorder *metrics.Metrics) {
 	app.Use(func(c fiber.Ctx) error {
 		setRequestContext(c)
+		if status := c.Response().StatusCode(); status >= 400 {
+			c.Locals(parserRejectionKey{}, parserRejection{status: status, route: rejectedRoute(c)})
+		}
 		return c.Next()
 	})
 	app.Use(func(c fiber.Ctx) error {
@@ -243,12 +268,13 @@ func useMiddleware(app *fiber.App, cfg config.Config, logger *slog.Logger, error
 				return handleErr
 			}
 		}
+		keepParserAnswer(c)
 
 		observation := captureHTTP(c)
 		if done := api.StreamCompletion(c); done != nil {
 			go func() { observation.observe(logger, recorder, start, <-done) }()
 		} else {
-			observation.observe(logger, recorder, start, api.ClientDisconnected(c.Context()))
+			observation.observe(logger, recorder, start, clientLeft(c))
 		}
 		return nil
 	})
@@ -264,6 +290,7 @@ func useMiddleware(app *fiber.App, cfg config.Config, logger *slog.Logger, error
 type bridgedRequest interface {
 	requestContext() context.Context
 	requestRejection() int
+	clientLeft() bool
 }
 
 func bridgeRequest(c fiber.Ctx) bridgedRequest {
@@ -282,6 +309,13 @@ func setRequestContext(c fiber.Ctx) {
 	}
 }
 
+// clientLeft reports that the peer closed the connection before the answer. The
+// bridge notes it for a rejected request, whose middleware has a live context.
+func clientLeft(c fiber.Ctx) bool {
+	peer := bridgeRequest(c)
+	return api.ClientDisconnected(c.Context()) || (peer != nil && peer.clientLeft())
+}
+
 type httpObservation struct {
 	ctx         context.Context
 	route       string
@@ -294,9 +328,8 @@ type httpObservation struct {
 
 func captureHTTP(c fiber.Ctx) httpObservation {
 	observation := httpObservation{ctx: c.Context(), route: "unmatched", routeMethod: "unmatched", method: strings.Clone(c.Method()), ip: strings.Clone(c.IP()), requestID: strings.Clone(c.GetRespHeader("X-Request-ID")), status: c.Response().StatusCode()}
-	if endpoint := c.Endpoint(); endpoint != nil {
-		observation.route = endpoint.Path
-		observation.routeMethod = endpoint.Method
+	if route := requestRoute(c); route != nil {
+		observation.route, observation.routeMethod = route.Path, observation.method
 	}
 	return observation
 }
@@ -344,7 +377,7 @@ func registerAPI(app *fiber.App, cfg config.Config, deps Dependencies, logger *s
 		limitConfig.Storage = admission.storage
 		limitConfig.LimiterMiddleware = admission.redisWindow
 	}
-	limit := keepParserAnswer(limiter.New(limitConfig))
+	limit := limiter.New(limitConfig)
 	verified := verifiedAccess{verifier: cfg.VerifiedAuth, limit: limit}
 	if cfg.TenantQuota != nil {
 		verified.admission = admission
@@ -373,9 +406,6 @@ func registerAPI(app *fiber.App, cfg config.Config, deps Dependencies, logger *s
 		replay = api.Idempotency(store, replayNamespace(cfg), logger)
 	}
 	api.NewHandler(reasoning, curriculum, cfg.RequestTimeout, cfg.MaxFailedTopics, cfg.Mastery.MaxTopics, logger).RegisterRoutes(app, replay)
-	if cfg.VerifiedAuth != nil {
-		verified.routes = app.GetRoutes(true)
-	}
 }
 
 // healthHandler provides the legacy liveness alias.
@@ -464,26 +494,55 @@ func newErrorHandler(logger *slog.Logger) fiber.ErrorHandler {
 	}
 }
 
-// parserRejected reports whether the HTTP parser has already rejected the
-// request. The parser seeds its error status before replaying Use middleware
-// and writes the answer when the middleware returns.
-func parserRejected(c fiber.Ctx) bool { return c.Response().StatusCode() >= 400 }
+const routesKey = "routes"
 
-// keepParserAnswer lets limit charge a request that the parser rejected, but
-// discards its refusal. The answer is the parser's, so the records must show
-// that status, and waiting does not make the request acceptable. The trace
-// reads its error type from the body.
-func keepParserAnswer(limit fiber.Handler) fiber.Handler {
-	return func(c fiber.Ctx) error {
-		if !parserRejected(c) {
-			return limit(c)
+type parserRejectionKey struct{}
+
+// parserRejection describes a request that the HTTP parser refused, for example
+// because its body is too large or never arrived. Fiber sets the parser's status,
+// runs the middleware but no route handler, and then writes the parser's answer.
+type parserRejection struct {
+	status int
+	route  *fiber.Route // nil if the request names no route
+}
+
+// rejectedRoute finds the route of a request that the parser refused, because
+// Fiber reports no endpoint for it. A HEAD request uses the route of GET.
+func rejectedRoute(c fiber.Ctx) *fiber.Route {
+	routes, _ := fiber.GetState[[]fiber.Route](c.App().State(), routesKey)
+	for i := range routes {
+		route := &routes[i]
+		methodMatches := route.Method == c.Method() || (c.Method() == fiber.MethodHead && route.Method == fiber.MethodGet)
+		if methodMatches && fiber.RoutePatternMatch(c.Path(), route.Path, c.App().Config()) {
+			return route
 		}
-		status := c.Response().StatusCode()
-		err := limit(c)
-		c.Status(status).Response().Header.Del(fiber.HeaderRetryAfter)
-		c.Response().ResetBody()
-		return err
 	}
+	return nil
+}
+
+// requestRoute returns the route that the request names, or nil.
+func requestRoute(c fiber.Ctx) *fiber.Route {
+	if endpoint := c.Endpoint(); endpoint != nil {
+		return endpoint
+	}
+	rejection, _ := c.Locals(parserRejectionKey{}).(parserRejection)
+	return rejection.route
+}
+
+// keepParserAnswer discards what the middleware answered to a request that the
+// parser refused, such as a 401 or 429. The middleware checks and charges the
+// caller as always, but the client gets the parser's answer, so the records must
+// show that status. Neither waiting nor another token makes the request
+// acceptable. The trace reads its error type from the body.
+func keepParserAnswer(c fiber.Ctx) {
+	rejection, rejected := c.Locals(parserRejectionKey{}).(parserRejection)
+	if !rejected {
+		return
+	}
+	response := c.Status(rejection.status).Response()
+	response.Header.Del(fiber.HeaderRetryAfter)
+	response.Header.Del(fiber.HeaderWWWAuthenticate)
+	response.ResetBody()
 }
 
 func rateLimitKey(c fiber.Ctx) string {

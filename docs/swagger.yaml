@@ -577,6 +577,15 @@ paths:
           description: Request not read within the 10 s read timeout, or canceled
             by the client
           headers:
+            X-RateLimit-Limit:
+              description: Maximum requests per IP window
+              type: integer
+            X-RateLimit-Remaining:
+              description: Requests remaining in the IP window
+              type: integer
+            X-RateLimit-Reset:
+              description: Seconds until the IP window resets
+              type: integer
             X-Request-ID:
               description: Resolved request correlation identifier
               type: string
@@ -677,6 +686,15 @@ paths:
         "431":
           description: Request headers exceed the server limit
           headers:
+            X-RateLimit-Limit:
+              description: Maximum requests per IP window
+              type: integer
+            X-RateLimit-Remaining:
+              description: Requests remaining in the IP window
+              type: integer
+            X-RateLimit-Reset:
+              description: Seconds until the IP window resets
+              type: integer
             X-Request-ID:
               description: Resolved request correlation identifier
               type: string
@@ -830,6 +848,15 @@ paths:
           description: Request not read within the 10 s read timeout, or canceled
             by the client
           headers:
+            X-RateLimit-Limit:
+              description: Maximum requests per IP window
+              type: integer
+            X-RateLimit-Remaining:
+              description: Requests remaining in the IP window
+              type: integer
+            X-RateLimit-Reset:
+              description: Seconds until the IP window resets
+              type: integer
             X-Request-ID:
               description: Resolved request correlation identifier
               type: string
@@ -910,6 +937,15 @@ paths:
         "431":
           description: Request Header Fields Too Large
           headers:
+            X-RateLimit-Limit:
+              description: Maximum requests per IP window
+              type: integer
+            X-RateLimit-Remaining:
+              description: Requests remaining in the IP window
+              type: integer
+            X-RateLimit-Reset:
+              description: Seconds until the IP window resets
+              type: integer
             X-Request-ID:
               description: Resolved request correlation identifier
               type: string
@@ -1012,6 +1048,23 @@ paths:
               type: string
           schema:
             $ref: '#/definitions/domain.TopicsResponse'
+        "400":
+          description: Malformed HTTP request
+          headers:
+            X-RateLimit-Limit:
+              description: Maximum requests per IP window
+              type: integer
+            X-RateLimit-Remaining:
+              description: Requests remaining in the IP window
+              type: integer
+            X-RateLimit-Reset:
+              description: Seconds until the IP window resets
+              type: integer
+            X-Request-ID:
+              description: Resolved request correlation identifier
+              type: string
+          schema:
+            $ref: '#/definitions/domain.ErrorResponse'
         "401":
           description: Missing or invalid credentials
           headers:
@@ -1038,6 +1091,15 @@ paths:
           description: Request not read within the 10 s read timeout, or canceled
             by the client
           headers:
+            X-RateLimit-Limit:
+              description: Maximum requests per IP window
+              type: integer
+            X-RateLimit-Remaining:
+              description: Requests remaining in the IP window
+              type: integer
+            X-RateLimit-Reset:
+              description: Seconds until the IP window resets
+              type: integer
             X-Request-ID:
               description: Resolved request correlation identifier
               type: string
@@ -1083,6 +1145,15 @@ paths:
         "431":
           description: Request Header Fields Too Large
           headers:
+            X-RateLimit-Limit:
+              description: Maximum requests per IP window
+              type: integer
+            X-RateLimit-Remaining:
+              description: Requests remaining in the IP window
+              type: integer
+            X-RateLimit-Reset:
+              description: Seconds until the IP window resets
+              type: integer
             X-Request-ID:
               description: Resolved request correlation identifier
               type: string
@@ -1153,6 +1224,23 @@ paths:
               type: string
           schema:
             $ref: '#/definitions/domain.TopicPathResponse'
+        "400":
+          description: Malformed HTTP request
+          headers:
+            X-RateLimit-Limit:
+              description: Maximum requests per IP window
+              type: integer
+            X-RateLimit-Remaining:
+              description: Requests remaining in the IP window
+              type: integer
+            X-RateLimit-Reset:
+              description: Seconds until the IP window resets
+              type: integer
+            X-Request-ID:
+              description: Resolved request correlation identifier
+              type: string
+          schema:
+            $ref: '#/definitions/domain.ErrorResponse'
         "401":
           description: Missing or invalid credentials
           headers:
@@ -1179,6 +1267,15 @@ paths:
           description: Request not read within the 10 s read timeout, or canceled
             by the client
           headers:
+            X-RateLimit-Limit:
+              description: Maximum requests per IP window
+              type: integer
+            X-RateLimit-Remaining:
+              description: Requests remaining in the IP window
+              type: integer
+            X-RateLimit-Reset:
+              description: Seconds until the IP window resets
+              type: integer
             X-Request-ID:
               description: Resolved request correlation identifier
               type: string
@@ -1241,6 +1338,15 @@ paths:
         "431":
           description: Request Header Fields Too Large
           headers:
+            X-RateLimit-Limit:
+              description: Maximum requests per IP window
+              type: integer
+            X-RateLimit-Remaining:
+              description: Requests remaining in the IP window
+              type: integer
+            X-RateLimit-Reset:
+              description: Seconds until the IP window resets
+              type: integer
             X-Request-ID:
               description: Resolved request correlation identifier
               type: string
@@ -1362,6 +1468,15 @@ paths:
           description: Request not read within the 10 s read timeout, or canceled
             by the client
           headers:
+            X-RateLimit-Limit:
+              description: Maximum requests per IP window
+              type: integer
+            X-RateLimit-Remaining:
+              description: Requests remaining in the IP window
+              type: integer
+            X-RateLimit-Reset:
+              description: Seconds until the IP window resets
+              type: integer
             X-Request-ID:
               description: Resolved request correlation identifier
               type: string
@@ -1441,6 +1556,15 @@ paths:
         "431":
           description: Request headers exceed the server limit
           headers:
+            X-RateLimit-Limit:
+              description: Maximum requests per IP window
+              type: integer
+            X-RateLimit-Remaining:
+              description: Requests remaining in the IP window
+              type: integer
+            X-RateLimit-Reset:
+              description: Seconds until the IP window resets
+              type: integer
             X-Request-ID:
               description: Resolved request correlation identifier
               type: string
@@ -1563,6 +1687,15 @@ paths:
           description: Request not read within the 10 s read timeout, or canceled
             by the client
           headers:
+            X-RateLimit-Limit:
+              description: Maximum requests per IP window
+              type: integer
+            X-RateLimit-Remaining:
+              description: Requests remaining in the IP window
+              type: integer
+            X-RateLimit-Reset:
+              description: Seconds until the IP window resets
+              type: integer
             X-Request-ID:
               description: Resolved request correlation identifier
               type: string
@@ -1642,6 +1775,15 @@ paths:
         "431":
           description: Request headers exceed the server limit
           headers:
+            X-RateLimit-Limit:
+              description: Maximum requests per IP window
+              type: integer
+            X-RateLimit-Remaining:
+              description: Requests remaining in the IP window
+              type: integer
+            X-RateLimit-Reset:
+              description: Seconds until the IP window resets
+              type: integer
             X-Request-ID:
               description: Resolved request correlation identifier
               type: string
@@ -1776,6 +1918,15 @@ paths:
           description: Request not read within the 10 s read timeout, or canceled
             by the client
           headers:
+            X-RateLimit-Limit:
+              description: Maximum requests per IP window
+              type: integer
+            X-RateLimit-Remaining:
+              description: Requests remaining in the IP window
+              type: integer
+            X-RateLimit-Reset:
+              description: Seconds until the IP window resets
+              type: integer
             X-Request-ID:
               description: Resolved request correlation identifier
               type: string
@@ -1838,6 +1989,15 @@ paths:
         "431":
           description: Request headers exceed the server limit
           headers:
+            X-RateLimit-Limit:
+              description: Maximum requests per IP window
+              type: integer
+            X-RateLimit-Remaining:
+              description: Requests remaining in the IP window
+              type: integer
+            X-RateLimit-Reset:
+              description: Seconds until the IP window resets
+              type: integer
             X-Request-ID:
               description: Resolved request correlation identifier
               type: string

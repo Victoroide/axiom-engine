@@ -154,7 +154,8 @@ func TestWireVerifiedParserQuota(t *testing.T) {
 				{"wrong method", "/api/v1/topics", plan, "Content-Length: 65537\r\n\r\n", "parser-test", http.StatusRequestEntityTooLarge, false},
 				{"unknown operation", wirePlan + "/extra", plan, "Content-Length: 65537\r\n\r\n", "parser-test", http.StatusRequestEntityTooLarge, false},
 				{"forbidden credential declaration", wirePlan, plan, "Transfer-Encoding: chunked\r\nTrailer: Authorization\r\n\r\n", "", http.StatusBadRequest, false},
-				{"discarded metadata", wirePlan, plan, "Transfer-Encoding: chunked\r\n\r\nZ\r\n", "", http.StatusBadRequest, false},
+				{"malformed chunk", wirePlan, plan, "Transfer-Encoding: chunked\r\n\r\nZ\r\n", "parser-test", http.StatusBadRequest, true},
+				{"malformed chunk without scope", wirePlan, graph, "Transfer-Encoding: chunked\r\n\r\nZ\r\n", "parser-test", http.StatusBadRequest, false},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					cfg := base

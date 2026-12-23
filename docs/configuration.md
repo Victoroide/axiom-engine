@@ -408,13 +408,12 @@ With `net-http`, a client disconnect cancels the request ([Go request context do
 ### Responses written by the application
 
 - Both listeners return the application JSON envelope for an oversized body (413) or a body read timeout (408).
-- A payload read failure discards request metadata and leaves quota available.
-- A declared length over the limit or a rejected HTTP/1 chunk trailer retains the parsed headers and follows the normal quota policy.
+- A request whose body cannot be read keeps its headers: a body over the limit, a malformed chunk or trailer, a read timeout, or a connection that ends early. The answer has the request ID of the client, the records name the route, and the normal quota policy applies.
 - Both listeners return 400 for malformed trailers and for received trailer fields that Fiber disallows. Oversized and stalled trailers return 431 and 408 respectively.
 - A prohibited trailer name in an initial HTTP/1 `Trailer` header is rejected before the body is read. When the declaration reaches application error handling, the response is JSON 400 with a generated request ID and quota remains available.
 - Fiber also uses the application envelope for malformed or oversized HTTP headers and incomplete headers that time out.
 
-In verified mode, a parser rejection with intact headers charges the IP budget only when the method and path identify a protected operation and the credential grants its scope. The parser status still determines the response.
+The service checks the caller of such a request as always. In verified mode, it charges the address and the tenant only when the method and path name a protected operation and the token grants its scope; in shared mode, it charges the address only when the internal token is valid. The answer, the access record and the metrics keep the status of the parser, also when the caller has no valid token or no quota left.
 
 ### Responses sent before the application runs
 

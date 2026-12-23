@@ -7,7 +7,6 @@ import (
 	"io"
 	"net"
 	"net/http"
-	"net/textproto"
 	"strconv"
 	"strings"
 	"sync"
@@ -58,10 +57,12 @@ type httpPeer struct {
 	incoming      context.Context
 	socket        *httpReadConn
 	rejection     int
+	left          bool
 }
 
 func (p *httpPeer) requestContext() context.Context { return p.incoming }
 func (p *httpPeer) requestRejection() int           { return p.rejection }
+func (p *httpPeer) clientLeft() bool                { return p.left }
 func (p *httpPeer) LocalAddr() net.Addr             { return p.local }
 func (p *httpPeer) RemoteAddr() net.Addr            { return p.remote }
 func (*httpPeer) Read([]byte) (int, error)          { return 0, io.ErrClosedPipe }
@@ -169,31 +170,25 @@ func (h *httpBridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Connection", "close")
 		}
 		timedOut := httpBodyTimedOut(err)
-		var trailerStatus int
-		var socketErr error
 		if r.ProtoMajor == 1 && r.ContentLength < 0 && !timedOut {
-			socketErr = socket.readErrorSince(before)
-			trailerStatus = http1TrailerStatus(err, socketErr)
-		}
-		if r.ContentLength <= h.limit && trailerStatus == 0 {
-			// Fiber clears request metadata when payload parsing fails. The
-			// declared length check and trailer parsing retain the headers.
-			req.Reset()
-		}
-		timedOut = timedOut || trailerStatus == http.StatusRequestTimeout
-		if timedOut || (trailerStatus != 0 && socketErr != nil) {
-			// net/http cancels on socket read errors, including server
-			// deadlines. Trailer error middleware needs a live context.
-			exchange.peer.incoming = context.WithoutCancel(r.Context())
+			status := http1TrailerStatus(err, socket.readErrorSince(before))
+			timedOut = status == http.StatusRequestTimeout
+			if status == http.StatusRequestHeaderFieldsTooLarge {
+				// Fiber can recognize its own buffer error type. Carry the
+				// equivalent status from net/http through middleware replay.
+				exchange.peer.rejection = status
+			}
 		}
 		if timedOut {
 			err = fasthttp.ErrTimeout
+		} else {
+			exchange.peer.left = api.ClientDisconnected(r.Context())
 		}
-		if trailerStatus == http.StatusRequestHeaderFieldsTooLarge {
-			// Fiber can recognize its own buffer error type. Carry the
-			// equivalent status from net/http through middleware replay.
-			exchange.peer.rejection = trailerStatus
-		}
+		// net/http cancels the request when it cannot read from the socket, also
+		// at the server's own deadline. The middleware still checks the caller
+		// and charges the request, as it does for a request that Fiber reads.
+		exchange.peer.incoming = context.WithoutCancel(r.Context())
+		req.ResetBody()
 		h.reject(fctx, err)
 	} else {
 		if len(r.Trailer.Values("X-Internal-Token")) != 0 || len(r.Trailer.Values("Authorization")) != 0 {
@@ -262,30 +257,21 @@ func validateHTTP1Trailers(trailers http.Header, declarations []string) error {
 	return nil
 }
 
-// http1TrailerStatus classifies trailer parsing and validation errors.
-// The chunk payload reader returns different framing errors and preserves a
-// socket timeout. Trailer lookahead replaces a socket error with a framing
-// error, so consult the underlying read before classifying a full buffer.
+// http1TrailerStatus returns the status for a trailer that did not arrive in
+// time or is too large, and 0 for any other body error, which Fiber answers with
+// 400. Trailer lookahead replaces a socket error with a framing error, so consult
+// the underlying read before classifying a full buffer.
 func http1TrailerStatus(err, socketErr error) int {
-	if errors.Is(err, fasthttp.ErrBadTrailer) {
-		return http.StatusBadRequest
-	}
 	switch err.Error() {
 	case "http: unexpected EOF reading trailer", "http: suspiciously long trailer after chunked body":
-		switch {
-		case httpBodyTimedOut(socketErr):
+		if httpBodyTimedOut(socketErr) {
 			return http.StatusRequestTimeout
-		case socketErr != nil || err.Error() == "http: unexpected EOF reading trailer":
-			return http.StatusBadRequest
-		default:
+		}
+		if socketErr == nil && err.Error() == "http: suspiciously long trailer after chunked body" {
 			return http.StatusRequestHeaderFieldsTooLarge
 		}
 	case "message too large":
 		return http.StatusRequestHeaderFieldsTooLarge
-	}
-	var malformed textproto.ProtocolError
-	if errors.As(err, &malformed) {
-		return http.StatusBadRequest
 	}
 	return 0
 }

@@ -69,7 +69,7 @@ func startRequestTrace(c fiber.Ctx) trace.Span {
 
 func finishRequestTrace(c fiber.Ctx, span trace.Span, err error) {
 	route := "unmatched"
-	if endpoint := c.Endpoint(); endpoint != nil {
+	if endpoint := requestRoute(c); endpoint != nil {
 		route = endpoint.Path
 	}
 	status := c.Response().StatusCode()

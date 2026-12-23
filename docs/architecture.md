@@ -273,7 +273,8 @@ The service exposes these Prometheus metrics:
   - `route` is the parameterized Fiber route template, for example `/api/v1/tutor/student/:student_id/cognitive-graph`.
   - `method` is the registered HTTP method or `unmatched`.
   - `status` is the numeric HTTP response status code.
-  - Requests that match no route (404, 405, 501) are counted under the fixed labels `route="unmatched"` and `method="unmatched"`. Raw paths never become labels.
+  - Requests that match no route (404, 405, 501), and requests whose headers cannot be read (400, 408, 431), are counted under the fixed labels `route="unmatched"` and `method="unmatched"`. Raw paths never become labels.
+  - A request whose body cannot be read (400, 408, 413, 431) counts under its route.
   - With `mcp-http`, `route` is `/mcp`, `metadata` or `unmatched`. For the first two, `method` is a standard HTTP method, or `_OTHER` for any other name.
   - With `mcp-http`, a request with a refused `Host` or `Origin` counts as `unmatched` with status 403, even when its path is `/mcp`. If browser clients are missing under `/mcp`, check `MCP_ALLOWED_ORIGINS`.
   - With `mcp-http`, a request can end before a status is written, usually because the client left. The access record and the counter then both use 408 for a client that left, 503 for a drain that reached its deadline, and 200 otherwise.

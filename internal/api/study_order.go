@@ -31,9 +31,9 @@ import (
 // @Failure 503 {object} domain.ErrorResponse "Shared storage or access token keys unavailable, or server shutdown"
 // @Header 503 {integer} Retry-After "Seconds to wait before retrying"
 // @Header all {string} X-Request-ID "Resolved request correlation identifier"
-// @Header 200,400,413,415,422,429,503 {integer} X-RateLimit-Limit "Maximum requests per IP window"
-// @Header 200,400,413,415,422,429,503 {integer} X-RateLimit-Remaining "Requests remaining in the IP window"
-// @Header 200,400,413,415,422,429,503 {integer} X-RateLimit-Reset "Seconds until the IP window resets"
+// @Header 200,400,408,413,415,422,429,431,503 {integer} X-RateLimit-Limit "Maximum requests per IP window"
+// @Header 200,400,408,413,415,422,429,431,503 {integer} X-RateLimit-Remaining "Requests remaining in the IP window"
+// @Header 200,400,408,413,415,422,429,431,503 {integer} X-RateLimit-Reset "Seconds until the IP window resets"
 // @Header 429 {integer} Retry-After "Seconds to wait before retrying"
 // @Router /api/v1/topics/order [post]
 func (h *Handler) handleStudyOrder(c fiber.Ctx) error {

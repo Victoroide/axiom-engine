@@ -145,6 +145,18 @@ const docTemplate = `{
                             "$ref": "#/definitions/domain.ErrorResponse"
                         },
                         "headers": {
+                            "X-RateLimit-Limit": {
+                                "type": "integer",
+                                "description": "Maximum requests per IP window"
+                            },
+                            "X-RateLimit-Remaining": {
+                                "type": "integer",
+                                "description": "Requests remaining in the IP window"
+                            },
+                            "X-RateLimit-Reset": {
+                                "type": "integer",
+                                "description": "Seconds until the IP window resets"
+                            },
                             "X-Request-ID": {
                                 "type": "string",
                                 "description": "Resolved request correlation identifier"
@@ -285,6 +297,18 @@ const docTemplate = `{
                             "$ref": "#/definitions/domain.ErrorResponse"
                         },
                         "headers": {
+                            "X-RateLimit-Limit": {
+                                "type": "integer",
+                                "description": "Maximum requests per IP window"
+                            },
+                            "X-RateLimit-Remaining": {
+                                "type": "integer",
+                                "description": "Requests remaining in the IP window"
+                            },
+                            "X-RateLimit-Reset": {
+                                "type": "integer",
+                                "description": "Seconds until the IP window resets"
+                            },
                             "X-Request-ID": {
                                 "type": "string",
                                 "description": "Resolved request correlation identifier"
@@ -503,6 +527,18 @@ const docTemplate = `{
                             "$ref": "#/definitions/domain.ErrorResponse"
                         },
                         "headers": {
+                            "X-RateLimit-Limit": {
+                                "type": "integer",
+                                "description": "Maximum requests per IP window"
+                            },
+                            "X-RateLimit-Remaining": {
+                                "type": "integer",
+                                "description": "Requests remaining in the IP window"
+                            },
+                            "X-RateLimit-Reset": {
+                                "type": "integer",
+                                "description": "Seconds until the IP window resets"
+                            },
                             "X-Request-ID": {
                                 "type": "string",
                                 "description": "Resolved request correlation identifier"
@@ -615,6 +651,18 @@ const docTemplate = `{
                             "$ref": "#/definitions/domain.ErrorResponse"
                         },
                         "headers": {
+                            "X-RateLimit-Limit": {
+                                "type": "integer",
+                                "description": "Maximum requests per IP window"
+                            },
+                            "X-RateLimit-Remaining": {
+                                "type": "integer",
+                                "description": "Requests remaining in the IP window"
+                            },
+                            "X-RateLimit-Reset": {
+                                "type": "integer",
+                                "description": "Seconds until the IP window resets"
+                            },
                             "X-Request-ID": {
                                 "type": "string",
                                 "description": "Resolved request correlation identifier"
@@ -763,6 +811,30 @@ const docTemplate = `{
                             }
                         }
                     },
+                    "400": {
+                        "description": "Malformed HTTP request",
+                        "schema": {
+                            "$ref": "#/definitions/domain.ErrorResponse"
+                        },
+                        "headers": {
+                            "X-RateLimit-Limit": {
+                                "type": "integer",
+                                "description": "Maximum requests per IP window"
+                            },
+                            "X-RateLimit-Remaining": {
+                                "type": "integer",
+                                "description": "Requests remaining in the IP window"
+                            },
+                            "X-RateLimit-Reset": {
+                                "type": "integer",
+                                "description": "Seconds until the IP window resets"
+                            },
+                            "X-Request-ID": {
+                                "type": "string",
+                                "description": "Resolved request correlation identifier"
+                            }
+                        }
+                    },
                     "401": {
                         "description": "Missing or invalid credentials",
                         "schema": {
@@ -801,6 +873,18 @@ const docTemplate = `{
                             "$ref": "#/definitions/domain.ErrorResponse"
                         },
                         "headers": {
+                            "X-RateLimit-Limit": {
+                                "type": "integer",
+                                "description": "Maximum requests per IP window"
+                            },
+                            "X-RateLimit-Remaining": {
+                                "type": "integer",
+                                "description": "Requests remaining in the IP window"
+                            },
+                            "X-RateLimit-Reset": {
+                                "type": "integer",
+                                "description": "Seconds until the IP window resets"
+                            },
                             "X-Request-ID": {
                                 "type": "string",
                                 "description": "Resolved request correlation identifier"
@@ -865,6 +949,18 @@ const docTemplate = `{
                             "$ref": "#/definitions/domain.ErrorResponse"
                         },
                         "headers": {
+                            "X-RateLimit-Limit": {
+                                "type": "integer",
+                                "description": "Maximum requests per IP window"
+                            },
+                            "X-RateLimit-Remaining": {
+                                "type": "integer",
+                                "description": "Requests remaining in the IP window"
+                            },
+                            "X-RateLimit-Reset": {
+                                "type": "integer",
+                                "description": "Seconds until the IP window resets"
+                            },
                             "X-Request-ID": {
                                 "type": "string",
                                 "description": "Resolved request correlation identifier"
@@ -1034,6 +1130,18 @@ const docTemplate = `{
                             "$ref": "#/definitions/domain.ErrorResponse"
                         },
                         "headers": {
+                            "X-RateLimit-Limit": {
+                                "type": "integer",
+                                "description": "Maximum requests per IP window"
+                            },
+                            "X-RateLimit-Remaining": {
+                                "type": "integer",
+                                "description": "Requests remaining in the IP window"
+                            },
+                            "X-RateLimit-Reset": {
+                                "type": "integer",
+                                "description": "Seconds until the IP window resets"
+                            },
                             "X-Request-ID": {
                                 "type": "string",
                                 "description": "Resolved request correlation identifier"
@@ -1146,6 +1254,18 @@ const docTemplate = `{
                             "$ref": "#/definitions/domain.ErrorResponse"
                         },
                         "headers": {
+                            "X-RateLimit-Limit": {
+                                "type": "integer",
+                                "description": "Maximum requests per IP window"
+                            },
+                            "X-RateLimit-Remaining": {
+                                "type": "integer",
+                                "description": "Requests remaining in the IP window"
+                            },
+                            "X-RateLimit-Reset": {
+                                "type": "integer",
+                                "description": "Seconds until the IP window resets"
+                            },
                             "X-Request-ID": {
                                 "type": "string",
                                 "description": "Resolved request correlation identifier"
@@ -1315,6 +1435,18 @@ const docTemplate = `{
                             "$ref": "#/definitions/domain.ErrorResponse"
                         },
                         "headers": {
+                            "X-RateLimit-Limit": {
+                                "type": "integer",
+                                "description": "Maximum requests per IP window"
+                            },
+                            "X-RateLimit-Remaining": {
+                                "type": "integer",
+                                "description": "Requests remaining in the IP window"
+                            },
+                            "X-RateLimit-Reset": {
+                                "type": "integer",
+                                "description": "Seconds until the IP window resets"
+                            },
                             "X-Request-ID": {
                                 "type": "string",
                                 "description": "Resolved request correlation identifier"
@@ -1427,6 +1559,18 @@ const docTemplate = `{
                             "$ref": "#/definitions/domain.ErrorResponse"
                         },
                         "headers": {
+                            "X-RateLimit-Limit": {
+                                "type": "integer",
+                                "description": "Maximum requests per IP window"
+                            },
+                            "X-RateLimit-Remaining": {
+                                "type": "integer",
+                                "description": "Requests remaining in the IP window"
+                            },
+                            "X-RateLimit-Reset": {
+                                "type": "integer",
+                                "description": "Seconds until the IP window resets"
+                            },
                             "X-Request-ID": {
                                 "type": "string",
                                 "description": "Resolved request correlation identifier"
@@ -1529,6 +1673,30 @@ const docTemplate = `{
                             }
                         }
                     },
+                    "400": {
+                        "description": "Malformed HTTP request",
+                        "schema": {
+                            "$ref": "#/definitions/domain.ErrorResponse"
+                        },
+                        "headers": {
+                            "X-RateLimit-Limit": {
+                                "type": "integer",
+                                "description": "Maximum requests per IP window"
+                            },
+                            "X-RateLimit-Remaining": {
+                                "type": "integer",
+                                "description": "Requests remaining in the IP window"
+                            },
+                            "X-RateLimit-Reset": {
+                                "type": "integer",
+                                "description": "Seconds until the IP window resets"
+                            },
+                            "X-Request-ID": {
+                                "type": "string",
+                                "description": "Resolved request correlation identifier"
+                            }
+                        }
+                    },
                     "401": {
                         "description": "Missing or invalid credentials",
                         "schema": {
@@ -1567,6 +1735,18 @@ const docTemplate = `{
                             "$ref": "#/definitions/domain.ErrorResponse"
                         },
                         "headers": {
+                            "X-RateLimit-Limit": {
+                                "type": "integer",
+                                "description": "Maximum requests per IP window"
+                            },
+                            "X-RateLimit-Remaining": {
+                                "type": "integer",
+                                "description": "Requests remaining in the IP window"
+                            },
+                            "X-RateLimit-Reset": {
+                                "type": "integer",
+                                "description": "Seconds until the IP window resets"
+                            },
                             "X-Request-ID": {
                                 "type": "string",
                                 "description": "Resolved request correlation identifier"
@@ -1655,6 +1835,18 @@ const docTemplate = `{
                             "$ref": "#/definitions/domain.ErrorResponse"
                         },
                         "headers": {
+                            "X-RateLimit-Limit": {
+                                "type": "integer",
+                                "description": "Maximum requests per IP window"
+                            },
+                            "X-RateLimit-Remaining": {
+                                "type": "integer",
+                                "description": "Requests remaining in the IP window"
+                            },
+                            "X-RateLimit-Reset": {
+                                "type": "integer",
+                                "description": "Seconds until the IP window resets"
+                            },
                             "X-Request-ID": {
                                 "type": "string",
                                 "description": "Resolved request correlation identifier"
@@ -1845,6 +2037,18 @@ const docTemplate = `{
                             "$ref": "#/definitions/domain.ErrorResponse"
                         },
                         "headers": {
+                            "X-RateLimit-Limit": {
+                                "type": "integer",
+                                "description": "Maximum requests per IP window"
+                            },
+                            "X-RateLimit-Remaining": {
+                                "type": "integer",
+                                "description": "Requests remaining in the IP window"
+                            },
+                            "X-RateLimit-Reset": {
+                                "type": "integer",
+                                "description": "Seconds until the IP window resets"
+                            },
                             "X-Request-ID": {
                                 "type": "string",
                                 "description": "Resolved request correlation identifier"
@@ -1933,6 +2137,18 @@ const docTemplate = `{
                             "$ref": "#/definitions/domain.ErrorResponse"
                         },
                         "headers": {
+                            "X-RateLimit-Limit": {
+                                "type": "integer",
+                                "description": "Maximum requests per IP window"
+                            },
+                            "X-RateLimit-Remaining": {
+                                "type": "integer",
+                                "description": "Requests remaining in the IP window"
+                            },
+                            "X-RateLimit-Reset": {
+                                "type": "integer",
+                                "description": "Seconds until the IP window resets"
+                            },
                             "X-Request-ID": {
                                 "type": "string",
                                 "description": "Resolved request correlation identifier"
