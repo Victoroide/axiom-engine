@@ -237,7 +237,12 @@ func numericDate(raw jsontext.Value) (time.Time, bool) {
 	return time.Unix(seconds, 0), true
 }
 
+// tokenScopes returns nil for a malformed claim. A token without the claim, or
+// with an empty one, is valid and has no scopes.
 func tokenScopes(raw jsontext.Value) map[string]struct{} {
+	if raw == nil || string(raw) == `""` {
+		return map[string]struct{}{}
+	}
 	list := stringValue(raw)
 	if len(list) > maxScopes*(maxScopeBytes+1)-1 {
 		return nil

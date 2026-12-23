@@ -209,7 +209,7 @@ Use `axiom-server-launch` for extracted archives. It disables the public and int
 
 Use the startup record's `auth` field to confirm the HTTP mode. Shared mode reports `token` or `token+previous`. Verified mode reports `verified`. [Shared-token rotation](deployment.md#token-rotation) · [Verified access tokens](deployment.md#verified-access-tokens)
 
-For a verified HTTP 401, check that the client sends one Bearer header, that the issuer and audience match the configured values, and that the key ID, signing algorithm and expiration are valid. If the issuer published the signing key recently, look for `auth.key_refresh_failed` too, because a failed refresh can leave the cached set without that key. A 403 indicates a verified access token that lacks the operation's required scope. [Route scopes](api.md#verified-mode)
+For a verified HTTP 401, first check that the token header has the `typ` `at+jwt`, because nothing in the log shows it. Then check that the client sends one Bearer header and that the token meets the other [access token requirements](configuration.md#access-token-requirements). If the issuer published the signing key recently, look for `auth.key_refresh_failed` too, because a failed refresh can leave the cached set without that key. A 403 indicates a verified access token that lacks the operation's required scope. [Route scopes](api.md#verified-mode)
 
 An HTTP 503 with details `access token keys temporarily unavailable` means that the service has no unexpired key set, so it checked no token. Look for `auth.key_refresh_failed` and use its `error_class`:
 - `timeout` or `connection`: confirm the service can reach the host in `AXIOM_AUTH_JWKS_URL` over HTTPS and trusts its certificate.
@@ -242,7 +242,7 @@ An access record holds the request ID, HTTP method, route (`/mcp`, `metadata` or
 | 429 | The client IP budget or the issuer and tenant budget is spent. See the notes below. |
 | 503 | Redis could not decide (`storage.failed`), the token could not be checked (`auth.key_refresh_failed`), or the process is draining. Retry after `Retry-After`. |
 
-- For `invalid_token`, check that the audience is exactly `MCP_PUBLIC_URL` and not the API audience. Then check the issuer, key ID, algorithm and expiry. [HTTP authentication](#http-authentication)
+- For `invalid_token`, first check that the token header has the `typ` `at+jwt`, then that the audience is exactly `MCP_PUBLIC_URL` and not the API audience. Continue with the other steps for a 401. [HTTP authentication](#http-authentication)
 - A tenant denial (429) carries `X-RateLimit-*` headers for the IP budget. See [HTTP Rate-Limit Storage](#http-rate-limit-storage).
 
 Quota use:
