@@ -448,7 +448,7 @@ A missing or mismatched BAML CFFI native library aborts during package initializ
 
 When the service starts successfully, it emits `server.started` and `server.listening`, in that order, before it serves requests (subject to `LOG_LEVEL`). With curriculum reload enabled, a `graph.reload` record reports the initial revision before these records.
 
-1. `server.started`: reports operational settings and graph metadata while omitting sensitive tokens and secret material. `axiom-server mcp` writes it without `port`, `auth`, `swagger_enabled`, `metrics_enabled`, `rate_limit_max`, `rate_limit_window`, `shutdown_drain_delay`, `cors_origins_count` and `trusted_proxies_count`, which it ignores. Fields include:
+1. `server.started`: reports operational settings and graph metadata while omitting sensitive tokens and secret material. `axiom-server mcp` writes it without `port`, `auth`, `swagger_enabled`, `metrics_enabled`, `rate_limit_max`, `rate_limit_window`, `shutdown_drain_delay`, `cors_origins_count` and `trusted_proxies_count`, which it ignores. `axiom-server mcp-http` writes it without `port`, `swagger_enabled`, `shutdown_drain_delay` and `cors_origins_count`, which it ignores. There `auth` is always `verified`, and `metrics_enabled` is `true` only when `MCP_METRICS_ADDR` serves metrics. It holds no address, host or key. After it, `mcp-http` writes `mcp.listening` instead of `server.listening`. Fields include:
    - `port`: HTTP listener port string.
    - `auth`: authentication configuration (`token`, `token+previous`, `verified` or `disabled`).
    - `llm_provider`: configured reasoning model provider (`aws-bedrock`, `openai`, `anthropic`, `google-ai`, `ollama`, or `openai-generic`).
