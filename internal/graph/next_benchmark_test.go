@@ -72,6 +72,7 @@ func BenchmarkStudyOrderAtLimits(b *testing.B) {
 	}{
 		{"the first topic requires all others", names[:1], len(names)},
 		{"ten targets", names[:10], len(names)},
+		{"500 targets", names[:500], len(names)},
 	} {
 		b.Run(tc.name, func(b *testing.B) {
 			b.ReportAllocs()

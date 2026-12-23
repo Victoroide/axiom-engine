@@ -408,7 +408,7 @@ func registerAPI(app *fiber.App, cfg config.Config, deps Dependencies, logger *s
 		}
 		replay = api.Idempotency(store, replayNamespace(cfg), logger)
 	}
-	api.NewHandler(reasoning, curriculum, cfg.RequestTimeout, cfg.MaxFailedTopics, cfg.Mastery.MaxTopics, logger).RegisterRoutes(app, replay)
+	api.NewHandler(reasoning, curriculum, cfg.RequestTimeout, cfg.MaxFailedTopics, cfg.Mastery.MaxTopics, cfg.MaxStudyOrderTargets(), logger).RegisterRoutes(app, replay)
 }
 
 // healthHandler provides the legacy liveness alias.

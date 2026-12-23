@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- `POST /api/v1/topics/order` and the MCP tool `get_study_order` accept as many `target_topics` as the larger of `MAX_FAILED_TOPICS` and `MAX_MASTERED_TOPICS` allows, by default 500. Before, the limit was `MAX_FAILED_TOPICS`, by default 10. One call can now order all 130 topics of the example curriculum. Plans, the cognitive graph and `POST /api/v1/topics/next` keep their limits. The [body limit](docs/mcp.md#limits) of `mcp-http` and the 64 KiB of the HTTP API do not change, and both lists share them. See [Configuration](docs/configuration.md#environment-variables).
+- The `instructions` of the MCP server tell assistants to pass the topic names of the user as they are, and to use `list_topics` when a name is unknown. Before, they told them to take every name from `list_topics`, and assistants searched once for each name.
+
 ### Fixed
 
 - `LLM_TIMEOUT` above five minutes now works with every provider. Before, the native model library ended each call after 300 seconds, except with `aws-bedrock`. The topic then failed with `outcome` `unavailable`, mostly with the misleading `reason` `connection`, and the request got HTTP 502 `bad_gateway`.

@@ -29,6 +29,7 @@ func TestRequestBodyLimitFollowsTheTopicLimits(t *testing.T) {
 		{10, 500, 850_426},
 		{1, 1, 68_614},
 		{10, 2000, 3_158_926},
+		{20, 5, 104_011},
 		{10, 20_000, mcp.DefaultMaxRequestBodyBytes},
 		{math.MaxInt, math.MaxInt, mcp.DefaultMaxRequestBodyBytes},
 	} {
@@ -41,6 +42,7 @@ func TestRequestBodyLimitFollowsTheTopicLimits(t *testing.T) {
 
 // The longest names in the script that needs the most bytes, escaped as some
 // clients do, must fit when a request uses every topic that the settings allow.
+// The two long lists of a study order must fit with one escape for a character.
 func TestHandlersAcceptEveryTopicTheSettingsAllow(t *testing.T) {
 	for _, tc := range []struct {
 		name             string
@@ -52,23 +54,24 @@ func TestHandlersAcceptEveryTopicTheSettingsAllow(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := streamableConfig(t)
 			cfg.MaxFailedTopics, cfg.Mastery.MaxTopics = tc.failed, tc.mastered
-			g, names := graphOfLongestNames(t, tc.failed+tc.mastered)
+			g, names := graphOfLongestNames(t, tc.failed+tc.mastered, 2*tc.mastered)
 			remote, err := NewRemoteHandler(cfg, graph.StaticCurriculum(g), &countingPlanner{}, streamableLogger(), "test-version", RemoteOptions{Gate: &recordingGate{}})
 			if err != nil {
 				t.Fatal(err)
 			}
-			failed, mastered, id := names[:tc.failed], names[tc.failed:], strings.Repeat("x", 128)
+			failed, mastered, id := names[:tc.failed], names[tc.failed:tc.failed+tc.mastered], strings.Repeat("x", 128)
 			for transport, h := range map[string]http.Handler{
 				"remote":     remote,
 				"in process": NewStreamableHTTPHandler(cfg, g, &countingPlanner{}, streamableLogger(), "test-version", true),
 			} {
 				srv := httptest.NewServer(h)
 				t.Cleanup(srv.Close)
+				short := names[tc.failed+tc.mastered:]
 				for tool, args := range map[string]any{
 					"generate_study_plan": PlanInput{FailedTopics: failed, MasteredTopics: mastered, VARKProfile: "read_write", StudentID: id, CourseID: id},
 					"get_cognitive_graph": CognitiveGraphInput{Topics: failed, Mastered: mastered, TargetTopic: failed[0]},
 					"get_next_topics":     NextTopicsInput{MasteredTopics: mastered, TargetTopics: failed},
-					"get_study_order":     StudyOrderInput{TargetTopics: failed, MasteredTopics: mastered},
+					"get_study_order":     StudyOrderInput{TargetTopics: short[:tc.mastered], MasteredTopics: short[tc.mastered:]},
 				} {
 					t.Run(transport+"/"+tool, func(t *testing.T) {
 						data, err := json.Marshal(args)
@@ -76,7 +79,7 @@ func TestHandlersAcceptEveryTopicTheSettingsAllow(t *testing.T) {
 							t.Fatal(err)
 						}
 						body := escapedJSON(streamableMessage("tools/call", julyProtocol, `{"name":"`+tool+`","arguments":`+string(data)+`}`))
-						if len(body) < 12*graph.MaxNameRunes*len(names) {
+						if len(body) < 12*graph.MaxNameRunes*tc.mastered {
 							t.Fatalf("the request has only %d bytes", len(body))
 						}
 						status, _, answer := streamableHTTPReply(t, srv.Client(), streamableRequest(t, srv.URL, "tools/call", tool, body))
@@ -90,15 +93,20 @@ func TestHandlersAcceptEveryTopicTheSettingsAllow(t *testing.T) {
 	}
 }
 
-// graphOfLongestNames links pairs of topics, so that no name is left out.
-func graphOfLongestNames(t *testing.T, count int) (*graph.InMemoryGraph, []string) {
+// graphOfLongestNames links pairs of topics, so that no name is left out. The
+// characters of the first names need two JSON escapes, those of the others one.
+func graphOfLongestNames(t *testing.T, double, single int) (*graph.InMemoryGraph, []string) {
 	t.Helper()
-	names := make([]string, count)
+	names := make([]string, double+single)
 	var tuples []map[string]string
 	for i := range names {
-		runes := []rune(strings.Repeat("\U00010330", graph.MaxNameRunes))
+		zero := '\U00010330'
+		if i >= double {
+			zero = '一'
+		}
+		runes := []rune(strings.Repeat(string(zero), graph.MaxNameRunes))
 		for j, digit := range fmt.Sprintf("%05d", i) {
-			runes[len(runes)-5+j] = '\U00010331' + digit - '0'
+			runes[len(runes)-5+j] = zero + 1 + digit - '0'
 		}
 		names[i] = string(runes)
 		if i%2 == 1 {

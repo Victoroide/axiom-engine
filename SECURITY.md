@@ -59,7 +59,7 @@ The rules for each parameter are in the [API reference](docs/api.md#validation-r
 - Topics supplied to `POST /api/v1/adaptive-plan` (`failed_topics`), `POST /api/v1/topics/next` and `POST /api/v1/topics/order` (`mastered_topics` and `target_topics`) and `GET /api/v1/tutor/student/{student_id}/cognitive-graph` (`topics` and optional `target_topic`) are trimmed, non-empty and deduplicated in order.
 - The `failed_topics` and `topics` lists must contain at least 1 topic and at most `MAX_FAILED_TOPICS` unique topics. Empty or excess lists return HTTP 400 `validation_error`.
 - `POST /api/v1/topics/next` accepts absent, `null` and empty `mastered_topics` and `target_topics`, and rejects a list of only blank entries with HTTP 400 `validation_error`. It allows at most `MAX_MASTERED_TOPICS` unique mastered topics and `MAX_FAILED_TOPICS` unique target topics. Longer lists return HTTP 400 `validation_error`.
-- `POST /api/v1/topics/order` has the same limits and the same optional `mastered_topics`, but requires at least 1 topic in `target_topics`.
+- `POST /api/v1/topics/order` has the same optional `mastered_topics`. It requires at least 1 topic in `target_topics` and allows at most the larger of `MAX_FAILED_TOPICS` and `MAX_MASTERED_TOPICS` unique ones.
 - Topics are validated against the node taxonomy of the loaded curriculum graph. Unknown topics return HTTP 422 `validation_error` detailing the unknown topics.
 - `student_id` and `course_id`, when present, must match `^[A-Za-z0-9._:-]{1,128}$`. Other values return HTTP 400 `validation_error`.
 - VARK learning styles are restricted to `visual`, `auditory`, `read_write` and `kinesthetic`. Other values return HTTP 400 `validation_error`.

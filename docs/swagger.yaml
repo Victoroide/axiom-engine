@@ -340,7 +340,8 @@ definitions:
       target_topics:
         description: |-
           TargetTopics lists the topics to reach, for example the failed ones. At
-          least one is required.
+          least one is required, and at most the larger of MAX_FAILED_TOPICS and
+          MAX_MASTERED_TOPICS are allowed.
         example:
         - Design Patterns
         items:
@@ -1609,13 +1610,14 @@ paths:
     post:
       consumes:
       - application/json
-      description: Returns the target topics and all their prerequisites, each topic
+      description: 'Returns the target topics and all their prerequisites, each topic
         once and after its own prerequisites. This is the order of a study plan for
-        the same topics, but no model is called and the size limits of a plan do not
-        apply. Mastered topics are left out, and their unmastered prerequisites stay.
-        A mastered target adds nothing. The service stores nothing about the learner.
-        An Idempotency-Key header has no effect. Verified mode requires the graph:read
-        scope.
+        the same topics, but no model is called and the limits of a plan do not apply:
+        target_topics can have as many topics as the larger of MAX_FAILED_TOPICS and
+        MAX_MASTERED_TOPICS. Mastered topics are left out, and their unmastered prerequisites
+        stay. A mastered target adds nothing. The service stores nothing about the
+        learner. An Idempotency-Key header has no effect. Verified mode requires the
+        graph:read scope.'
       operationId: getStudyOrder
       parameters:
       - description: Target topics and optional mastered topics

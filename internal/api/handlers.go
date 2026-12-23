@@ -27,12 +27,14 @@ type Handler struct {
 	timeout     time.Duration
 	maxTopics   int
 	maxMastered int
-	logger      *slog.Logger
+	// maxStudyTargets limits the targets of a study order.
+	maxStudyTargets int
+	logger          *slog.Logger
 }
 
 // NewHandler constructs the reasoning HTTP boundary.
-func NewHandler(r *service.ReasoningService, curriculum *graph.Curriculum, timeout time.Duration, maxTopics, maxMastered int, logger *slog.Logger) *Handler {
-	return &Handler{reasoning: r, curriculum: curriculum, timeout: timeout, maxTopics: maxTopics, maxMastered: maxMastered, logger: logger}
+func NewHandler(r *service.ReasoningService, curriculum *graph.Curriculum, timeout time.Duration, maxTopics, maxMastered, maxStudyTargets int, logger *slog.Logger) *Handler {
+	return &Handler{reasoning: r, curriculum: curriculum, timeout: timeout, maxTopics: maxTopics, maxMastered: maxMastered, maxStudyTargets: maxStudyTargets, logger: logger}
 }
 
 // RegisterRoutes attaches the versioned routes with optional replay middleware.

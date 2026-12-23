@@ -4,7 +4,7 @@ package mcpserver
 // the same text, over stdio and over the remote endpoint, whatever the scopes of
 // its token, so it must not promise that a call is allowed. It has at most 800
 // characters, because a client can add it to every conversation.
-const instructions = "Topic names come from the curriculum of this server. Take them from list_topics; unknown names are refused. " +
+const instructions = "Topic names come from the curriculum of this server. Pass the names the user gives as they are, in any case; an error lists the unknown ones, and list_topics then shows the right names. " +
 	"For everything that is left to learn to reach certain topics, in study order, use get_study_order. " +
 	"For what can be studied right now, use get_next_topics. " +
 	"Both are computed from the curriculum and call no model, and you can write the explanations yourself. " +

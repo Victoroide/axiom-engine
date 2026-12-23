@@ -5,6 +5,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 
+	"github.com/Victoroide/axiom-engine/internal/domain"
 	"github.com/Victoroide/axiom-engine/internal/graph"
 	"github.com/Victoroide/axiom-engine/internal/service"
 )
@@ -40,12 +41,14 @@ import (
 // @Header 429 {integer} Retry-After "Seconds to wait before retrying"
 // @Router /api/v1/topics/next [post]
 func (h *Handler) handleNextTopics(c fiber.Ctx) error {
-	return answerTopics(h, c, service.NextTopicsContext)
+	return answerTopics(h, c, func(ctx context.Context, req domain.NextTopicsRequest, g *graph.InMemoryGraph) (domain.NextTopicsResponse, error) {
+		return service.NextTopicsContext(ctx, req, h.maxTopics, h.maxMastered, g)
+	})
 }
 
 // answerTopics reads a request with lists of topics and answers it from the
 // current curriculum.
-func answerTopics[Request, Response any](h *Handler, c fiber.Ctx, answer func(ctx context.Context, req Request, maxTargets, maxMastered int, g *graph.InMemoryGraph) (Response, error)) error {
+func answerTopics[Request, Response any](h *Handler, c fiber.Ctx, answer func(ctx context.Context, req Request, g *graph.InMemoryGraph) (Response, error)) error {
 	ctx := c.Context()
 	if ctx.Err() != nil {
 		return WriteRequestCancellation(c, ctx)
@@ -54,6 +57,6 @@ func answerTopics[Request, Response any](h *Handler, c fiber.Ctx, answer func(ct
 	if !accepted {
 		return err
 	}
-	result, err := answer(ctx, req, h.maxTopics, h.maxMastered, h.curriculum.Current().Graph())
+	result, err := answer(ctx, req, h.curriculum.Current().Graph())
 	return writeRead(c, ctx, result, err)
 }
