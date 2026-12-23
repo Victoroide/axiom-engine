@@ -38,12 +38,15 @@ func QuoteValue(s string) string {
 
 // ValidateTopics resolves and deduplicates topics while preserving request order.
 func ValidateTopics(field string, topics []string, maxTopics int, g *graph.InMemoryGraph) ([]string, error) {
-	normalized := make([]string, 0, len(topics))
-	seen := make(map[string]bool, len(topics))
+	normalized := make([]string, 0, min(len(topics), maxTopics))
+	seen := make(map[string]bool, min(len(topics), maxTopics))
 	for _, topic := range topics {
 		topic = strings.TrimSpace(topic)
 		key := graph.Canonical(topic)
 		if key != "" && !seen[key] {
+			if len(normalized) == maxTopics {
+				return nil, &ValidationError{Details: fmt.Sprintf("%s must contain at most %d unique topics", field, maxTopics)}
+			}
 			if resolved, ok := g.Resolve(topic); ok {
 				topic = resolved
 			}
@@ -53,9 +56,6 @@ func ValidateTopics(field string, topics []string, maxTopics int, g *graph.InMem
 	}
 	if len(normalized) == 0 {
 		return nil, &ValidationError{Details: field + " must contain at least one topic"}
-	}
-	if len(normalized) > maxTopics {
-		return nil, &ValidationError{Details: fmt.Sprintf("%s must contain at most %d unique topics", field, maxTopics)}
 	}
 	unknown := make([]string, 0)
 	for _, topic := range normalized {
