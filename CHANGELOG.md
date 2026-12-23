@@ -6,30 +6,35 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-23
+
 **Upgrade considerations:**
 
-- **Approved links:** Nothing to do unless you add them. All earlier versions refuse a curriculum file with approved links, so upgrade every replica before you add the first one, and keep the previous file for a return to an older version.
+- **`axiom-server mcp-http`:** Upgrade promptly if callers that you do not fully trust have access tokens. In earlier versions such a caller can use much memory and processor time with large or deeply nested requests. See the limits under Changed.
+- **Approved links:** Nothing to do unless you add them. All earlier versions refuse a curriculum file with approved links, so upgrade every replica before you add the first one, and keep the previous file for a return to an older version. Earlier versions also ignore `RESOURCE_LINK_APPROVED_ONLY`, so their plans have links of the model again.
+- **MCP tool list:** `tools/list` still has six tools with the same names, but new descriptions for `get_cognitive_graph`, `get_next_topics` and `get_study_order`, and the new fields `vark_profile` and `resources` for the last two. The text of `instructions` is new too. A contract test that compares the whole result needs the new list, and a client that asks before it accepts changed tools can ask again.
+- **Clients of the study order and the next topics:** The field `resources` appears only after you add approved links. A client whose own schema refuses unknown fields needs it before that. A client generated from the OpenAPI description gets the type `StudyTopic` instead of `Topic` for these two answers. Upgrade every replica before a client sends `vark_profile` or more than `MAX_FAILED_TOPICS` targets, because earlier versions answer with 400.
 
 ### Added
 
 - The curriculum file can list approved links for each topic, in objects with `topic` and `resources` next to the tuples. A plan then has only these links for the topic, never one of the model: those that fit the learning style, or the first three if none does. They are not opened, not even with `RESOURCE_LINK_CHECK=true`. A curriculum without such objects gives the same answers as before. See [Approved links](docs/knowledge-graph.md#approved-links).
 - `POST /api/v1/topics/order`, `POST /api/v1/topics/next` and the MCP tools `get_study_order` and `get_next_topics` return at most three approved links of a topic in the new field `resources`, without a call to a model. The new optional field `vark_profile` of the request selects them as in a plan and changes nothing else. The texts for assistants say that the operator approved these links.
-- `RESOURCE_LINK_APPROVED_ONLY=true` keeps every link of the model out of the `resources` of a plan. The default is `false`. Plans that Redis already stores for an `Idempotency-Key` keep their links until `IDEMPOTENCY_TTL` ends.
+- `RESOURCE_LINK_APPROVED_ONLY=true` keeps every link of the model out of the `resources` of a plan. The default is `false`. An address that the model writes into the text of an `explanation` stays. Plans already stored for an `Idempotency-Key` keep their links until `IDEMPOTENCY_TTL` ends, with Redis also after a restart.
 - `validate-graph` counts the approved links and names the topics without any, and the startup record has the new field `approved_links`. A wrong entry stops the start, and a reload keeps the curriculum that is loaded.
 
 ### Changed
 
-- `POST /api/v1/topics/order` and the MCP tool `get_study_order` accept as many `target_topics` as the larger of `MAX_FAILED_TOPICS` and `MAX_MASTERED_TOPICS` allows, by default 500. Before, the limit was `MAX_FAILED_TOPICS`, by default 10. One call can now order all 130 topics of the example curriculum. Plans, the cognitive graph and `POST /api/v1/topics/next` keep their limits. The [body limit](docs/mcp.md#limits) of `mcp-http` and the 64 KiB of the HTTP API do not change, and both lists share them. See [Configuration](docs/configuration.md#environment-variables).
+- One study order can now have up to 500 `target_topics` by default instead of 10, enough for all 130 topics of the example curriculum. This applies to `POST /api/v1/topics/order` and the MCP tool `get_study_order`. The limit is the larger of `MAX_FAILED_TOPICS` and `MAX_MASTERED_TOPICS`; before, it was `MAX_FAILED_TOPICS`. Plans, the cognitive graph and `POST /api/v1/topics/next` keep their limits. The [body limit](docs/mcp.md#limits) of `mcp-http` and the 64 KiB of the HTTP API do not change, and both lists share them. See [Configuration](docs/configuration.md#environment-variables).
 - The `instructions` of the MCP server tell assistants to pass the topic names of the user as they are, and to use `list_topics` when a name is unknown. Before, they told them to take every name from `list_topics`, and assistants searched once for each name.
 - `mcp-http` now limits how much memory large requests use at the same time. A request with a body over 64 KiB can wait for others; a smaller one waits only if it has thousands of objects or arrays. The wait counts toward `REQUEST_TIMEOUT`. A request whose turn does not come within that time gets HTTP 503 `service_unavailable` with `Retry-After: 1`. There is no new setting. See [Limits](docs/mcp.md#limits).
 - `mcp-http` accepts requests that nest objects and arrays up to 32 levels deep. Before, the limit was 1,000. The tools need fewer than ten. A deeper request gets HTTP 400 with the JSON-RPC error `-32600`.
 
 ### Fixed
 
+- The texts for assistants now prevent a false statement: that a learner has mastered topics that nobody assessed. Without the list `mastered`, `get_cognitive_graph` shows topics that are not prerequisites as `mastered` without any evidence, and assistants left the list out. The texts of the tool now say so and ask for `[]` when no mastered topic is known. The states do not change: if your own code calls the tool or `GET /api/v1/tutor/student/{student_id}/cognitive-graph`, send an empty list to get `unassessed` for such topics. The guides and the OpenAPI description now say this too. See [`get_cognitive_graph`](docs/mcp.md#get_cognitive_graph).
 - `LLM_TIMEOUT` above five minutes now works with every provider. Before, the native model library ended each call after 300 seconds, except with `aws-bedrock`. The topic then failed with `outcome` `unavailable`, mostly with the misleading `reason` `connection`, and the request got HTTP 502 `bad_gateway`.
 - A connection to the model that breaks during the answer now has the `reason` `connection` in `planner.failed`. Before, it had none. With `aws-bedrock` it was `invalid_output` with `unreadable_reply`, so the circuit breaker did not count it.
 - A resource link keeps an encoded separator such as `%2F` when its path or fragment also has a character that the service encodes. Before, `%2F` became `/`, which can be another page.
-- The texts of the MCP tool `get_cognitive_graph` now say what happens without the list `mastered`: topics that are not prerequisites are shown as `mastered` without any evidence. Before, assistants left the list out and told learners that they had mastered topics that nobody had assessed. The texts ask for `[]` when no mastered topic is known, and explain the state `learning`. The states themselves do not change. The API reference, the README and the OpenAPI description of the route give the same warning, and their examples send an empty list. If you call the tool or `GET /api/v1/tutor/student/{student_id}/cognitive-graph` from your own code, send an empty list to get `unassessed` for such topics. See [`get_cognitive_graph`](docs/mcp.md#get_cognitive_graph).
 
 ## [0.8.0] - 2026-12-23
 
@@ -462,7 +467,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Require `golang.org/x/crypto v0.58.1-0.20261009181718-2f1f834330b2`, removing the module-version finding for GO-2026-5932; the affected OpenPGP package is not imported by the service.
 - Pin the distroless runtime base to a digest that ships zlib1g 1:1.3.dfsg+really1.3.1-1+deb13u1, fixing CVE-2026-76844, CVE-2026-85091 and CVE-2026-27171.
 
-[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.8.0...HEAD
+[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.9.0...HEAD
+[0.9.0]: https://github.com/Victoroide/axiom-engine/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/Victoroide/axiom-engine/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/Victoroide/axiom-engine/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/Victoroide/axiom-engine/compare/v0.6.0...v0.7.0
