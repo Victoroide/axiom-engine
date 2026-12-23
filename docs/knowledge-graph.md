@@ -156,7 +156,7 @@ axiom-server validate-graph <file>
 - **Execution**: Runs the startup loader (`graph.Load`) before configuration parsing. Requires no `AXIOM_INTERNAL_TOKEN`, AWS credentials, or model provider configuration.
 - **Output**: On successful validation, writes a JSON summary object to standard output (`stdout`) and exits 0:
   - `concepts`: Total count of unique concept nodes.
-  - `relations`: Object mapping each relation type (`depends_on`, `is_a`) to its occurrence count. Both `depends_on` and `is_a` edges count as prerequisite dependencies.
+  - `relations`: Object mapping each relation type (`depends_on`, `is_a`) to its occurrence count, `0` for a type without tuples, so both keys are always present. Both `depends_on` and `is_a` edges count as prerequisite dependencies.
   - `roots`: Alphabetically sorted array of concept names that have no prerequisites (nodes with zero outgoing prerequisite edges).
   - `longest_chain`: Array of concept names representing one longest prerequisite chain in topological study order, ending with the concept that requires them. Ties between equal-length chains are resolved deterministically by sorted concept names.
 - **Failure**: On validation failure, prints the loader error message to standard error (`stderr`) and exits with code 1.

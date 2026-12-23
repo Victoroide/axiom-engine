@@ -27,3 +27,23 @@ func TestSummary(t *testing.T) {
 		}
 	}
 }
+
+func TestSummaryCountsAbsentRelationTypes(t *testing.T) {
+	for name, tc := range map[string]struct {
+		tuples string
+		want   map[string]int
+	}{
+		"only depends_on": {`[{"subject":"B","relation":"depends_on","object":"A"}]`, map[string]int{"depends_on": 1, "is_a": 0}},
+		"only is_a":       {`[{"subject":"B","relation":"is_a","object":"A"}]`, map[string]int{"depends_on": 0, "is_a": 1}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			g, err := Decode(strings.NewReader(tc.tuples))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := g.Summary().Relations; !reflect.DeepEqual(got, tc.want) {
+				t.Errorf("relations=%v want=%v", got, tc.want)
+			}
+		})
+	}
+}

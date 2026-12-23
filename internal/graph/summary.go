@@ -14,9 +14,10 @@ type Summary struct {
 }
 
 // Summary returns counts, sorted roots and one longest prerequisite chain.
+// Relations holds both relation types, 0 for a type without tuples.
 // Equal-length chains are selected deterministically by sorted concept names.
 func (g *InMemoryGraph) Summary() Summary {
-	summary := Summary{Concepts: len(g.nodes), Relations: make(map[string]int), Roots: []string{}, LongestChain: []string{}}
+	summary := Summary{Concepts: len(g.nodes), Relations: map[string]int{relationDependsOn: 0, relationIsA: 0}, Roots: []string{}, LongestChain: []string{}}
 	for _, edge := range g.all {
 		summary.Relations[edge.Relation]++
 	}
