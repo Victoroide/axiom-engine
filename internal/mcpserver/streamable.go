@@ -89,6 +89,9 @@ type streamableOptions struct {
 	negotiate bool
 	origins   *OriginPolicy
 	gate      Gate
+	// caller names the authenticated caller. Without it, the bodies that arrive
+	// at the same time have no limit.
+	caller func(*http.Request) string
 }
 
 func newStreamableHandler(s *mcp.Server, logger *slog.Logger, opts streamableOptions) http.Handler {
@@ -99,6 +102,7 @@ func newStreamableHandler(s *mcp.Server, logger *slog.Logger, opts streamableOpt
 	}
 	s.AddReceivingMiddleware(releaseLargeBody)
 	large := newLargeBodies(opts.toolTimeout)
+	arriving := &arrivingBodies{bytes: map[string]int64{}}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		originAllowed := validStreamableOrigin(r)
 		if opts.origins != nil {
@@ -132,7 +136,17 @@ func newStreamableHandler(s *mcp.Server, logger *slog.Logger, opts streamableOpt
 				return
 			}
 		}
+		arrived := func() {}
+		if opts.caller != nil {
+			var ok bool
+			if arrived, ok = arriving.admit(opts.caller(r), r.ContentLength, opts.bodyLimit); !ok {
+				writeSaturated(w)
+				return
+			}
+			defer arrived()
+		}
 		body := readStreamableBody(w, r, opts.bodyLimit)
+		arrived()
 		if body == nil {
 			return
 		}
