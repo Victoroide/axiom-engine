@@ -5,10 +5,11 @@ tag=${1:?Pass the release tag, for example v0.1.1}
 changelog=${2:-CHANGELOG.md}
 
 release_notes() {
+  # Read to the end: with an early exit, git show gets a closed pipe and fails.
   awk -v heading="## [${tag#v}]" '
-    found && /^## |^\[[^]]+\]: / { exit }
-    index($0, heading " ") == 1 || $0 == heading { found = 1 }
-    found { print }
+    inside && /^## |^\[[^]]+\]: / { inside = 0 }
+    index($0, heading " ") == 1 || $0 == heading { inside = found = 1 }
+    inside { print }
     END { if (!found) exit 1 }
   ' "$@"
 }
