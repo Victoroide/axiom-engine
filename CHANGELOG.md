@@ -29,6 +29,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - A panic in the event stream or in an MCP tool, over stdio or `mcp-http`, no longer ends the process. The stream ends with an `internal_error` event, or closes without a final event if the code that writes it panics. The tool returns `internal_error`. One `panic.recovered` record is written.
 - `SIGHUP` with `GRAPH_RELOAD_ENABLED=false` now shuts the HTTP API, `mcp` and `mcp-http` down like `SIGTERM`: running requests finish, `server.shutdown_started` is logged and pending traces are sent. A `SIGHUP` during the shutdown is ignored. Before, the process ended at once. In `mcp` this holds while stdin stays open. A process started with `nohup` keeps ignoring the signal.
 - A curriculum file in which an object repeats a key, for example two times `object`, is now refused with the tuple, the line and the key. Before, the last value won, the other prerequisite was lost, and `validate-graph` reported no error. Keys in another case, such as `Subject`, are refused too. The error text for an unknown key is now `tuple 41 at line 44 has an unknown key "extra"`.
+- The items of a plan now follow the failed topics in the order of the request, each after its prerequisites in the order of its `prerequisite_chain`. Before, prerequisites that do not depend on each other came in the order of the model's reply, so the same request could give another order, and the order could differ from `prerequisite_chain`. Prerequisites came first before and still do.
 
 ## [0.4.0] - 2026-12-22
 
