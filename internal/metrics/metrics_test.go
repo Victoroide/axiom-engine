@@ -119,6 +119,43 @@ func TestLatencyBucketsCoverDeadlines(t *testing.T) {
 	}
 }
 
+// A quantile of calls above the last finite bucket is always that bucket's bound.
+func TestLatencyBucketsTellLongCallsApart(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		observe func(*Metrics, time.Duration)
+	}{
+		{"http_server_request_duration_seconds", func(m *Metrics, d time.Duration) { m.ObserveHTTP("/api/v1/adaptive-plan", "POST", 200, d) }},
+		{"axiom_llm_duration_seconds", func(m *Metrics, d time.Duration) { m.ObserveLLM("ok", d) }},
+	} {
+		bounds := map[float64]bool{}
+		for _, seconds := range []float64{30, 45, 60, 90, 120} {
+			m := New()
+			tc.observe(m, time.Duration(seconds)*time.Second)
+			families, err := m.registry.Gather()
+			if err != nil {
+				t.Fatal(err)
+			}
+			for _, family := range families {
+				if family.GetName() != tc.name {
+					continue
+				}
+				for _, metric := range family.GetMetric() {
+					for _, bucket := range metric.GetHistogram().GetBucket() {
+						if bucket.GetCumulativeCount() == 1 {
+							bounds[bucket.GetUpperBound()] = true
+							break
+						}
+					}
+				}
+			}
+		}
+		if len(bounds) != 5 {
+			t.Errorf("%s puts five durations from 30 to 120 seconds into the finite buckets %v", tc.name, bounds)
+		}
+	}
+}
+
 func TestRuntimeCollectors(t *testing.T) {
 	m := New()
 	families, err := m.registry.Gather()
