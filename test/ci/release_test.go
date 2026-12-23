@@ -1,12 +1,14 @@
 package ci_test
 
 import (
+	"encoding/json"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -227,6 +229,16 @@ fi
 while [[ $# -gt 0 ]]; do [[ "$1" != --notes-file ]] || cp "$2" "$GH_NOTES"; shift; done
 `
 
+// fakeDocker writes to the log of fakeGH, which keeps the order of both. Every
+// tag that it inspects points to DIGEST.
+const fakeDocker = `#!/usr/bin/env bash
+set -euo pipefail
+printf 'docker %s\n' "$*" >> "$GH_LOG"
+[[ "$*" != "buildx imagetools inspect "* ]] || printf '%s\n' "${DOCKER_DIGEST:-$DIGEST}"
+`
+
+const releaseDigest = "sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
 func runReleaseStep(t *testing.T, script string, env []string) (string, []string, string, error) {
 	t.Helper()
 	must := func(err error) {
@@ -242,18 +254,20 @@ func runReleaseStep(t *testing.T, script string, env []string) (string, []string
 		must(root.Mkdir(d, 0o700))
 	}
 	for name, body := range map[string]string{
-		"bin/gh": fakeGH, "tmp/archives/a.tar.gz": "x", "tmp/archives/checksums.txt": "x", "tmp/archives/checksums.txt.sigstore.json": "x",
+		"bin/gh": fakeGH, "bin/docker": fakeDocker, "tmp/archives/a.tar.gz": "x", "tmp/archives/checksums.txt": "x", "tmp/archives/checksums.txt.sigstore.json": "x",
 		"tmp/in.sigstore.json": `{"dsseEnvelope":{"payloadType":"application/vnd.in-toto+json","payload":"e30=","signatures":[{"keyid":"","sig":"c2ln"}]}}`,
 	} {
 		must(root.WriteFile(name, []byte(body), 0o600))
 	}
 	must(root.Chmod("bin/gh", 0o700))
+	must(root.Chmod("bin/docker", 0o700))
 	cmd := exec.CommandContext(t.Context(), "bash", "-euo", "pipefail")
 	cmd.Dir, cmd.Stdin = repoPath(), strings.NewReader(script)
 	cmd.Env = append(append(os.Environ(),
 		"PATH="+filepath.Join(scratch, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"),
 		"RUNNER_TEMP="+filepath.Join(scratch, "tmp"), "GH_LOG="+filepath.Join(scratch, "gh.log"), "GH_NOTES="+filepath.Join(scratch, "notes.md"),
 		"GH_TOKEN=tok", "GH_REPO=Victoroide/axiom-engine", "RELEASE_TAG=v0.3.2", "RELEASE_VERSION=0.3.2",
+		"REGISTRY_IMAGE=example.invalid/engine", "DIGEST="+releaseDigest,
 		"BUNDLE_PATH="+filepath.Join(scratch, "tmp", "in.sigstore.json"),
 		"GITHUB_REPOSITORY=Victoroide/axiom-engine", "GITHUB_SERVER_URL=https://github.com",
 	), env...)
@@ -286,7 +300,7 @@ func TestReleaseWorkflowBehavior(t *testing.T) {
 		"release":          {[]string{"verify", "sign", "checksums"}, map[string]any{"contents": "write"}},
 		"publish-archives": {[]string{"verify", "release", "checksums"}, map[string]any{"contents": "write", "id-token": "write"}},
 		"provenance":       {[]string{"verify", "publish-archives"}, map[string]any{"id-token": "write", "attestations": "write", "contents": "write"}},
-		"publish-release":  {[]string{"verify", "provenance"}, map[string]any{"contents": "write"}},
+		"publish-release":  {[]string{"verify", "merge", "provenance"}, map[string]any{"contents": "write", "packages": "write"}},
 	} {
 		j, ok := wf.Jobs[id]
 		if !ok || !slices.Equal(j.needsList(), want.needs) || j.If != "needs.verify.outputs.publish == 'true'" ||
@@ -350,12 +364,13 @@ func TestReleaseWorkflowBehavior(t *testing.T) {
 				return paginated(c) && len(c) == 2 && slices.Contains(f, "--verify-tag") && slices.Contains(f, "--draft") && slices.Contains(f, "--title") && strings.HasPrefix(n, "AxiomEngine is a service") && strings.Contains(n, "\n\n**Upgrade considerations:**\n")
 			},
 			func(c []string, n string) bool {
-				return paginated(c) && len(c) == 2 && strings.HasPrefix(c[1], "release edit v0.3.2 --notes-file ") && strings.HasPrefix(n, "AxiomEngine is a service") && strings.Contains(n, "\n\n**Upgrade considerations:**\n")
+				return paginated(c) && len(c) == 2 && strings.HasPrefix(c[1], "release edit v0.3.2 --prerelease=false --notes-file ") && strings.HasPrefix(n, "AxiomEngine is a service") && strings.Contains(n, "\n\n**Upgrade considerations:**\n")
 			}},
 		{"publish-archives", "gh release upload", nil, uploadOK("a.tar.gz", "checksums.txt", "checksums.txt.sigstore.json")},
 		{"provenance", "gh release upload", nil, uploadOK("axiom-engine_0.3.2.sigstore.json", "axiom-engine_0.3.2.intoto.jsonl")},
 		{"publish-release", "gh release edit", nil, func(c []string, _ string) bool {
-			return paginated(c) && len(c) == 3 && c[2] == "release edit v0.3.2 --tag v0.3.2 --verify-tag --draft=false"
+			// v0.3.20 is published, so nothing moves.
+			return paginated(c) && len(c) == 4 && c[3] == "release edit v0.3.2 --tag v0.3.2 --verify-tag --draft=false --latest=false"
 		}},
 	} {
 		j := wf.Jobs[tc.id]
@@ -373,6 +388,117 @@ func TestReleaseWorkflowBehavior(t *testing.T) {
 		if tc.id == "publish-release" {
 			if _, calls, _, err := runReleaseStep(t, run, append(states["draft"], "GH_ASSETS=6")); err == nil || mutated(calls) {
 				t.Errorf("publish-release with 6 assets must fail without editing: err=%v calls=%q", err, calls)
+			}
+		}
+	}
+}
+
+func releaseList(t *testing.T, tag string, published ...string) string {
+	t.Helper()
+	type release struct {
+		Tag        string `json:"tag_name"`
+		Draft      bool   `json:"draft"`
+		Prerelease bool   `json:"prerelease"`
+	}
+	releases := make([]release, 0, 1+len(published))
+	releases = append(releases, release{Tag: tag, Draft: true})
+	for _, name := range published {
+		name, draft := strings.CutSuffix(name, " draft")
+		name, preview := strings.CutSuffix(name, " preview")
+		releases = append(releases, release{name, draft, preview})
+	}
+	data, err := json.Marshal(releases)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return "GH_API_JSON=" + string(data)
+}
+
+// The tags that every release shares follow the highest version, not the release
+// that finishes last.
+func TestSharedImageTagsFollowTheHighestVersion(t *testing.T) {
+	t.Parallel()
+	wf := loadWorkflow(t, "release.yml")
+	merge := wf.Jobs["merge"].steps("docker/metadata-action@")
+	if len(merge) != 1 || merge[0].with("flavor") != "latest=false" ||
+		merge[0].with("tags") != "type=raw,value=${{ github.ref_name }}\ntype=semver,pattern={{version}}\n" {
+		t.Errorf("merge must set only the tags of its own version: %+v", merge)
+	}
+	publish := wf.Jobs["publish-release"]
+	if publish.Concurrency != (concurrency{Group: "${{ github.workflow }}-publish"}) {
+		t.Errorf("publish-release concurrency = %+v, want one group for all tags that cancels nothing", publish.Concurrency)
+	}
+	step := publish.Steps[publish.indexWhere(func(s step) bool { return strings.Contains(s.Run, "gh release edit") })]
+	if step.Env["DIGEST"] != "${{ needs.merge.outputs.digest }}" {
+		t.Errorf("the shared tags must point to the merged index, not to %v", step.Env["DIGEST"])
+	}
+
+	for _, tc := range []struct {
+		name, tag string
+		published []string
+		want      []string // the shared tags that move
+	}{
+		{"first release", "v0.1.0", nil, []string{"latest", "0.1"}},
+		{"next patch", "v0.6.1", []string{"v0.6.0", "v0.5.0"}, []string{"latest", "0.6"}},
+		{"older release repeated", "v0.6.0", []string{"v0.6.1", "v0.5.0"}, nil},
+		{"patch of an older minor version", "v0.5.1", []string{"v0.6.0", "v0.5.0"}, []string{"0.5"}},
+		{"two digits in the minor version", "v0.10.0", []string{"v0.9.0"}, []string{"latest", "0.10"}},
+		{"below two digits in the minor version", "v0.9.1", []string{"v0.10.0", "v0.9.0"}, []string{"0.9"}},
+		{"two digits in the patch version", "v0.6.10", []string{"v0.6.9"}, []string{"latest", "0.6"}},
+		{"higher major version published", "v0.9.0", []string{"v1.0.0"}, []string{"0.9"}},
+		{"higher major version with a lower minor version", "v1.0.0", []string{"v0.9.5"}, []string{"latest", "1.0"}},
+		{"higher version only as a draft", "v0.6.2", []string{"v0.7.0 draft", "v0.6.1"}, []string{"latest", "0.6"}},
+		{"higher version only as a preview", "v0.6.2", []string{"v1.0.0-rc.1 preview", "v1.0.0-rc.0", "v0.6.1"}, []string{"latest", "0.6"}},
+		{"preview", "v1.0.0-rc.1", []string{"v0.6.1"}, nil},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			out, calls, _, err := runReleaseStep(t, step.Run, []string{"RELEASE_TAG=" + tc.tag, releaseList(t, tc.tag, tc.published...)})
+			if err != nil {
+				t.Fatalf("%v\n%s", err, out)
+			}
+			var moved []string
+			for _, call := range calls {
+				if rest, ok := strings.CutPrefix(call, "docker buildx imagetools create --tag example.invalid/engine:"); ok {
+					name, source, _ := strings.Cut(rest, " ")
+					if source != "example.invalid/engine@"+releaseDigest {
+						t.Errorf("%s moves to %q", name, source)
+					}
+					moved = append(moved, name)
+				}
+			}
+			if !slices.Equal(moved, tc.want) {
+				t.Errorf("moved %v, want %v", moved, tc.want)
+			}
+			latest := strconv.FormatBool(slices.Contains(tc.want, "latest"))
+			if last := calls[len(calls)-1]; !strings.HasPrefix(last, "release edit "+tc.tag+" ") || !strings.HasSuffix(last, " --draft=false --latest="+latest) {
+				t.Errorf("last call = %q, want the release published with --latest=%s", last, latest)
+			}
+		})
+	}
+
+	draft := releaseList(t, "v0.3.2")
+	for name, env := range map[string][]string{
+		"a tag that points elsewhere": {draft, "DOCKER_DIGEST=sha256:0"},
+		"a tag that is no version":    {releaseList(t, "v1"), "RELEASE_TAG=v1"},
+	} {
+		if _, calls, _, err := runReleaseStep(t, step.Run, env); err == nil || slices.ContainsFunc(calls, func(c string) bool { return strings.HasPrefix(c, "release edit ") }) {
+			t.Errorf("%s must stop before the release is published: err=%v calls=%q", name, err, calls)
+		}
+	}
+}
+
+func TestPreviewVersionsAreMarked(t *testing.T) {
+	t.Parallel()
+	j := loadWorkflow(t, "release.yml").Jobs["release"]
+	run := j.Steps[j.indexWhere(func(s step) bool { return strings.Contains(s.Run, "gh release create") })].Run
+	// The changelog has no preview version, so the notes come from a published one.
+	run = strings.Replace(run, `./scripts/release-notes.sh "$RELEASE_TAG"`, "./scripts/release-notes.sh v0.3.2", 1)
+	for tag, want := range map[string]string{"v1.0.0-rc.1": "--prerelease=true", "v1.0.0": "--prerelease=false"} {
+		for state, env := range map[string]string{"create": "GH_API_JSON=[]", "edit": releaseList(t, tag)} {
+			out, calls, _, err := runReleaseStep(t, run, []string{"RELEASE_TAG=" + tag, env})
+			if err != nil || len(calls) != 2 || !strings.HasPrefix(calls[1], "release "+state+" "+tag+" ") || !slices.Contains(strings.Fields(calls[1]), want) {
+				t.Errorf("%s %s: err=%v calls=%q, want %s\n%s", state, tag, err, calls, want, out)
 			}
 		}
 	}

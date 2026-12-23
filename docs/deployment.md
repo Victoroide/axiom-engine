@@ -204,13 +204,16 @@ The release workflow performs the following steps:
 2. **Native platform builds**: builds each image natively on `ubuntu-latest` (`linux/amd64`) and `ubuntu-24.04-arm` (`linux/arm64`) with Docker CE installed by the workflow (version pinned in `.github/workflows/release.yml`) and without QEMU. It loads each image into a containerd image store and runs the container smoke test against it.
    - A dry run (`dry_run: true`) exports an OCI archive and publishes nothing.
    - A release pushes the tested image as `ghcr.io/victoroide/axiom-engine:<commit SHA>-<arch>`, checks that the pushed digest equals the built one, and uploads the digest as an artifact. The two candidate tags stay in the registry.
-3. **Platform merge**: waits for all three release archives to pass verification, downloads the platform digests and creates the multi-architecture manifest list using `docker buildx imagetools create` with semantic version tags (`:<tag>`, `:<version>`, `:<major>.<minor>` and `:latest`).
+3. **Platform merge**: waits for all three release archives to pass verification, downloads the platform digests and creates the multi-architecture manifest list using `docker buildx imagetools create` with the tags of this version (`:<tag>` and `:<version>`).
 4. **Provenance attestation**: generates and signs SLSA build provenance attestations for the merged index digest using `actions/attest-build-provenance`.
 5. **Cosign signing**: signs the merged index digest using keyless signing with Sigstore Cosign and GitHub Actions OIDC identity.
-6. **Release**: creates a draft GitHub release for the tag with the matching section of [CHANGELOG.md](../CHANGELOG.md) as its notes, refreshes the notes if one draft already exists, and stops if the release is already published or has more than one draft.
+6. **Release**: creates a draft GitHub release for the tag with the matching section of [CHANGELOG.md](../CHANGELOG.md) as its notes, refreshes the notes if one draft already exists, and stops if the release is already published or has more than one draft. A tag with a hyphen such as `v1.0.0-rc.1` becomes a prerelease.
 7. **Release archives**: checks that the release is a single draft, signs `checksums.txt` with Cosign and uploads the platform archives, `checksums.txt` and its signature bundle with `--clobber` (see [Release archives](#release-archives)).
 8. **Provenance**: generates SLSA build provenance for the archives using `actions/attest-build-provenance`, checks that the release is a single draft and attaches the Sigstore bundle and DSSE envelope with `--clobber`.
-9. **Publish release**: checks that the release is a single draft with seven attached files and publishes it (`gh release edit --tag <tag> --verify-tag --draft=false`).
+9. **Publish release**: checks that the release is a single draft with seven attached files, moves the shared image tags to the signed index and publishes the release (`gh release edit --tag <tag> --verify-tag --draft=false --latest=<true|false>`).
+   - `:latest`, and the mark "Latest" on GitHub, move only to the highest version, and `:<major>.<minor>` only to the highest patch of that minor version. Only published releases count, so a tag without one holds nothing back, and repeating an older release moves neither. A prerelease moves neither.
+   - One release at a time does this step, also when two tags are pushed together. GitHub keeps only one more waiting and cancels it when a third arrives.
+   - If this step fails or is cancelled, the release stays a draft. Run the job `Publish GitHub release` again. Do not publish the draft by hand, because the shared image tags then stay behind. If that happened, run `gh release edit <tag> --draft=true` and then the job again.
 
 Archive and checksum artifacts expire after one day, so rerunning failed jobs works within one day; after that, run all jobs again, which publishes a new container image index.
 

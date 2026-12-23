@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - `axiom-server mcp-http` now writes `mcp.access` for the requests that are still open when `SHUTDOWN_TIMEOUT` ends, for example of a client that reads a large answer slowly. Before, the process could end first, and the record was missing. For this it waits up to one second after it closed their connections. `HTTP_LISTENER=net-http` does the same for a plan stream whose client stopped reading. `SHUTDOWN_TIMEOUT + 5` seconds as the stop timeout of the container is still enough. See [Remote MCP endpoint](docs/deployment.md#remote-mcp-endpoint).
 - The startup error for `LLM_BASE_URL` with a `?`, a `#` or a space at the end now says where the address has to end: at the path of the API, such as `/v1`, without `/chat/completions`. It does not repeat the address. The error for `TRUSTED_PROXIES` with an IPv4-mapped network shorter than `/96`, such as `::ffff:10.0.0.0/8`, now says to write the IPv4 network, as in `10.0.0.0/8`.
+- The image tags `latest` and `<major>.<minor>`, such as `0.6`, now move only to the highest published version. Before, they moved to the release that finished last, so repeating an older release could move them back. They also move only after the image is signed. A preview version such as `v1.0.0-rc.1` moves neither tag and is marked as a prerelease on GitHub. See [Release images](docs/deployment.md#release-images).
 
 ## [0.6.0] - 2026-12-23
 

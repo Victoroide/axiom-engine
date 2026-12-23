@@ -38,11 +38,17 @@ type service struct {
 	Options string   `yaml:"options"`
 }
 
+type concurrency struct {
+	Group  string `yaml:"group"`
+	Cancel bool   `yaml:"cancel-in-progress"`
+}
+
 type job struct {
 	Name        string             `yaml:"name"`
 	Needs       any                `yaml:"needs"`
 	If          string             `yaml:"if"`
 	Environment string             `yaml:"environment"`
+	Concurrency concurrency        `yaml:"concurrency"`
 	Permissions map[string]any     `yaml:"permissions"`
 	Env         map[string]any     `yaml:"env"`
 	Services    map[string]service `yaml:"services"`
