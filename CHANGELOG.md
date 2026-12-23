@@ -6,9 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.9.1] - 2026-12-23
+
 **Upgrade considerations:**
 
-These correct or complete the notes of 0.7.1 and 0.9.0.
+- **`HTTP_LISTENER=net-http`:** Upgrade promptly if clients that you do not fully trust can reach the service over HTTP/2. If you cannot upgrade yet, use the default listener, or a reverse proxy that speaks HTTP/1.1 to the service and limits the connections of each client address.
+- **`axiom-server mcp-http`:** Upgrade promptly if callers that you do not fully trust have access tokens. A caller that sends more than 64 MiB of request bodies at the same time gets HTTP 503. The MCP client library for Go does not repeat such a call.
+- **Dashboards:** Over HTTP/2, `net-http` now records some requests as 401, 404 or 429 that were 400, 408 or 413 before.
+
+The next points correct or complete the notes of 0.7.1 and 0.9.0.
 
 - **From 0.7.0 or earlier, example alert rule:** If you copied `AxiomEngineServerErrors`, add `|metadata` to the end of the pattern in its three `route!~` lists. The notes of 0.7.1 say so only under Fixed.
 - **From 0.7.0 or earlier, timeouts of the model:** Since 0.7.1, more plans get HTTP 503 at once instead of 504 after `LLM_TIMEOUT` while the provider times out. Check alerts and clients that react to these statuses.
@@ -26,6 +32,11 @@ These correct or complete the notes of 0.7.1 and 0.9.0.
   - Invalid JSON: the error also names the line of the mistake, for example of a comma too many. Before, it named only the line where the object starts, and an object with approved links can have many lines. A file that is cut off and a file with a byte order mark now have an error of their own.
   - An unknown `resource_type` of an approved link: the error lists the allowed types for each learning style, and so does the [guide](docs/knowledge-graph.md#approved-links).
   - A script that compares the whole text of these two errors needs a change.
+
+### Security
+
+- With `HTTP_LISTENER=net-http`, a client without a valid token could make the service use up its memory over a few HTTP/2 connections, because the service read request bodies before it checked the token. It now checks the token first. This affected versions 0.1.1 to 0.9.0. The default listener was not affected.
+- In `axiom-server mcp-http`, versions 0.2.0 to 0.9.0, a caller with a valid token could do the same. The bodies that arrive at the same time now have a limit for each caller and for all callers together.
 
 ## [0.9.0] - 2026-12-23
 
@@ -488,7 +499,8 @@ These correct or complete the notes of 0.7.1 and 0.9.0.
 - Require `golang.org/x/crypto v0.58.1-0.20261009181718-2f1f834330b2`, removing the module-version finding for GO-2026-5932; the affected OpenPGP package is not imported by the service.
 - Pin the distroless runtime base to a digest that ships zlib1g 1:1.3.dfsg+really1.3.1-1+deb13u1, fixing CVE-2026-76844, CVE-2026-85091 and CVE-2026-27171.
 
-[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.9.0...HEAD
+[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.9.1...HEAD
+[0.9.1]: https://github.com/Victoroide/axiom-engine/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/Victoroide/axiom-engine/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/Victoroide/axiom-engine/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/Victoroide/axiom-engine/compare/v0.7.0...v0.7.1
