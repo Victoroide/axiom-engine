@@ -135,6 +135,21 @@ func (w *mcpResponse) Flush() { _ = http.NewResponseController(w.ResponseWriter)
 // Unwrap lets the handler set deadlines on the underlying connection.
 func (w *mcpResponse) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
+// finalStatus is the status that the access record and the metric share. The
+// protocol handler can return without writing one when the request ends. A tool
+// call that times out or that shutdown cuts off is answered before that, so this
+// is rare and not a server error: the caller left, the drain ended while the
+// request was open, or net/http answered 200.
+func (w *mcpResponse) finalStatus(ctx context.Context) int {
+	switch {
+	case w.status != 0:
+		return w.status
+	case ctx.Err() != nil:
+		return api.CancellationFailure(ctx).Status
+	}
+	return http.StatusOK
+}
+
 func (m *MCPHTTP) serveHTTP(rw http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	id := uuid.NewString()
@@ -152,9 +167,9 @@ func (m *MCPHTTP) serveHTTP(rw http.ResponseWriter, r *http.Request) {
 				writeMCPJSON(w, http.StatusInternalServerError, domain.ErrorResponse{Error: "internal_error", Details: "Internal Server Error"})
 			}
 		}
-		elapsed := time.Since(start)
-		m.observe(ctx, route, method, w.status, elapsed)
-		m.logger.InfoContext(ctx, "mcp.access", mcpAccess(id, method, route, w.status, elapsed, ip, info)...)
+		elapsed, status := time.Since(start), w.finalStatus(ctx)
+		m.observe(route, method, status, elapsed)
+		m.logger.InfoContext(ctx, "mcp.access", mcpAccess(id, method, route, status, elapsed, ip, info)...)
 	}()
 	h := w.Header()
 	h.Set("X-Request-ID", id)
@@ -225,21 +240,11 @@ func (m *MCPHTTP) hostAllowed(host string) bool {
 		(strings.HasPrefix(m.authority, "[") && strings.HasSuffix(m.authority, "]") && host == m.authority+":443")
 }
 
-// observe counts one request under labels that a caller cannot extend. The
-// protocol handler can return without writing a status when the request ends. A
-// tool call that times out or that shutdown cuts off is answered before that, so
-// this is rare and not a server error: the caller left, the drain ended while
-// the request was open, or net/http answered 200.
-func (m *MCPHTTP) observe(ctx context.Context, route, method string, status int, elapsed time.Duration) {
+// observe counts one request under labels that a caller cannot extend.
+func (m *MCPHTTP) observe(route, method string, status int, elapsed time.Duration) {
 	label := unmatchedRoute
 	if route != unmatchedRoute {
 		label = traceMethod(method)
-	}
-	if status == 0 {
-		status = http.StatusOK
-		if ctx.Err() != nil {
-			status = api.CancellationFailure(ctx).Status
-		}
 	}
 	m.metrics.ObserveHTTP(route, label, status, elapsed)
 }

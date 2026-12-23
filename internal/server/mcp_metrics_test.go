@@ -2,6 +2,7 @@ package server
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"crypto/tls"
 	"encoding/json"
@@ -9,6 +10,7 @@ import (
 	"fmt"
 	"io"
 	"log"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -308,20 +310,26 @@ func statusCounts(exposition string) map[string]int {
 	return counts
 }
 
+// wantRecordedStatuses fails unless the access records and the metric hold
+// exactly these statuses.
+func wantRecordedStatuses(t *testing.T, records []map[string]any, exposition string, want map[string]int) {
+	t.Helper()
+	recorded := map[string]int{}
+	for _, record := range records {
+		recorded[fmt.Sprint(record["status"])]++
+	}
+	if counts := statusCounts(exposition); !maps.Equal(recorded, want) || !maps.Equal(counts, want) {
+		t.Fatalf("records = %v, metric = %v, want %v", recorded, counts, want)
+	}
+}
+
 // The SDK's handler returns when the request ends or when it has written the
 // response, whichever comes first. The first test repeats the call until it has
-// returned without a response, and checks every count on the way. The others use
-// an endpoint that never writes one.
-func TestMCPHTTPMetricsWithoutAWrittenStatus(t *testing.T) {
+// returned without a response, and checks every status on the way. The second
+// leaves before the tool starts and gets a written 408. The others use an
+// endpoint that never writes a response.
+func TestMCPHTTPRecordsWithoutAWrittenStatus(t *testing.T) {
 	const attempts = 50
-	unwritten := func(records []map[string]any) (n int) {
-		for _, record := range records {
-			if record["status"] == float64(0) {
-				n++
-			}
-		}
-		return n
-	}
 	fx := newMCPFixture(t)
 	token := fx.issuer.token(t, mcpPublicURL, privateID, callerID, allScopes)
 	t.Run("client disconnects", func(t *testing.T) {
@@ -344,16 +352,57 @@ func TestMCPHTTPMetricsWithoutAWrittenStatus(t *testing.T) {
 				t.Fatal("the client received a response after it left")
 			}
 			records := i.waitRecords(t, "mcp.access", n)
-			counts, missing := statusCounts(i.scrape(t)), unwritten(records)
-			if counts["408"] != missing || counts["200"] != n-missing || counts["500"] != 0 {
-				t.Fatalf("counts = %v after %d requests, %d without a written status", counts, n, missing)
+			exposition := i.scrape(t)
+			want := map[string]int{"200": n}
+			if statusCounts(exposition)["408"] > 0 {
+				want = map[string]int{"408": 1}
+				if n > 1 {
+					want["200"] = n - 1
+				}
 			}
-			if missing > 0 {
+			wantRecordedStatuses(t, records, exposition, want)
+			if want["408"] > 0 {
 				break
 			}
 			if n == attempts {
 				t.Fatal("no request ended without a written status")
 			}
+		}
+	})
+	t.Run("client disconnects before the tool starts", func(t *testing.T) {
+		arrived, planner := make(chan struct{}, 1), &mcpPlanner{}
+		i := fx.start(t, mcpOptions{metrics: true, planner: planner})
+		endpoint := i.app.endpoint
+		i.app.endpoint = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// The server notices that a client left only after it has read the body.
+			body, err := io.ReadAll(r.Body)
+			if err != nil {
+				t.Error(err)
+			}
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			arrived <- struct{}{}
+			<-r.Context().Done()
+			endpoint.ServeHTTP(w, r)
+		})
+		ctx, leave := context.WithCancel(t.Context())
+		defer leave()
+		req := mcpRequestFor(t, "tools/call", "generate_study_plan", `{"name":"generate_study_plan","arguments":`+planArgs+`}`, token)
+		result := make(chan error, 1)
+		go func() {
+			resp, err := i.client().Do(req.WithContext(ctx))
+			if err == nil {
+				_ = resp.Body.Close()
+			}
+			result <- err
+		}()
+		receive(t, arrived, "the request to arrive")
+		leave()
+		if err := receive(t, result, "the client that left"); err == nil {
+			t.Fatal("the client received a response after it left")
+		}
+		wantRecordedStatuses(t, i.waitRecords(t, "mcp.access", 1), i.scrape(t), map[string]int{"408": 1})
+		if n := planner.calls.Load(); n != 0 {
+			t.Fatalf("the tool made %d model calls for a client that had left", n)
 		}
 	})
 	t.Run("request timeout", func(t *testing.T) {
@@ -367,12 +416,7 @@ func TestMCPHTTPMetricsWithoutAWrittenStatus(t *testing.T) {
 		if reply := i.call(t, token, "tools/list", "", `{}`); reply.Status != http.StatusOK || reply.Body != "" {
 			t.Fatalf("status = %d, body = %q", reply.Status, reply.Body)
 		}
-		if records := i.waitRecords(t, "mcp.access", 1); unwritten(records) != 1 {
-			t.Fatalf("records = %v, want one without a written status", records)
-		}
-		if counts := statusCounts(i.scrape(t)); len(counts) != 1 || counts["200"] != 1 {
-			t.Fatalf("counts = %v", counts)
-		}
+		wantRecordedStatuses(t, i.waitRecords(t, "mcp.access", 1), i.scrape(t), map[string]int{"200": 1})
 	})
 	t.Run("shutdown deadline", func(t *testing.T) {
 		started := make(chan struct{}, 1)
@@ -389,9 +433,7 @@ func TestMCPHTTPMetricsWithoutAWrittenStatus(t *testing.T) {
 		if err := i.finished(t, waitFor); err != nil {
 			t.Fatal(err)
 		}
-		if counts := statusCounts(i.recorded(t)); len(counts) != 1 || counts["503"] != 1 {
-			t.Fatalf("counts = %v", counts)
-		}
+		wantRecordedStatuses(t, i.records(t, "mcp.access"), i.recorded(t), map[string]int{"503": 1})
 	})
 }
 
