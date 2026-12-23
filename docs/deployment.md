@@ -197,6 +197,39 @@ make run
 
 When using non-Bedrock providers, AWS credentials, regions, and SDK retry options are not required and are ignored at startup. When an API key is sent over plain HTTP to a non-loopback `LLM_BASE_URL`, startup logs one `WARN` record `llm.api_key.plaintext` naming `LLM_BASE_URL` without the address or key, and continues.
 
+## For a class
+
+These steps use [Docker Compose](#docker-compose) with a token in `.env`.
+
+1. Choose the curriculum. The image has one with 130 topics: set `GRAPH_FILE` in `.env` to the path under [Choosing a curriculum](#choosing-a-curriculum). For a learner without mastered topics, 17 of its topics return HTTP 422 until you raise `LLM_MAX_PREREQUISITES` to `24` ([Effect of the default limits](configuration.md#effect-of-the-default-limits)). With Ollama and its default context of 4,096 tokens, 48 do. There also load a context of 8,192 tokens and set `LLM_OLLAMA_CONTEXT_TOKENS=8192`.
+
+2. For your own curriculum, write a [curriculum file](knowledge-graph.md#graph_file-format-and-validation) and mount its directory in `docker-compose.override.yml`. Here `/srv/axiom/graphs` holds the file `course.json`:
+
+   ```yaml
+   services:
+     axiom-engine:
+       environment:
+         GRAPH_FILE: /graphs/course.json
+       volumes:
+         - /srv/axiom/graphs:/graphs:ro
+   ```
+
+   Then [validate it](knowledge-graph.md#validating-a-curriculum). This also shows whether the container's user can read the file:
+
+   ```sh
+   docker compose run --rm axiom-engine validate-graph /graphs/course.json
+   ```
+
+3. Set your [model provider](configuration.md#model-provider-settings) in `.env`. For a model that reasons before it answers, take the starting values for the reply limit, the timeouts and `stop_grace_period` from [Planner and request limit settings](configuration.md#planner-and-request-limit-settings). Write `stop_grace_period` into `docker-compose.override.yml`, because an edited `docker-compose.yml` can stop the checkout of a later version.
+
+4. Compare the load with what one process manages: about `LLM_MAX_CONCURRENCY` × 60 / (seconds per call × failed topics per plan) plans a minute. With the default of 16, 3 topics and calls of 20 seconds, which need a higher `LLM_TIMEOUT`, that is 16 plans.
+   - When a class asks at the same moment, topics that wait longer than `LLM_QUEUE_TIMEOUT` fail. Of 30 plans with one topic and calls of 5 seconds, 14 get HTTP 503.
+   - Repeat those after `Retry-After`, or raise the limits as in [Queue Saturation](operations.md#queue-saturation).
+
+5. Compose opens the port only on this host. A platform on another host needs a reverse proxy with TLS here. The requests then come from one address and share one budget, topic requests included. Raise `RATE_LIMIT_MAX` to the requests of the class in one `RATE_LIMIT_WINDOW`. See [Rate limits and Redis](configuration.md#rate-limits-and-redis).
+
+6. Start with `docker compose up -d --build`. In the log, `server.started` shows `graph_source` as `file`.
+
 ## Release images
 
 A pushed `v*` tag starts the release pipeline. The [development guide](development.md#releaseyml) describes its jobs, and [CONTRIBUTING.md](../CONTRIBUTING.md#release-workflow) the steps of a release. The images have these tags:
@@ -352,6 +385,8 @@ The binary health probe tests liveness against `/livez`, inheriting the exported
 ./axiom-server-launch healthcheck
 ```
 
+`./axiom-server-launch help` lists all commands, and `./axiom-server-launch version` prints the version. Both need the two `BAML_LIBRARY_*` settings too.
+
 `SIGTERM` starts a [graceful shutdown](#graceful-shutdown). The process exits with status 0 when in-flight requests finish before the deadline.
 
 ### Check the native library before startup
@@ -377,6 +412,27 @@ docker run --rm --read-only --network none --no-healthcheck --entrypoint /app/ax
 ```
 
 The archive launcher and image entrypoint start the service directly. Diagnostic exit codes and native loader checks are covered in [Native library failures](operations.md#native-library-failures).
+
+## Upgrade
+
+1. See which version runs: `version` in the record [`server.started`](#log-format), or `axiom-server version`. Versions up to 0.6.0 have neither, so look at the image tag or the name of the archive. An image that Compose built shows `dev`: run `git describe --tags` in the clone.
+
+2. In the [changelog](../CHANGELOG.md), read **Upgrade considerations** of every version after yours, up to the new one. Not every version has them.
+
+3. With `GRAPH_FILE`, run [`validate-graph`](knowledge-graph.md#validating-a-curriculum) of the new version on your file. With Compose, first check out the tag of the new version, then run `docker compose run --rm --build axiom-engine validate-graph <path in the container>`. Without `--build`, the old image checks the file.
+
+4. Start the new version beside the old one, with the same settings and another port. With `REDIS_URL`, both share limits and plan records, so read [Upgrade and rollback](#upgrade-and-rollback) first.
+   - Archive: in the new directory, set `BAML_LIBRARY_PATH` to the library there and run `PORT=8081 ./axiom-server-launch`.
+   - Image: use your `docker run` options with the new image tag, another name and `-p 127.0.0.1:8081:8080`.
+   - Compose: check out the tag of the new version and run `docker compose run --rm --build -p 127.0.0.1:8081:8080 axiom-engine`. The running service stays as it is, but the build replaces its image, so the next `docker compose up` starts the new version.
+   - `mcp-http`: change `MCP_BIND_ADDR` and `MCP_METRICS_ADDR` instead. In Docker, change `--ip` and the host port in `-p` too.
+   - `axiom-server mcp`: it has no port. Change the paths or the image in the [client configuration](mcp.md#client-configuration), restart the client, and skip the next two steps.
+
+5. A refused setting ends the start with exit code 1, and `server.failed` names it. Otherwise [`/readyz`](#probes) answers 200 on the new port. `mcp-http` has no `/readyz`: request its metadata under the public host name, for example with `curl --connect-to mcp.example:443:192.0.2.10:8444 https://mcp.example/.well-known/oauth-protected-resource/mcp`. Startup does not call the model provider, so send one plan request to find a wrong key.
+
+6. Stop the trial, then the old version, and start the new one on the usual port. With Compose, `docker compose up -d` does the last two. Requests fail between the stop and the start. Stop a container with `docker stop`, not `docker rm -f`, so that running plans can finish. Keep the old archive or image.
+
+To go back, stop the new version and start the old one. With Compose, check out the old tag and run `docker compose up -d --build`. The old version ignores settings that it does not know. With `REDIS_URL`, read the warning in [Upgrade and rollback](#upgrade-and-rollback) first.
 
 ## Operating notes
 
