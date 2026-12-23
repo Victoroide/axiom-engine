@@ -94,7 +94,7 @@ A denial by either budget returns HTTP 429 with `Retry-After`. Unavailable stora
 
 Bodies are read after authentication under the 10-second read timeout; a body that stalls below the limit receives HTTP 408.
 
-The body limit follows from the topic limits: 64 KiB plus 1,539 bytes for each topic that `MAX_FAILED_TOPICS` and `MAX_MASTERED_TOPICS` allow together, and never more than 4 MiB. With the defaults it is 850,426 bytes. For up to 2,682 topics, a request fits if it names each topic once, written as in `list_topics`, and the rest stays within 64 KiB. The script of the names and the JSON escaping do not matter. A larger body receives HTTP 413 with a JSON-RPC error that names the limit.
+The body limit follows from the topic limits: 64 KiB plus 1,539 bytes for each topic that `MAX_FAILED_TOPICS` and `MAX_MASTERED_TOPICS` allow together, and never more than 4 MiB. With the defaults it is 850,426 bytes. For up to 2,682 topics, a request fits if it names each topic once, written as in `list_topics`, and the rest stays within 64 KiB. The script of the names and the JSON escaping do not matter. A larger body receives HTTP 413 with a JSON-RPC error that names the limit. Some clients do not show this text; look for `status` 413 in `mcp.access`.
 
 The request `id` can have up to 256 bytes, counted as the body writes it, with quotes. A longer one receives HTTP 400 with the JSON-RPC error `-32600`. An error for an ID or a body that is too large has no `id`.
 
