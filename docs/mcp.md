@@ -58,7 +58,7 @@ export MCP_TLS_CERT_FILE=/etc/axiom/tls.crt MCP_TLS_KEY_FILE=/etc/axiom/tls.key
 - Missing credentials or one unsupported authentication scheme: HTTP 401 with `WWW-Authenticate: Bearer resource_metadata="<metadata URL>"`.
 - Bearer token failing verification: HTTP 401 with the same challenge plus `error="invalid_token"`.
 - Malformed authorization header: HTTP 400 with `invalid_request`.
-- Bearer token that the server cannot check, because it has no unexpired key set: HTTP 503 `service_unavailable` with `Retry-After` from 1 to 30 seconds and no challenge. Retry with the same token.
+- Bearer token that the server cannot check, because it has no unexpired key set with a usable key: HTTP 503 `service_unavailable` with `Retry-After` from 1 to 30 seconds and no challenge. Retry with the same token.
 
 #### Scopes and methods
 

@@ -29,8 +29,8 @@ var (
 	ErrInsufficientScope = errors.New("auth: insufficient scope")
 )
 
-// KeysUnavailableError means that no unexpired key set exists, so the token was
-// not checked.
+// KeysUnavailableError means that no unexpired key set with a usable key exists,
+// so the token was not checked.
 type KeysUnavailableError struct {
 	RetryAfter time.Duration // Until the next key refresh may start, at least one second.
 }

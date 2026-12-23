@@ -211,10 +211,10 @@ Use the startup record's `auth` field to confirm the HTTP mode. Shared mode repo
 
 For a verified HTTP 401, first check that the token header has the `typ` `at+jwt`, because nothing in the log shows it. Then check that the client sends one Bearer header and that the token meets the other [access token requirements](configuration.md#access-token-requirements). If the issuer published the signing key recently, look for `auth.key_refresh_failed` too, because a failed refresh can leave the cached set without that key. A 403 indicates a verified access token that lacks the operation's required scope. [Route scopes](api.md#verified-mode)
 
-An HTTP 503 with details `access token keys temporarily unavailable` means that the service has no unexpired key set, so it checked no token. Look for `auth.key_refresh_failed` and use its `error_class`:
+An HTTP 503 with details `access token keys temporarily unavailable` means that the service has no unexpired key set with a usable key, so it checked no token. Look for `auth.key_refresh_failed` and use its `error_class`:
 - `timeout` or `connection`: confirm the service can reach the host in `AXIOM_AUTH_JWKS_URL` over HTTPS and trusts its certificate.
 - `status`: the URL answered with the HTTP code in `status` instead of 200. Check the URL. Redirects are not followed.
-- `key_set`: the answer is not a valid key set, or it exceeds 64 KiB or 64 keys.
+- `key_set`: the answer is not a valid key set, it exceeds 64 KiB or 64 keys, or it has no key that the service can use. A usable key is a public signing key with a `kid` for an algorithm in `AXIOM_AUTH_ALGORITHMS`: RSA with 2048 to 4096 bits for `RS256`, P-256 for `ES256`.
 
 At `WARN`, requests still succeed with the cached keys for `keys_valid_seconds`. At `ERROR`, no usable keys are left. Service resumes with the first successful refresh, without a restart. [Record fields](deployment.md#log-format)
 
