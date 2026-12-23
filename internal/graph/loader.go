@@ -4,6 +4,7 @@ import (
 	"bytes"
 	_ "embed"
 	"encoding/json"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"io"
@@ -54,9 +55,8 @@ func decode(r io.Reader, checkCanceled func() error) (*InMemoryGraph, error) {
 		leadingWhitespace: true,
 		checkCanceled:     checkCanceled,
 	}
-	var read bytes.Buffer // At most the byte limit; it finds the line of a failing tuple.
+	var read bytes.Buffer // At most the byte limit; the keys and the line of a tuple come from it.
 	dec := json.NewDecoder(io.TeeReader(input, &read))
-	dec.DisallowUnknownFields()
 	start, err := dec.Token()
 	if err != nil {
 		return nil, fmt.Errorf("decode graph: %w", stableJSONError(err))
@@ -72,6 +72,7 @@ func decode(r io.Reader, checkCanceled func() error) (*InMemoryGraph, error) {
 	}
 	seen := make(map[domain.GraphTuple]bool)
 	var tuple domain.GraphTuple
+	var keys jsontext.Decoder
 	for i := 0; dec.More(); i++ {
 		if checkCanceled != nil {
 			if err := checkCanceled(); err != nil {
@@ -83,8 +84,17 @@ func decode(r io.Reader, checkCanceled func() error) (*InMemoryGraph, error) {
 		}
 		tuple = domain.GraphTuple{}
 		offset := dec.InputOffset()
-		if err := dec.Decode(&tuple); err != nil {
-			return nil, fmt.Errorf("decode graph tuple %d at line %d: %w", i, tupleLine(read.Bytes(), offset, i), stableJSONError(err))
+		err := dec.Decode(&tuple)
+		start := tupleStart(read.Bytes(), offset, i)
+		// After a syntax error the offset has not moved. After a wrong type it has,
+		// and a wrong key is the better reason.
+		if end := dec.InputOffset(); end > int64(start) {
+			if err := checkTupleKeys(&keys, read.Bytes()[start:end]); err != nil {
+				return nil, fmt.Errorf("tuple %d at line %d %w", i, lineAt(read.Bytes(), start), err)
+			}
+		}
+		if err != nil {
+			return nil, fmt.Errorf("decode graph tuple %d at line %d: %w", i, lineAt(read.Bytes(), start), stableJSONError(err))
 		}
 		tuple.Subject = strings.TrimSpace(tuple.Subject)
 		tuple.Relation = strings.TrimSpace(tuple.Relation)
@@ -92,12 +102,12 @@ func decode(r io.Reader, checkCanceled func() error) (*InMemoryGraph, error) {
 		if seen[tuple] {
 			continue
 		}
-		err := g.validateTuple(tuple)
+		err = g.validateTuple(tuple)
 		if err == nil {
 			err = g.add(tuple)
 		}
 		if err != nil {
-			return nil, fmt.Errorf("tuple %d at line %d %w", i, tupleLine(read.Bytes(), offset, i), err)
+			return nil, fmt.Errorf("tuple %d at line %d %w", i, lineAt(read.Bytes(), start), err)
 		}
 		seen[tuple] = true
 	}
@@ -124,16 +134,48 @@ func decode(r io.Reader, checkCanceled func() error) (*InMemoryGraph, error) {
 	return g, nil
 }
 
-// tupleLine returns the line on which tuple i starts, or of the first bad byte
-// before it. It skips whitespace and, after the first tuple, one separating
-// comma, so it stops at a byte the decoder has already read. It does not use
+// checkTupleKeys refuses an object with a key other than the three of a tuple,
+// or with one of them twice. encoding/json ignores the case of a key and keeps
+// the last of two values, which would silently drop a prerequisite.
+func checkTupleKeys(dec *jsontext.Decoder, object []byte) error {
+	dec.Reset(bytes.NewReader(object), jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
+	if start, err := dec.ReadToken(); err != nil || start.Kind() != '{' {
+		return err
+	}
+	seen := make([]string, 0, 3)
+	for {
+		token, err := dec.ReadToken()
+		if err != nil || token.Kind() == '}' {
+			return err
+		}
+		key := token.String()
+		if key != "subject" && key != "relation" && key != "object" {
+			return fmt.Errorf("has an unknown key %.64q", key)
+		}
+		if slices.Contains(seen, key) {
+			return fmt.Errorf("has a repeated key %q", key)
+		}
+		seen = append(seen, key)
+		if err := dec.SkipValue(); err != nil {
+			return err
+		}
+	}
+}
+
+// tupleStart returns where tuple i starts, or the first bad byte before it. It
+// skips whitespace and, after the first tuple, one separating comma, so it
+// stops at a byte the decoder has already read. It does not use
 // json.SyntaxError.Offset, which depends on how the input was read.
-func tupleLine(read []byte, offset int64, i int) int {
+func tupleStart(read []byte, offset int64, i int) int {
 	rest := bytes.TrimLeft(read[offset:], jsonWhitespace)
 	if i > 0 {
 		rest = bytes.TrimLeft(bytes.TrimPrefix(rest, []byte{','}), jsonWhitespace)
 	}
-	return bytes.Count(read[:len(read)-len(rest)], []byte{'\n'}) + 1
+	return len(read) - len(rest)
+}
+
+func lineAt(read []byte, position int) int {
+	return bytes.Count(read[:position], []byte{'\n'}) + 1
 }
 
 type graphSyntaxError struct {

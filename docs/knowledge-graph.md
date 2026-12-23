@@ -118,7 +118,7 @@ Startup, reload, and `validate-graph` share the same curriculum validation rules
 
 - **Strict JSON Array Structure**: The payload must consist of a single top-level JSON array. Non-whitespace data after the closing bracket within the byte limit triggers `graph must contain exactly one JSON array`. If the decoder reaches the byte limit before detecting trailing data, any additional byte triggers `decode graph: graph exceeds 8388608 bytes`.
 - **Error Position**: An error about one tuple names its index, counted from zero, and the line on which its object starts, for example `decode graph tuple 41 at line 44: invalid JSON syntax`. Errors about the whole graph (a cycle, no tuples, the byte or tuple limit, the end of the array) name no tuple. The distinct node limit names the tuple and line.
-- **Disallowed Unknown Fields**: JSON objects containing keys other than `subject`, `relation`, or `object` are rejected.
+- **Exact Keys**: Each object has the keys `subject`, `relation` and `object`, in this spelling and each at most once. Other keys and other cases, such as `Subject`, are rejected with `tuple %d at line %d has an unknown key %.64q`, and a second `object` with `tuple %d at line %d has a repeated key %q`. An escaped key counts as the key it spells.
 - **Non-Empty Content**: The file must contain at least one tuple (`graph must contain at least one tuple`).
 - **Non-Empty Fields**: After whitespace trimming, `subject`, `relation`, and `object` must all be non-empty strings (`tuple %d at line %d has an empty subject`, `empty relation` or `empty object`, the first empty one in that order).
 - **Permitted Relations**: The `relation` field must strictly match either `"depends_on"` or `"is_a"` (`tuple %d at line %d has unsupported relation %q`).
