@@ -79,7 +79,7 @@ func runMCP(args []string) (err error) {
 	go func() { stopped <- session.Wait() }()
 	select {
 	case err := <-stopped:
-		return err
+		return sessionError(err)
 	case sig := <-signals:
 		// Restore defaults before announcing shutdown; preserve a queued second signal.
 		restoreSignals(signals, sig)
@@ -99,7 +99,7 @@ func runMCP(args []string) (err error) {
 			case err := <-closed:
 				if time.Now().Before(deadline) {
 					if err != nil {
-						return err
+						return sessionError(err)
 					}
 					gracefulShutdown = true
 					return nil
@@ -113,6 +113,14 @@ func runMCP(args []string) (err error) {
 		// appending another protocol frame to a possibly incomplete response.
 		return fmt.Errorf("shutdown: %w", context.DeadlineExceeded)
 	}
+}
+
+// sessionError keeps the first 128 characters of an error of the MCP library.
+func sessionError(err error) error {
+	if err == nil {
+		return nil
+	}
+	return fmt.Errorf("%.128s", err.Error())
 }
 
 // releaseVersion is set at link time by the image build, whose source has no

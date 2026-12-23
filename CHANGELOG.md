@@ -20,6 +20,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Unfinished replies:** A plan now ends with HTTP 502 `model returned no usable item` when the provider ended the reply of the model early, for example by its content filter. Before, the caller could get HTTP 200 with a plan that was cut off. In `planner.failed`, `reason` has the new value `unfinished_reply`; some of these replies had `unreadable_reply` before. With `LLM_PROVIDER=openai` and `LLM_BASE_URL`, a complete reply must end with the finish reason `stop` or none; use `openai-generic` for a server with other names.
 - **Tool list changes:** `tools/list` over stdio and `mcp-http` now returns six tools, with `get_study_order` new. A client or contract test that counts the tools or compares the whole result needs the new list. No existing tool changes. A token with `graph:read` can also call `get_study_order` and `POST /api/v1/topics/order`.
 - **Size of MCP requests:** `mcp-http` now accepts bodies of up to 850,426 bytes with the default settings (4 MiB before) and request IDs of up to 256 bytes. A request that names every allowed topic once still fits, and the official SDKs send much shorter IDs. Only a client with a larger body has to change, for example one that repeats many topics or adds more than 64 KiB of other data: it has to send less, or you raise `MAX_MASTERED_TOPICS`, which also raises the limit, up to 4 MiB. After the upgrade, `mcp.access` shows such requests with `status` 413. See [Limits](docs/mcp.md#limits).
+- **Log records of the MCP library:** `axiom-server mcp-http` and `axiom-server mcp` no longer write seven records of the library, for example `server session connected` and `failed to write response`. A log filter or an alert that reads one of them needs a change. The entry under Changed names all of them. To follow requests to `mcp-http`, read `mcp.access`.
 
 ### Added
 
@@ -32,6 +33,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - `mcp-http` derives its body limit from `MAX_FAILED_TOPICS` and `MAX_MASTERED_TOPICS` and limits the request `id` to 256 bytes. HTTP 413 now carries a JSON-RPC error that names the limit, instead of plain text.
+- `axiom-server mcp-http` and `axiom-server mcp` write only the records that the guides name. The records `server connecting`, `server session connected`, `session initialized`, `client log level set`, `server session disconnected`, `failed to write response` and `request cancelled by the peer` of the MCP library are gone, and its errors have no fields besides their text. When an error ends a stdio session, `error` in `server.failed` has the first 128 characters of its text. In `mcp.access`, `client_disconnected: true` marks an answer that did not arrive. See [Remote MCP endpoint](docs/operations.md#remote-mcp-endpoint).
 
 ### Fixed
 

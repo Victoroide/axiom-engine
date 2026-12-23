@@ -252,3 +252,24 @@ func TestMCPConfiguredProviderProcess(t *testing.T) {
 		t.Fatal("AWS warning for another provider")
 	}
 }
+
+func TestMCPSessionError(t *testing.T) {
+	p := startConfiguredMCP(t, map[string]string{"LLM_PROVIDER": "ollama", "LLM_MODEL": "test-model"})
+	if _, err := io.WriteString(p.input, `{"jsonrpc":"`+strings.Repeat("1.0 ", 50)+`","id":2,"method":"tools/list"}`+"\n"); err != nil {
+		t.Fatal(err)
+	}
+	receive := time.After(mcpWaitBudget(t))
+	select {
+	case <-p.exited:
+	case <-receive:
+		t.Fatal("the session did not end")
+	}
+	lines := strings.Split(strings.TrimSpace(p.logs.text()), "\n")
+	var record struct{ Msg, Error string }
+	if err := json.Unmarshal([]byte(lines[len(lines)-1]), &record); err != nil {
+		t.Fatal(err)
+	}
+	if record.Msg != "server.failed" || !strings.HasPrefix(record.Error, `invalid message version tag "1.0 `) || len(record.Error) != 128 {
+		t.Fatalf("record = %+v", record)
+	}
+}
