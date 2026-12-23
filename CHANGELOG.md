@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- The release archives and the container image now contain `THIRD_PARTY_LICENSES`, with the license texts and notices of the Go modules and of the Go standard library in the binary. In the image it is in `/app`, and `LICENSE` is now there too.
+
 ### Changed
 
 - A request with a valid credential now also counts against the rate limit, and with tenant quotas against the quota, when its body has a malformed chunk, is over the limit in chunks, arrives too late or ends early. Before, only a body with a declared length over the limit or a wrong trailer counted. Such an answer carries the `X-RateLimit-*` headers, also with status 408.

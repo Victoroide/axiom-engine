@@ -293,7 +293,7 @@ To inspect an image inventory, verify the release and use the verified index dig
 Published GitHub releases attach native executable archives for `linux/amd64`, `linux/arm64`, and `darwin/arm64` alongside container images.
 
 Each release attaches:
-- `axiom-engine_<version>_<os>_<arch>.tar.gz`: platform archives containing `axiom-server-launch`, `axiom-server`, the verified native BAML CFFI library, `LICENSE`, and `README.md`. `<version>` omits the release tag's leading `v`.
+- `axiom-engine_<version>_<os>_<arch>.tar.gz`: platform archives containing `axiom-server-launch`, `axiom-server`, the verified native BAML CFFI library, `LICENSE`, `THIRD_PARTY_LICENSES` (the names, versions and license texts of the Go code in the binary), and `README.md`. The image has both license files in `/app`. `<version>` omits the release tag's leading `v`.
 - `checksums.txt`: SHA-256 digests of all three archives.
 - `checksums.txt.sigstore.json`: Cosign keyless signature bundle verifying `checksums.txt`.
 - `axiom-engine_<version>.sigstore.json`: Sigstore bundle containing SLSA build provenance and verification material for all three archives.

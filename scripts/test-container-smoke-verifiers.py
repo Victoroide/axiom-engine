@@ -1,3 +1,4 @@
+import io
 import json
 import os
 import signal
@@ -115,19 +116,24 @@ class SmokeVerifierTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0, result.stderr)
         self.assertIn("MCP stdout closed before the response", result.stderr)
 
-    def check_image_contract(self, inventory: bool, diagnostic: bool,
-                             *extra_files: tuple[str, bytes, int]) -> subprocess.CompletedProcess[str]:
+    def check_image_contract(self, inventory: bool, diagnostic: bool, *extra_files: tuple[str, bytes, int],
+                             **changed_texts: bytes) -> subprocess.CompletedProcess[str]:
+        texts = {"LICENSE": (self.root / "LICENSE").read_bytes(),
+                 "THIRD_PARTY_LICENSES": b"\ngithub.com/boundaryml/baml v1.2.3\n", **changed_texts}
         with tarfile.open(self.scratch / "app.tar", "w") as archive:
             for name, kind, mode in (
                 (".", tarfile.DIRTYPE, 0o755),
                 ("axiom-server", tarfile.REGTYPE, 0o755),
                 ("libbaml_cffi.so", tarfile.REGTYPE, 0o644),
+                *((name, tarfile.REGTYPE, 0o644) for name in texts),
                 *extra_files,
             ):
                 entry = tarfile.TarInfo(name)
                 entry.type = kind
                 entry.mode = mode
-                archive.addfile(entry)
+                text = texts.get(name, b"")
+                entry.size = len(text)
+                archive.addfile(entry, io.BytesIO(text))
         return self.run_verifier(
             f"name=fixture\ninclude_diagnostic={int(diagnostic)}\ncheck_image_contract",
             RELEASE_NATIVE_INVENTORY=str(inventory).lower(),
@@ -151,6 +157,13 @@ class SmokeVerifierTests(unittest.TestCase):
                 result = self.check_image_contract(False, diagnostic, *files)
                 self.assertEqual(result.returncode, 0, result.stderr)
                 result = self.check_image_contract(False, diagnostic, *files, inventory_file)
+                self.assertNotEqual(result.returncode, 0, result.stderr)
+                self.assertIn("AssertionError", result.stderr)
+
+    def test_images_require_the_license_texts(self) -> None:
+        for name in ("LICENSE", "THIRD_PARTY_LICENSES"):
+            with self.subTest(name=name):
+                result = self.check_image_contract(False, False, **{name: b"another text\n"})
                 self.assertNotEqual(result.returncode, 0, result.stderr)
                 self.assertIn("AssertionError", result.stderr)
 

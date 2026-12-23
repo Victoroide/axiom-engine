@@ -117,7 +117,7 @@ release-archive-smoke: ## Check an extracted archive's liveness and clean shutdo
 	./scripts/release-archive-smoke.sh "$(RELEASE_DIR)/axiom-engine_$(RELEASE_VERSION)_$(BAML_HOST_OS)_$(BAML_HOST_ARCH).tar.gz"
 
 release-archive-test: native-baml build build-baml-check ## Check archive contents, repeatability and runtime behavior
-	go -C tools test -count=1 ./native-inventory
+	go -C tools test -count=1 ./native-inventory ./third-party-licenses
 	./scripts/test-release-archive.sh
 
 release-archive-runtime-test: native-baml build build-baml-check ## Check the standard archive without inventory dependencies
