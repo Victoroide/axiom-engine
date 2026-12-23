@@ -71,7 +71,7 @@ func defaults() Config {
 		RateLimitMax:       50,
 		RateLimitWindow:    time.Minute,
 		RequestTimeout:     20 * time.Second,
-		LLMTimeout:         15 * time.Second,
+		LLMTimeout:         DefaultLLM().Timeout,
 		LLMMaxConcurrency:  16,
 		LLMQueueTimeout:    2 * time.Second,
 		MaxFailedTopics:    10,

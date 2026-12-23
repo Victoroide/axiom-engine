@@ -13,6 +13,8 @@ import (
 var (
 	bamlStatus    = regexp.MustCompile(`(?:^|failed with )status code: (?:[a-z]+ \(|unspecified error code: |badresponse )([0-9]+)\b`)
 	bamlException = regexp.MustCompile(`(?m)^[ \t]*source: ([a-z]+)\(`)
+	// The connection broke after the answer had begun. The second form is Bedrock.
+	bamlBroken = regexp.MustCompile(`^message: (?:could not read response body: |responseerror\(\s+responseerror \{\s+source: )reqwest::error `)
 )
 
 var bedrockExceptions = map[string]string{
@@ -37,15 +39,18 @@ func classify(err error) error {
 	detail, _, _ := strings.Cut(rest, "\n")
 	var class error
 	var code int
+	broken := false
 	if status := bamlStatus.FindStringSubmatch(header); len(status) == 2 {
 		code, _ = strconv.Atoi(status[1])
+		// Bedrock reports the status of the broken answer. A status that names a failure says more.
+		broken = code <= 299 && bamlBroken.MatchString(rest)
 		switch {
 		case code == 429:
 			class = service.ErrThrottled
 		// The native client also uses code 2 for connection and credential errors.
 		case code == 2 && (strings.HasSuffix(status[0], "badresponse 2") || detail == "message: anthropic response contains no text"):
 			class = service.ErrInvalidOutput
-		case code == 408, code >= 500 && code <= 599, code == 2:
+		case broken, code == 408, code >= 500 && code <= 599, code == 2:
 			class = service.ErrUpstreamUnavailable
 		case code >= 400 && code <= 499:
 			class = service.ErrUpstreamRejected
@@ -78,7 +83,7 @@ func classify(err error) error {
 		return err
 	}
 	failure := &service.UpstreamError{Class: class, Err: err}
-	native := strings.HasPrefix(detail, "message: dispatchfailure(") || strings.HasPrefix(detail, "message: reqwest::error ") || strings.HasPrefix(header, `llm client "planner" timed out`)
+	native := broken || strings.HasPrefix(detail, "message: dispatchfailure(") || strings.HasPrefix(detail, "message: reqwest::error ") || strings.HasPrefix(header, `llm client "planner" timed out`)
 	sources := bamlException.FindAllStringSubmatch(message, -1)
 	switch {
 	case strings.HasPrefix(header, "finish reason error:"):

@@ -6,6 +6,11 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- `LLM_TIMEOUT` above five minutes now works with every provider. Before, the native model library ended each call after 300 seconds, except with `aws-bedrock`. The topic then failed with `outcome` `unavailable`, mostly with the misleading `reason` `connection`, and the request got HTTP 502 `bad_gateway`.
+- A connection to the model that breaks during the answer now has the `reason` `connection` in `planner.failed`. Before, it had none. With `aws-bedrock` it was `invalid_output` with `unreadable_reply`, so the circuit breaker did not count it.
+
 ## [0.8.0] - 2026-12-23
 
 **Upgrade considerations:**

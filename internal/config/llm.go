@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+	"time"
 	"unicode"
 )
 
@@ -24,11 +25,13 @@ type LLM struct {
 	BedrockRegion string `json:",omitempty"`
 	// MaxOutputTokens limits one reply. Zero means PlannerOutputTokens.
 	MaxOutputTokens int
+	// Timeout is LLM_TIMEOUT. Zero leaves the limit to the native client.
+	Timeout time.Duration
 }
 
 // DefaultLLM returns the planner settings used when no selection is provided.
 func DefaultLLM() LLM {
-	return LLM{Provider: "aws-bedrock", Model: "amazon.nova-micro-v1:0", MaxOutputTokens: PlannerOutputTokens}
+	return LLM{Provider: "aws-bedrock", Model: "amazon.nova-micro-v1:0", MaxOutputTokens: PlannerOutputTokens, Timeout: 15 * time.Second}
 }
 
 // OutputTokens returns the reply limit in use.
@@ -45,7 +48,7 @@ func loadLLM(getenv func(string) string, c *Config) error {
 	if p == "" {
 		p = defaults.Provider
 	}
-	l := LLM{Provider: p, Model: getenv("LLM_MODEL"), BaseURL: getenv("LLM_BASE_URL"), MaxOutputTokens: defaults.MaxOutputTokens}
+	l := LLM{Provider: p, Model: getenv("LLM_MODEL"), BaseURL: getenv("LLM_BASE_URL"), MaxOutputTokens: defaults.MaxOutputTokens, Timeout: c.LLMTimeout}
 	if value := getenv("LLM_MAX_OUTPUT_TOKENS"); value != "" {
 		n, err := strconv.Atoi(value)
 		if err != nil || n < minOutputTokens || n > maxOutputTokens {
