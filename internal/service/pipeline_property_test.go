@@ -1,11 +1,16 @@
 package service
 
 import (
+	"bytes"
+	"context"
+	"encoding/json"
 	"fmt"
+	"log/slog"
 	"reflect"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"pgregory.net/rapid"
 
@@ -93,6 +98,79 @@ func TestValidateGraphOrderProperty(t *testing.T) {
 					t.Fatalf("incorrect chain at %d: %v", j, got[i].PrerequisiteChain)
 				}
 			}
+		}
+	})
+}
+
+// The model decides which items a plan has, never their order.
+func TestPlanOrderIgnoresTheReplyProperty(t *testing.T) {
+	rapid.Check(t, func(t *rapid.T) {
+		n := rapid.IntRange(2, 9).Draw(t, "nodes")
+		names := make([]string, n)
+		tuples := make([]domain.GraphTuple, 0)
+		for i := range n {
+			names[i] = fmt.Sprintf("Node %d", i)
+			for j := range i {
+				if j == 0 || rapid.Bool().Draw(t, "edge") {
+					tuples = append(tuples, domain.GraphTuple{Subject: names[i], Relation: "depends_on", Object: names[j]})
+				}
+			}
+		}
+		data, err := json.Marshal(rapid.Permutation(tuples).Draw(t, "tuples"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		g, err := graph.Decode(bytes.NewReader(data))
+		if err != nil {
+			t.Fatal(err)
+		}
+		shuffled := rapid.Permutation(names).Draw(t, "topics")
+		failedCount := rapid.IntRange(1, min(3, n)).Draw(t, "failed")
+		failed := shuffled[:failedCount]
+		mastered := shuffled[failedCount : failedCount+rapid.IntRange(0, n-failedCount).Draw(t, "mastered")]
+		omitted := rapid.SliceOfDistinct(rapid.SampledFrom(names), rapid.ID).Draw(t, "omitted")
+
+		// Every reply has the items in another order and spelling, with an
+		// invented topic, a topic twice and topics of the other replies.
+		replies := make(map[string][]domain.PlanItem, len(failed))
+		replied := make(map[string]bool)
+		for _, topic := range failed {
+			for _, name := range rapid.Permutation(append([]string{"Invented", topic}, names...)).Draw(t, "reply") {
+				if name == topic || !slices.Contains(omitted, name) {
+					replies[topic] = append(replies[topic], domain.PlanItem{Topic: strings.ToUpper(name) + " ", Priority: 7})
+					replied[name] = true
+				}
+			}
+		}
+		var want []string
+		chains := make(map[string][]string)
+		for _, topic := range failed {
+			path, _ := g.Path(topic)
+			for _, name := range append(slices.Clone(path.PrerequisiteChain), topic) {
+				if replied[name] && !slices.Contains(mastered, name) && !slices.Contains(want, name) {
+					want = append(want, name)
+					named, _ := g.Path(name)
+					chains[name] = named.PrerequisiteChain
+				}
+			}
+		}
+
+		svc := NewReasoningService(g, plannerFunc(func(_ context.Context, r TopicRequest) ([]domain.PlanItem, error) {
+			return replies[r.Topic], nil
+		}), Options{LLMTimeout: time.Minute, MaxFailedTopics: 10, Logger: slog.New(slog.DiscardHandler)})
+		got, err := svc.GeneratePlan(context.Background(), domain.AdaptivePlanRequest{FailedTopics: failed, MasteredTopics: mastered, VARKProfile: "visual"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		order := make([]string, len(got.Items))
+		for i, item := range got.Items {
+			order[i] = item.Topic
+			if item.Priority != i+1 || !slices.Equal(item.PrerequisiteChain, chains[item.Topic]) {
+				t.Fatalf("item %d: %+v, want chain %v", i, item, chains[item.Topic])
+			}
+		}
+		if !slices.Equal(order, want) {
+			t.Fatalf("failed %v, mastered %v: got %v, want %v", failed, mastered, order, want)
 		}
 	})
 }

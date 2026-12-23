@@ -25,14 +25,18 @@ func mergeAndDeduplicate(plans [][]domain.PlanItem) []domain.PlanItem {
 
 func validateAgainstGraph(items []domain.PlanItem, g *graph.InMemoryGraph, requested []string, masteredTopics ...[]string) ([]domain.PlanItem, int) {
 	allowed := make(map[string]bool)
+	// The curriculum orders the plan, whatever the order of the items.
+	ranks := make(map[string]int)
 	for _, name := range requested {
 		topic, ok := g.Resolve(name)
 		if !ok {
 			continue
 		}
-		allowed[topic] = true
-		for _, prerequisite := range g.GetPrerequisiteChain(topic) {
-			allowed[prerequisite] = true
+		for _, concept := range append(g.GetPrerequisiteChain(topic), topic) {
+			allowed[concept] = true
+			if _, exists := ranks[concept]; !exists {
+				ranks[concept] = len(ranks)
+			}
 		}
 	}
 	for _, topics := range masteredTopics {
@@ -51,14 +55,6 @@ func validateAgainstGraph(items []domain.PlanItem, g *graph.InMemoryGraph, reque
 			valid = append(valid, item)
 		} else {
 			dropped++
-		}
-	}
-	ranks := make(map[string]int)
-	for _, item := range valid {
-		for _, topic := range append(append([]string{}, item.PrerequisiteChain...), item.Topic) {
-			if _, exists := ranks[topic]; !exists {
-				ranks[topic] = len(ranks)
-			}
 		}
 	}
 	slices.SortStableFunc(valid, func(a, b domain.PlanItem) int { return cmp.Compare(ranks[a.Topic], ranks[b.Topic]) })

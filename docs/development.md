@@ -560,6 +560,7 @@ Property tests use `pgregory.net/rapid` (pinned in `go.mod`) and run 100 iterati
 - `TestLocalSubgraphDistanceProperty` (`internal/graph/memory_property_test.go`): verifies `GetLocalSubgraph` against an independent undirected shortest-path matrix (depth $d$ includes all edges incident to nodes within distance $d$ of any seed, so opposite endpoints may reach $d+1$, including at depth 0).
 - `TestMergeDeduplicateProperty` (`internal/service/pipeline_property_test.go`): checks `mergeAndDeduplicate` is idempotent and preserves first occurrence of each canonical topic across candidate plans.
 - `TestValidateGraphOrderProperty` (`internal/service/pipeline_property_test.go`): checks `validateAgainstGraph` retains only items in the requested prerequisite closure, orders strictly by prerequisite rank, assigns sequential priorities from 1, and regenerates complete prerequisite chains.
+- `TestPlanOrderIgnoresTheReplyProperty` (`internal/service/pipeline_property_test.go`): checks that a plan follows the prerequisite chains of the requested topics when the planner shuffles, repeats, omits or invents items.
 
 ## Static analysis and checks
 
