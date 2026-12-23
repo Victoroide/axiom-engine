@@ -193,10 +193,27 @@ Set `AXIOM_AUTH_MODE=verified` to validate signed bearer access tokens before IP
 | `AXIOM_AUTH_SCOPE_CLAIM` | `scope` | Top-level claim containing a space-delimited string of case-sensitive scopes. |
 | `AXIOM_AUTH_TENANT_CLAIM` | `tenant_id` | Top-level claim containing the stable tenant identifier. |
 
-- By default the caller is the `sub` claim. With the optional client mapping, the mapped ID must appear in the allowlist and any supplied `sub` must equal that ID.
+- By default the caller is the `sub` claim.
 - Claim mappings must be distinct and cannot reuse reserved token claims such as `sub`, `iss` or `aud`.
-- Tenant and caller IDs are case-sensitive strings of 1 to 128 visible ASCII bytes.
 - The [API reference](api.md#verified-mode) lists the required scopes.
+
+### Access token requirements
+
+The HTTP API and `mcp-http` accept a token only if all of these are true. Neither the answer nor the log says which one failed.
+
+- **Header `typ`:** `at+jwt` or `application/at+jwt`. A token with `JWT` or without a type is refused.
+- **Header `kid`:** the ID of a [usable key](operations.md#http-authentication) in the key set, for the algorithm in `alg`.
+- **Header `alg`:** one of `AXIOM_AUTH_ALGORITHMS`.
+- **Other headers:** none of `jku`, `jwk`, `x5u`, `x5c`, `crit` and `b64`.
+- **`iss`:** a string equal to `AXIOM_AUTH_ISSUER`.
+- **`aud`:** a string of visible ASCII characters, or a list of up to 16 different ones, that names `AXIOM_AUTH_AUDIENCE`. For `mcp-http` it names `MCP_PUBLIC_URL`.
+- **`exp`:** a time in the future, as a number of whole Unix seconds up to the year 9999.
+- **`nbf` and `iat`:** optional, of the same type, not in the future and before `exp`.
+- **Tenant and caller:** case-sensitive strings of 1 to 128 visible ASCII bytes. If `AXIOM_AUTH_CLIENT_ID_CLAIM` is set, that claim must hold an ID of `AXIOM_AUTH_REGISTERED_CLIENTS`, and a `sub`, if the token has one, must equal it.
+- **Scope claim:** a string of up to 32 different scopes with one space between them. Each has at most 128 visible ASCII bytes without `"` and `\`. If the claim is missing or empty, the token is valid without scopes, and every operation refuses it with HTTP 403 `insufficient_scope`.
+- **`cnf`:** absent. Tokens bound to a sender are not supported.
+- **Names:** none given twice in the header or in the claims.
+- **Size:** at most 8 KiB.
 
 ## Shared tenant quotas
 

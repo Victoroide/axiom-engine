@@ -287,6 +287,44 @@ func TestWireVerifiedAuthorization(t *testing.T) {
 	}
 }
 
+func TestWireVerifiedTokenWithoutScopes(t *testing.T) {
+	if !runWireSubprocess(t) {
+		return
+	}
+	for _, listener := range []config.HTTPListener{config.HTTPListenerFiber, config.HTTPListenerNetHTTP} {
+		t.Run(string(listener), func(t *testing.T) {
+			cfg, fixture := newVerifiedFixture(t, false)
+			cfg.HTTPListener = listener
+			app := newTestApp(t, cfg, nil, nil)
+			addr, _, _ := serveWireApp(t, cfg, app, nil)
+			conn := addr.dial(t)
+			absent := signVerifiedClaims(t, fixture.signer, map[string]any{
+				"iss": fixture.issuer, "aud": verifiedAudience, "exp": time.Now().Add(time.Minute).Unix(), "tenant_id": "tenant", "sub": "caller",
+			})
+			operations := 0
+			for _, route := range app.GetRoutes(true) {
+				scope, _, named := strings.Cut(route.Name, "/")
+				if !named {
+					continue
+				}
+				operations++
+				path := strings.NewReplacer(":topic", "Recursion", ":student_id", "learner").Replace(route.Path)
+				for name, token := range map[string]string{"absent": absent, "empty": fixture.token(t, fixture.signer, "tenant", "caller", "")} {
+					resp, body := conn.exchange(t, route.Method, path, "", http.Header{"Authorization": {"Bearer " + token}})
+					if resp.StatusCode != http.StatusForbidden || resp.Header.Get("X-RateLimit-Limit") != "" ||
+						resp.Header.Get("WWW-Authenticate") != `Bearer error="insufficient_scope", scope="`+scope+`"` ||
+						(route.Method != http.MethodHead && !strings.Contains(body, `"error":"insufficient_scope"`)) {
+						t.Errorf("%s %s with an %s scope claim: status=%d headers=%v body=%s", route.Method, path, name, resp.StatusCode, resp.Header, body)
+					}
+				}
+			}
+			if operations < 6 {
+				t.Errorf("%d operations checked, want at least 6", operations)
+			}
+		})
+	}
+}
+
 func TestWireVerifiedUnnamedRouteIsRefused(t *testing.T) {
 	if !runWireSubprocess(t) {
 		return
@@ -304,6 +342,7 @@ func TestWireVerifiedUnnamedRouteIsRefused(t *testing.T) {
 			addr, _, _ := serveWireApp(t, cfg, app, nil)
 			conn := addr.dial(t)
 			valid := http.Header{"Authorization": {"Bearer " + fixture.token(t, fixture.signer, "tenant", "caller", "graph:read plan:generate")}}
+			scopeless := http.Header{"Authorization": {"Bearer " + fixture.token(t, fixture.signer, "tenant", "caller", "")}}
 			for _, tc := range []struct {
 				name, method, path string
 				headers            http.Header
@@ -311,6 +350,9 @@ func TestWireVerifiedUnnamedRouteIsRefused(t *testing.T) {
 			}{
 				{"unnamed without a token", http.MethodGet, "/api/v1/unnamed", nil, http.StatusUnauthorized},
 				{"unnamed with a valid token", http.MethodGet, "/api/v1/unnamed", valid, http.StatusForbidden},
+				{"unnamed without scopes", http.MethodGet, "/api/v1/unnamed", scopeless, http.StatusForbidden},
+				{"unknown path without scopes", http.MethodGet, "/api/v1/unknown", scopeless, http.StatusNotFound},
+				{"wrong method without scopes", http.MethodGet, wirePlan, scopeless, http.StatusMethodNotAllowed},
 				{"unknown path without a token", http.MethodGet, "/api/v1/unknown", nil, http.StatusNotFound},
 				{"unknown path with a valid token", http.MethodGet, "/api/v1/unknown", valid, http.StatusNotFound},
 				{"wrong method without a token", http.MethodGet, wirePlan, nil, http.StatusMethodNotAllowed},

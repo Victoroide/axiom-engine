@@ -194,6 +194,48 @@ func TestMCPHTTPChecksScopesPerOperation(t *testing.T) {
 	}
 }
 
+func TestMCPHTTPTokenWithoutScopes(t *testing.T) {
+	fx := newMCPFixture(t)
+	planner := &mcpPlanner{}
+	i := fx.start(t, mcpOptions{planner: planner})
+	var list struct {
+		Result struct{ Tools []struct{ Name string } }
+	}
+	reply := i.call(t, fx.issuer.token(t, mcpPublicURL, privateID, callerID, allScopes), "tools/list", "", `{}`)
+	if err := json.Unmarshal([]byte(reply.Body), &list); err != nil || len(list.Result.Tools) < 5 {
+		t.Fatalf("tool list: %v %s", err, reply.Body)
+	}
+	keys := len(fx.redisKeys())
+	absent := signVerifiedClaims(t, fx.issuer.signer, map[string]any{
+		"iss": fx.issuer.issuer, "aud": mcpPublicURL, "exp": time.Now().Add(time.Hour).Unix(), "tenant_id": privateID, "sub": callerID,
+	})
+	for name, token := range map[string]string{"absent": absent, "empty": fx.issuer.token(t, mcpPublicURL, privateID, callerID, "")} {
+		check := func(method, tool, params, scope string) {
+			t.Helper()
+			reply := i.call(t, token, method, tool, params)
+			if reply.Status != http.StatusForbidden || !strings.Contains(reply.Body, `"error":"insufficient_scope"`) ||
+				reply.Header.Get("WWW-Authenticate") != `Bearer error="insufficient_scope", scope="`+scope+`", resource_metadata="`+mcpMetadataURL+`"` {
+				t.Errorf("%s %s with an %s scope claim: status=%d headers=%v body=%s", method, tool, name, reply.Status, reply.Header, reply.Body)
+			}
+		}
+		check("server/discover", "", `{}`, "graph:read")
+		check("tools/list", "", `{}`, "graph:read")
+		for _, tool := range list.Result.Tools {
+			scope := "graph:read"
+			if tool.Name == "generate_study_plan" {
+				scope = "plan:generate"
+			}
+			check("tools/call", tool.Name, `{"name":"`+tool.Name+`","arguments":{}}`, scope)
+		}
+		if reply := i.call(t, token, "tools/call", "drop_tables", `{"name":"drop_tables","arguments":{}}`); reply.Status != http.StatusBadRequest {
+			t.Errorf("unknown tool with an %s scope claim: status=%d body=%s", name, reply.Status, reply.Body)
+		}
+	}
+	if len(fx.redisKeys()) != keys || planner.calls.Load() != 0 {
+		t.Errorf("refused requests used budget %v or ran %d plans", fx.redisKeys(), planner.calls.Load())
+	}
+}
+
 func TestMCPHTTPRejectsUnknownOperationsBeforeAdmission(t *testing.T) {
 	fx := newMCPFixture(t)
 	planner := &mcpPlanner{}
