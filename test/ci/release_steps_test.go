@@ -133,14 +133,14 @@ func TestReleaseStepsSignAndCompare(t *testing.T) {
 	}
 }
 
-// The step that decides whether a run publishes, in a repository with a commit
-// on main and one beside it.
-func TestReleasePublishesOnlyTagsOnMain(t *testing.T) {
-	run := loadWorkflow(t, "release.yml").Jobs["verify"].named(t, "Select release mode and verify tag ancestry").Run
-	dir := t.TempDir()
+// newRepository returns an empty repository, an environment for commands in it
+// and a function that runs git there.
+func newRepository(t *testing.T) (dir string, environ []string, git func(args ...string) string) {
+	t.Helper()
+	dir = t.TempDir()
 	// A git hook sets GIT_DIR, and git would then write to the real repository.
-	environ := slices.DeleteFunc(os.Environ(), func(entry string) bool { return strings.HasPrefix(entry, "GIT_") })
-	git := func(args ...string) string {
+	environ = slices.DeleteFunc(os.Environ(), func(entry string) bool { return strings.HasPrefix(entry, "GIT_") })
+	git = func(args ...string) string {
 		t.Helper()
 		cmd := exec.CommandContext(t.Context(), "git", append([]string{"-c", "user.name=test", "-c", "user.email=test@example.invalid", "-c", "commit.gpgsign=false"}, args...)...) //nolint:gosec // The arguments are fixed.
 		cmd.Dir = dir
@@ -152,6 +152,49 @@ func TestReleasePublishesOnlyTagsOnMain(t *testing.T) {
 		return strings.TrimSpace(string(out))
 	}
 	git("init", "-q")
+	return dir, environ, git
+}
+
+// The script must read the whole changelog of a tag, however long it is: git
+// fails when its reader stops early.
+func TestPublishedNotesOfALongChangelog(t *testing.T) {
+	dir, environ, git := newRepository(t)
+	changelog := filepath.Join(dir, "CHANGELOG.md")
+	write := func(section string) {
+		t.Helper()
+		text := "## [1.1.0] - 2026-01-02\n\n- New.\n\n## [1.0.0] - 2026-01-01\n\n" + section + "\n## [0.9.0] - 2025-12-01\n\n" + strings.Repeat("- An older entry.\n", 100_000)
+		if err := os.WriteFile(changelog, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	script, err := filepath.Abs(repoPath("scripts", "test-release-changelog.sh"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	check := func() (string, error) {
+		cmd := exec.CommandContext(t.Context(), "bash", script, "v1.0.0") //nolint:gosec // The script of this repository.
+		cmd.Dir, cmd.Env = dir, environ
+		out, err := cmd.CombinedOutput()
+		return string(out), err
+	}
+	write("- First.\n")
+	git("add", ".")
+	git("commit", "-q", "-m", "first")
+	git("tag", "v1.0.0")
+	if out, err := check(); err != nil {
+		t.Errorf("unchanged notes: %v\n%s", err, out)
+	}
+	write("- Changed later.\n")
+	if out, err := check(); err == nil || !strings.Contains(out, "+- Changed later.") {
+		t.Errorf("changed notes: err = %v\n%s", err, out)
+	}
+}
+
+// The step that decides whether a run publishes, in a repository with a commit
+// on main and one beside it.
+func TestReleasePublishesOnlyTagsOnMain(t *testing.T) {
+	run := loadWorkflow(t, "release.yml").Jobs["verify"].named(t, "Select release mode and verify tag ancestry").Run
+	dir, environ, git := newRepository(t)
 	if err := os.Mkdir(filepath.Join(dir, "baml_src"), 0o700); err != nil {
 		t.Fatal(err)
 	}
