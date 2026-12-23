@@ -206,3 +206,20 @@ func writeWithin(root, path string, data []byte) (err error) {
 	defer func() { err = errors.Join(err, fs.Close()) }()
 	return fs.WriteFile(path, data, 0o600)
 }
+
+func TestStrayArgumentWritesNothing(t *testing.T) {
+	root := diagramInputs(t)
+	var stderr bytes.Buffer
+	if code := run([]string{"-root", root, "check"}, &stderr); code != 2 {
+		t.Errorf("exit code = %d, want 2", code)
+	}
+	for _, want := range []string{`unexpected argument "check"`, "Usage of diagrams:"} {
+		if !strings.Contains(stderr.String(), want) {
+			t.Errorf("stderr = %q, want %q", stderr.String(), want)
+		}
+	}
+	written, err := filepath.Glob(filepath.Join(root, "docs", "assets", "diagrams", "*.svg"))
+	if err != nil || len(written) != 0 {
+		t.Errorf("written files = %v, error = %v", written, err)
+	}
+}

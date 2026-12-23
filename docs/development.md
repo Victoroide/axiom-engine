@@ -84,6 +84,7 @@ Run `make help` to list available Makefile targets:
 | `swagger` | Regenerate the Swagger specification and embedded docs. |
 | `test` | Run unit tests with race detection. |
 | `test-e2e` | Test the API documentation in Chrome or Chromium. |
+| `test-redis` | Run the contract and tenant quota tests against a real Redis. |
 | `tidy-check` | Fail if module metadata is not tidy. |
 | `toolchain-check` | Check Go versions in modules, the image, and documentation. |
 | `tools-baml` | Install the generator version declared in `generators.baml`. |

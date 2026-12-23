@@ -747,7 +747,7 @@ func writeDisputesTable(b *bytes.Buffer, disputes []UnresolvedDispute) {
 	for _, d := range disputes {
 		edge := "-"
 		if d.Edge != nil {
-			edge = fmt.Sprintf("`%s -[%s]-> %s`", d.Edge.Subject, d.Edge.Relation, d.Edge.Object)
+			edge = fmt.Sprintf("`%s -[%s]-> %s`", escapeCell(d.Edge.Subject), d.Edge.Relation, escapeCell(d.Edge.Object))
 		}
 		fmt.Fprintf(b, "| `%s` | `%s` | `%s` | %s | %s |\n",
 			escapeCell(d.DisputeID), escapeCell(d.ObjectiveID), escapeCell(d.Kind), edge, escapeTextCell(d.Rationale))

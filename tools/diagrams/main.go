@@ -6,6 +6,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 )
@@ -67,12 +68,29 @@ func generate(root string, check bool) (err error) {
 	}
 	return nil
 }
-func main() {
-	check := flag.Bool("check", false, "Check reproducible output without writing files")
-	root := flag.String("root", "../..", "Repository root")
-	flag.Parse()
-	if err := generate(*root, *check); err != nil {
-		fmt.Fprintln(os.Stderr, err)
-		os.Exit(1)
+
+func run(args []string, stderr io.Writer) int {
+	flags := flag.NewFlagSet("diagrams", flag.ContinueOnError)
+	flags.SetOutput(stderr)
+	check := flags.Bool("check", false, "Check reproducible output without writing files")
+	root := flags.String("root", "../..", "Repository root")
+	if err := flags.Parse(args); errors.Is(err, flag.ErrHelp) {
+		return 0
+	} else if err != nil {
+		return 2
 	}
+	if flags.NArg() > 0 {
+		_, _ = fmt.Fprintf(stderr, "unexpected argument %q\n", flags.Arg(0))
+		flags.Usage()
+		return 2
+	}
+	if err := generate(*root, *check); err != nil {
+		_, _ = fmt.Fprintln(stderr, err)
+		return 1
+	}
+	return 0
+}
+
+func main() {
+	os.Exit(run(os.Args[1:], os.Stderr))
 }

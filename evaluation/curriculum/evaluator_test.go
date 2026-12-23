@@ -821,3 +821,17 @@ func TestDamagedInputNamesFileAndPlace(t *testing.T) {
 		})
 	}
 }
+
+func TestDisputeTableKeepsPipesInsideTheEdgeCell(t *testing.T) {
+	md, err := RenderReportMarkdown(Report{UnresolvedDisputes: []UnresolvedDispute{{
+		DisputeID: "DSP-1", ObjectiveID: "2.1.A", Kind: "scope", Rationale: "Open.",
+		Edge: &EvidenceEdge{Subject: "Logical OR (a || b)", Relation: "depends_on", Object: "Bitwise |"},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	const want = "| `DSP-1` | `2.1.A` | `scope` | `Logical OR (a \\|\\| b) -[depends_on]-> Bitwise \\|` | Open. |\n"
+	if !bytes.Contains(md, []byte(want)) {
+		t.Errorf("dispute row differs from %q in:\n%s", want, md)
+	}
+}
