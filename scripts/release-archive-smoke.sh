@@ -2,8 +2,9 @@
 set -euo pipefail
 
 archive=${1:?usage: release-archive-smoke.sh ARCHIVE}
-archive=$(cd "$(dirname "$archive")" && pwd)/$(basename "$archive")
-scratch=$(mktemp -d "$(dirname "$archive")/.smoke.XXXXXX")
+parent=$(cd "$(dirname "$archive")" && pwd)
+archive=$parent/$(basename "$archive")
+scratch=$(mktemp -d "$parent/.smoke.XXXXXX")
 pid=
 cleanup() {
   if [[ -n "$pid" ]]; then
@@ -43,7 +44,11 @@ while ! "$directory/axiom-server-launch" healthcheck >"$scratch/healthcheck.log"
   fi
   sleep 0.2
 done
-kill -TERM "$pid"
+if ! kill -TERM "$pid" 2>/dev/null; then
+  cat "$scratch/server.log" >&2
+  echo "Archive exited before SIGTERM" >&2
+  exit 1
+fi
 deadline=$((SECONDS + 15))
 while kill -0 "$pid" 2>/dev/null; do
   if (( SECONDS >= deadline )); then

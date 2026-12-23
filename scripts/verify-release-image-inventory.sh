@@ -10,7 +10,8 @@ schema=$(cd "$schema" && pwd)
 oci=${5:-}
 args=(-target "$target" -schema-dir "$schema" -oci-digest "$digest")
 if [[ -n "$oci" ]]; then
-  oci=$(cd "$(dirname "$oci")" && pwd)/$(basename "$oci")
+  parent=$(cd "$(dirname "$oci")" && pwd)
+  oci=$parent/$(basename "$oci")
   manifest=$(go -C tools run ./native-inventory "${args[@]}" verify-oci "$oci")
 else
   manifest=$(go -C tools run ./native-inventory "${args[@]}" verify-registry "$image")
