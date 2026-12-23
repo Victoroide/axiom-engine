@@ -100,6 +100,10 @@ The body limit follows from the topic limits: 64 KiB plus 1,539 bytes for each t
 - A study order can have two lists of `MAX_MASTERED_TOPICS` topics, which share this limit. Up to 2,672 topics in each list, they fit if a name takes at most 784 bytes on average as the body writes it. A name of 128 characters needs at most 771 bytes, or more if some of its characters take two `\u` escapes, as emoji do.
 - A larger body receives HTTP 413 with a JSON-RPC error that names the limit. Some clients do not show this text; look for `status` 413 in `mcp.access`.
 
+The endpoint also limits how much memory large requests use at the same time. A body of up to 64 KiB never waits for others, unless it has thousands of objects or arrays, which no tool needs. A larger one can wait, and this time counts toward `REQUEST_TIMEOUT`. If its turn does not come within that time, the request receives HTTP 503 `service_unavailable` with `Retry-After: 1`.
+
+A request can nest objects and arrays up to 32 levels deep, with the outermost object as the first level. A deeper one receives HTTP 400 with the JSON-RPC error `-32600`.
+
 The request `id` can have up to 256 bytes, counted as the body writes it, with quotes. A longer one receives HTTP 400 with the JSON-RPC error `-32600`. An error for an ID or a body that is too large has no `id`.
 
 Each tool call is bounded by `REQUEST_TIMEOUT` and then returns a `gateway_timeout` [tool error](#tool-error-handling). Response writes are bounded by `REQUEST_TIMEOUT + 10s`. A client closing its request cancels only that request's reasoning.

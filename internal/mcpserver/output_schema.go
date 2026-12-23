@@ -1,6 +1,7 @@
 package mcpserver
 
 import (
+	"context"
 	"fmt"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -18,7 +19,11 @@ func addTool[In, Out any](s *mcp.Server, tool *mcp.Tool, handler mcp.ToolHandler
 	}
 	acceptNewFields(schema)
 	tool.OutputSchema = schema
-	mcp.AddTool(s, tool, handler)
+	mcp.AddTool(s, tool, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
+		ctx, cancel := startTool(ctx)
+		defer cancel()
+		return handler(ctx, req, in)
+	})
 }
 
 // acceptNewFields opens every object in a schema made by jsonschema.For, which

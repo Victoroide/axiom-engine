@@ -72,7 +72,7 @@ func NewStreamableHTTPHandlerWithCurriculum(cfg config.Config, curriculum *graph
 }
 
 func streamableHTTPHandler(s *mcp.Server, logger *slog.Logger, cfg config.Config, jsonResponse bool) http.Handler {
-	return newStreamableHandler(s, logger, streamableOptions{bodyLimit: requestBodyLimit(cfg), writeTimeout: cfg.WriteTimeout, jsonResponse: jsonResponse})
+	return newStreamableHandler(s, logger, streamableOptions{bodyLimit: requestBodyLimit(cfg), writeTimeout: cfg.WriteTimeout, toolTimeout: cfg.RequestTimeout, jsonResponse: jsonResponse})
 }
 
 // streamableOptions selects the unexposed same-origin handler by default. With
@@ -82,7 +82,9 @@ type streamableOptions struct {
 	writeTimeout   time.Duration
 	readTimeout    time.Duration
 	requestTimeout time.Duration
-	jsonResponse   bool
+	// toolTimeout bounds a tool call, with the time that a large body waits.
+	toolTimeout  time.Duration
+	jsonResponse bool
 	// negotiate answers with an event stream if the client ranks it above JSON.
 	negotiate bool
 	origins   *OriginPolicy
@@ -95,6 +97,8 @@ func newStreamableHandler(s *mcp.Server, logger *slog.Logger, opts streamableOpt
 	if opts.negotiate {
 		eventStream = sdkHandler(s, logger, opts, false)
 	}
+	s.AddReceivingMiddleware(releaseLargeBody)
+	large := newLargeBodies(opts.toolTimeout)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		originAllowed := validStreamableOrigin(r)
 		if opts.origins != nil {
@@ -160,12 +164,28 @@ func newStreamableHandler(s *mcp.Server, logger *slog.Logger, opts streamableOpt
 				return
 			}
 		}
+		cost, depth := measureBody(body)
+		if depth > maxBodyDepth {
+			writeStreamableError(w, http.StatusBadRequest, request.ID, &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: fmt.Sprintf("request nests objects and arrays deeper than %d levels", maxBodyDepth)})
+			return
+		}
 		if opts.requestTimeout > 0 {
 			ctx, cancel := context.WithTimeout(r.Context(), opts.requestTimeout)
 			defer cancel()
 			r = r.WithContext(ctx)
 		}
-		r = r.Clone(r.Context())
+		// Only one of the two is used below. Do not keep both during the wait.
+		if rewriteID {
+			body = nil
+		} else {
+			request.Params = nil
+		}
+		ctx, release, ok := large.admit(r.Context(), w, cost)
+		if !ok {
+			return
+		}
+		defer release()
+		r = r.Clone(ctx)
 		// The July transport ignores resume cursors. Older bindings reject this
 		// header on POST, which the SDK also does on its July path.
 		r.Header.Del("Last-Event-ID")
