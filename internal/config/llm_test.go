@@ -1,6 +1,7 @@
 package config
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -82,5 +83,66 @@ func TestDefaultLLMMatchesLoadedConfiguration(t *testing.T) {
 	}
 	if c.LLM != DefaultLLM() {
 		t.Fatalf("loaded=%+v default=%+v", c.LLM, DefaultLLM())
+	}
+}
+
+// apiKeySettings maps each API key to the settings that make the service send it.
+func apiKeySettings() map[string]map[string]string {
+	return map[string]map[string]string{
+		"OPENAI_API_KEY":    {"LLM_PROVIDER": "openai", "LLM_MODEL": "chosen"},
+		"ANTHROPIC_API_KEY": {"LLM_PROVIDER": "anthropic", "LLM_MODEL": "chosen"},
+		"GOOGLE_API_KEY":    {"LLM_PROVIDER": "google-ai", "LLM_MODEL": "chosen"},
+		"LLM_API_KEY":       {"LLM_PROVIDER": "openai-generic", "LLM_MODEL": "chosen", "LLM_BASE_URL": "https://example.com/v1"},
+		"LANGSMITH_API_KEY": {"LANGSMITH_TRACING": "true"},
+	}
+}
+
+func TestAPIKeysMustFitInAHeader(t *testing.T) {
+	for key, env := range apiKeySettings() {
+		env["AXIOM_AUTH_DISABLED"] = "true"
+		load := func(value string) error {
+			env[key] = value
+			_, err := Load(func(k string) string { return env[k] })
+			return err
+		}
+		for _, value := range []string{"secret\n", "secret\r\n", "\nsecret", " secret", "secret ", "sec ret", "secret\t", "sécret", "secret\x7f", "secret\x00", "# required for secret"} {
+			want := key + " must contain only visible ASCII characters, without spaces or line breaks"
+			if key == "LLM_API_KEY" {
+				if slices.Contains([]string{"sec ret", "sécret", "# required for secret"}, value) {
+					continue
+				}
+				want = "LLM_API_KEY must not contain line breaks or other control characters, or start or end with a space"
+			}
+			if err := load(value); err == nil || err.Error() != want {
+				t.Errorf("%s=%q: error = %v, want %q", key, value, err, want)
+			}
+		}
+		for _, value := range []string{"secret", "!~", "mF_9.B5f-4.1JqM+/=="} {
+			if err := load(value); err != nil {
+				t.Errorf("%s=%q: %v", key, value, err)
+			}
+		}
+	}
+}
+
+func TestKeysOfOtherServersCanHaveAnyText(t *testing.T) {
+	for _, value := range []string{"sec ret", "sécret", "#1 key"} {
+		env := apiKeySettings()["LLM_API_KEY"]
+		env["AXIOM_AUTH_DISABLED"], env["LLM_API_KEY"] = "true", value
+		if _, err := Load(func(k string) string { return env[k] }); err != nil {
+			t.Errorf("%q: %v", value, err)
+		}
+	}
+}
+
+func TestUnusedAPIKeysAreIgnored(t *testing.T) {
+	for _, provider := range []string{"aws-bedrock", "ollama"} {
+		env := map[string]string{"AXIOM_AUTH_DISABLED": "true", "LLM_PROVIDER": provider, "LLM_MODEL": "chosen", "LANGSMITH_PROJECT": "project\n"}
+		for key := range apiKeySettings() {
+			env[key] = "secret\n"
+		}
+		if _, err := Load(func(k string) string { return env[k] }); err != nil {
+			t.Errorf("%s: %v", provider, err)
+		}
 	}
 }

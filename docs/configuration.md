@@ -74,15 +74,17 @@ The `IDEMPOTENCY_TTL` period starts when a response completes successfully. It d
 
 | Variable | Default | Meaning and bounds |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | `""` (unset) | Non-empty string. API key for Anthropic model calls. Required when `LLM_PROVIDER=anthropic`. |
-| `GOOGLE_API_KEY` | `""` (unset) | Non-empty string. API key for Google AI model calls. Required when `LLM_PROVIDER=google-ai`. |
-| `LLM_API_KEY` | `""` (unset) | Optional API key sent to `openai-generic` endpoints. |
+| `ANTHROPIC_API_KEY` | `""` (unset) | API key for Anthropic model calls. Required when `LLM_PROVIDER=anthropic`. See the note on API keys below. |
+| `GOOGLE_API_KEY` | `""` (unset) | API key for Google AI model calls. Required when `LLM_PROVIDER=google-ai`. See the note on API keys below. |
+| `LLM_API_KEY` | `""` (unset) | Optional API key sent to `openai-generic` endpoints. See the note on API keys below. |
 | `LLM_BASE_URL` | `""` (`http://localhost:11434/v1` for `ollama`) | Absolute HTTP or HTTPS URL without credentials, query or fragment. Startup logs `llm.api_key.plaintext` at `WARN` with `setting="LLM_BASE_URL"` when an API key is sent over `http://` to a non-loopback host. Only `localhost`, `127.0.0.0/8` and `::1` count as loopback; other spellings, such as `127.1`, also cause the record. See the note below. |
 | `LLM_MODEL` | `amazon.nova-micro-v1:0` (`aws-bedrock` only) | Non-empty string without surrounding whitespace. Model identifier passed to the provider. Required for every provider other than `aws-bedrock`. |
 | `LLM_PROVIDER` | `aws-bedrock` | `aws-bedrock`, `openai`, `anthropic`, `google-ai`, `ollama` or `openai-generic`. Selects the LLM provider for the reasoning planner. |
-| `OPENAI_API_KEY` | `""` (unset) | Non-empty string. API key for OpenAI model calls. Required when `LLM_PROVIDER=openai`. |
+| `OPENAI_API_KEY` | `""` (unset) | API key for OpenAI model calls. Required when `LLM_PROVIDER=openai`. See the note on API keys below. |
 
 `LLM_BASE_URL` is the custom API base URL for `openai`, `ollama` and `openai-generic`. It is required for `openai-generic`, optional for `openai` and `ollama`, and not allowed for other providers.
+
+The key of the selected provider may contain only visible ASCII characters (`0x21`–`0x7E`). A space or a line break, for example at the end of a key from a file, fails startup. `LLM_API_KEY` may also contain spaces and other characters, but no control characters and no space at either end. Keys of other providers are not read.
 
 ### Planner and request limit settings
 
@@ -129,9 +131,9 @@ The `IDEMPOTENCY_TTL` period starts when a response completes successfully. It d
 
 | Variable | Default | Meaning and bounds |
 |---|---|---|
-| `LANGSMITH_API_KEY` | `""` (unset) | Secret sent in header `x-api-key`. Required when `LANGSMITH_TRACING=true`; startup fails if missing or whitespace-only. Never logged. |
+| `LANGSMITH_API_KEY` | `""` (unset) | Secret sent in header `x-api-key`. Required when `LANGSMITH_TRACING=true`; startup then fails if it is missing or contains anything but visible ASCII characters (`0x21`–`0x7E`), such as a space or a line break. Never logged. |
 | `LANGSMITH_ENDPOINT` | `https://api.smith.langchain.com` | Absolute HTTPS URL without credentials, query or fragment. HTTP is permitted only for `localhost` or loopback IPs. |
-| `LANGSMITH_PROJECT` | `""` (unset) | Optional LangSmith project name sent in header `Langsmith-Project`. Unset or empty omits the header. |
+| `LANGSMITH_PROJECT` | `""` (unset) | Optional LangSmith project name sent in header `Langsmith-Project`, without line breaks and other control characters. Unset or empty omits the header. |
 | `LANGSMITH_TRACING` | `false` | `true` enables OpenTelemetry tracing and exports model traces over OTLP/HTTP protobuf to `LANGSMITH_ENDPOINT/otel/v1/traces`. Requires `LANGSMITH_API_KEY`. |
 | `TRACING_CAPTURE_CONTENT` | unset (same as `true`) | `false` removes content from every receiver. Unset or `true` grants nothing by itself. See [Content Capture](#content-capture). |
 | `TRACING_CONTENT_DESTINATIONS` | `""` (unset or empty: no receiver) | Comma-separated `langsmith`, `otlp`, or both: the enabled receivers allowed to receive content. See [Content Capture](#content-capture). |
