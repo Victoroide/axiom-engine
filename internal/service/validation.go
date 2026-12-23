@@ -108,11 +108,13 @@ func ValidateMasteredTopics(field string, topics, failed []string, maxTopics int
 	if err != nil {
 		return nil, err
 	}
+	failedKeys := make(map[string]bool, len(failed))
+	for _, other := range failed {
+		failedKeys[graph.Canonical(other)] = true
+	}
 	for _, topic := range mastered {
-		for _, other := range failed {
-			if graph.Canonical(topic) == graph.Canonical(other) {
-				return nil, &ValidationError{Details: "a topic must not be both failed and mastered: " + QuoteValue(topic)}
-			}
+		if failedKeys[graph.Canonical(topic)] {
+			return nil, &ValidationError{Details: "a topic must not be both failed and mastered: " + QuoteValue(topic)}
 		}
 	}
 	return mastered, nil

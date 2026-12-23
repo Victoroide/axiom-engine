@@ -239,7 +239,7 @@ func verifyServableThroughPipeline(t *testing.T, g *graph.InMemoryGraph, id, top
 		PromptBudget:      config.DefaultPromptBudget(),
 		LLMTimeout:        5 * time.Second,
 		MaxFailedTopics:   10,
-		MaxMasteredTopics: 100,
+		MaxMasteredTopics: config.DefaultMaxMasteredTopics,
 		MaxConcurrency:    2,
 		Logger:            slog.New(slog.NewJSONHandler(io.Discard, nil)),
 	})

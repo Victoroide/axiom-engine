@@ -185,6 +185,8 @@ Curriculum summary:
 - **Roots**: `Number Systems`, `Sets`, `Variables`.
 - **Longest Chain**: 12 concepts in topological study order: `Variables` → `Pointers` → `Memory Allocation` → `Operating Systems` → `Processes` → `Threads` → `Synchronization` → `Interprocess Communication` → `Sockets` → `TCP` → `HTTP` → `HTTPS`.
 
+Set `MAX_MASTERED_TOPICS` to at least the number of topics in your curriculum; the default (`500`) fits the shipped curricula.
+
 ## Cognitive Shadow States
 
 The `GET /api/v1/tutor/student/:student_id/cognitive-graph` endpoint evaluates a student's concept deficits against the knowledge graph to produce a filtered Cognitive Shadow Graph.

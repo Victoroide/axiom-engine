@@ -20,7 +20,7 @@ func TestMasteryLimitDefaultsAndOverride(t *testing.T) {
 	for _, tc := range []struct {
 		value string
 		want  int
-	}{{"", 100}, {"2", 2}} {
+	}{{"", 500}, {"2", 2}} {
 		got, err := loadWithoutAuth(func(k string) string {
 			if k == "MAX_MASTERED_TOPICS" {
 				return tc.value
