@@ -448,7 +448,7 @@ A missing or mismatched BAML CFFI native library aborts during package initializ
 
 When the service starts successfully, it emits `server.started` and `server.listening`, in that order, before it serves requests (subject to `LOG_LEVEL`). With curriculum reload enabled, a `graph.reload` record reports the initial revision before these records.
 
-1. `server.started`: reports operational settings and graph metadata while omitting sensitive tokens and secret material. Fields include:
+1. `server.started`: reports operational settings and graph metadata while omitting sensitive tokens and secret material. `axiom-server mcp` writes it without `port`, `auth`, `swagger_enabled`, `metrics_enabled`, `rate_limit_max`, `rate_limit_window`, `shutdown_drain_delay`, `cors_origins_count` and `trusted_proxies_count`, which it ignores. Fields include:
    - `port`: HTTP listener port string.
    - `auth`: authentication configuration (`token`, `token+previous`, `verified` or `disabled`).
    - `llm_provider`: configured reasoning model provider (`aws-bedrock`, `openai`, `anthropic`, `google-ai`, `ollama`, or `openai-generic`).
