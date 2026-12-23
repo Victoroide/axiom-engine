@@ -40,6 +40,9 @@ func FuzzDecode(f *testing.F) {
 	f.Add([]byte(linkFile(entry("Recursion", goodLink), entry("Recursion", goodLink))))
 	f.Add([]byte(linkFile(`{"resources":[` + goodLink + `],"t\u006fpic":"Recursion"}`)))
 	f.Add([]byte(linkFile(entry("Recursion", strings.Replace(goodLink, "/a", "/a\xff", 1)))))
+	f.Add([]byte(`[{"subject":"A", n0`))
+	f.Add([]byte("[{\"subject\":\"A\",\n\"relation\":\"is_a\",\n\"object\":\"B\"},\n\n"))
+	f.Add([]byte("\ufeff[]"))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		g, err := Decode(bytes.NewReader(data))
 		again, nextErr := Decode(iotest.HalfReader(bytes.NewReader(data)))

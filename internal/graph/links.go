@@ -77,7 +77,7 @@ func decodeLinkEntry(object []byte) (linkEntry, error) {
 		}
 		style := learningStyle(link.ResourceType)
 		if style == "" {
-			return linkEntry{}, fmt.Errorf("resource %d has an unknown resource_type %s", i, quoteValue(link.ResourceType))
+			return linkEntry{}, fmt.Errorf("resource %d has an unknown resource_type %s; allowed: %s", i, quoteValue(link.ResourceType), allowedTypes())
 		}
 		// Stopping here also bounds the search for a repeated url.
 		if perStyle[style]++; perStyle[style] > domain.MaxItemResources {
@@ -122,6 +122,15 @@ func learningStyle(kind string) string {
 		}
 	}
 	return ""
+}
+
+// allowedTypes lists the resource types of each learning style for an error.
+func allowedTypes() string {
+	groups := make([]string, 0, len(learningStyles))
+	for _, style := range learningStyles {
+		groups = append(groups, fmt.Sprintf("%s (%s)", strings.Join(domain.ResourceTypes(style), ", "), style))
+	}
+	return strings.Join(groups, "; ")
 }
 
 // quoteValue quotes the start of a value for an error, but not a URL that stands

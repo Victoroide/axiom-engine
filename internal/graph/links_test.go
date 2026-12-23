@@ -35,6 +35,7 @@ func linkFile(objects ...string) string {
 
 func TestLinkEntryErrors(t *testing.T) {
 	const badURL = "entry 1 at line 3 resource 0 url must be an absolute http or https URL without a user name, with a host of ASCII letters, digits and hyphens, valid percent-encoding and at most 2048 characters after encoding"
+	const allowed = "; allowed: video, diagram, infographic (visual); podcast, lecture, audio-course (auditory); article, textbook, documentation (read_write); exercise, lab, coding-challenge (kinesthetic)"
 	four := func(kinds ...string) (links []string) {
 		for i, kind := range kinds {
 			links = append(links, link("T", fmt.Sprintf("https://example.com/%d", i), kind))
@@ -77,17 +78,17 @@ func TestLinkEntryErrors(t *testing.T) {
 		"control in url":          {linkFile(entry("Recursion", link("T", "https://example.com/a\nb", "video"))), "entry 1 at line 3 resource 0 url contains a control character"},
 		"format in url":           {linkFile(entry("Recursion", link("T", "https://example.com/a\u200bb", "video"))), "entry 1 at line 3 resource 0 url contains a format character"},
 		"bad UTF-8 in url":        {linkFile(entry("Recursion", strings.Replace(goodLink, "/a", "/a\xff", 1))), "entry 1 at line 3 resource 0 url contains a replacement character"},
-		"no type":                 {linkFile(entry("Recursion", `{"title":"T","url":"https://example.com"}`)), `entry 1 at line 3 resource 0 has an unknown resource_type ""`},
-		"type in another case":    {linkFile(entry("Recursion", link("T", "https://example.com", "Video"))), `entry 1 at line 3 resource 0 has an unknown resource_type "Video"`},
+		"no type":                 {linkFile(entry("Recursion", `{"title":"T","url":"https://example.com"}`)), `entry 1 at line 3 resource 0 has an unknown resource_type ""` + allowed},
+		"type in another case":    {linkFile(entry("Recursion", link("T", "https://example.com", "Video"))), `entry 1 at line 3 resource 0 has an unknown resource_type "Video"` + allowed},
 		"url as topic":            {linkFile(entry("https://example.com/hunter2", goodLink)), "entry 1 at line 3 names the topic (a URL), which no tuple has"},
-		"url as type":             {linkFile(entry("Recursion", link("T", "https://example.com", "https://example.com/hunter2"))), "entry 1 at line 3 resource 0 has an unknown resource_type (a URL)"},
+		"url as type":             {linkFile(entry("Recursion", link("T", "https://example.com", "https://example.com/hunter2"))), "entry 1 at line 3 resource 0 has an unknown resource_type (a URL)" + allowed},
 		"url as key":              {linkFile(`{"topic":"Recursion","https:\/\/example.com/hunter2":[]}`), "entry 1 at line 3 has an unknown key (a URL)"},
 		"url as repeated key":     {linkFile(entry("Recursion", `{"https://example.com/hunter2":1,"https://example.com/hunter2":2}`)), "entry 1 at line 3 has an unknown key (a URL)"},
 		"same url":                {linkFile(entry("Recursion", link("T", "https://example.com/a b", "video"), link("U", "https://example.com/a%20b", "article"))), "entry 1 at line 3 resource 1 repeats the url of another resource of this topic"},
 		// The list ends at the fourth, so the broken fifth is not the reason.
 		"four of a style": {linkFile(entry("Recursion", append(four("video", "diagram", "article", "video", "infographic"), "{}")...)), "entry 1 at line 3 has more than 3 resources for the learning style visual"},
 		"only links":      {"[" + entry("Recursion", goodLink) + "]", "graph must contain at least one tuple"},
-		"broken JSON":     {linkFile(`{"topic":"Recursion","resources":[}`), "decode graph tuple 1 at line 3: invalid JSON syntax"},
+		"broken JSON":     {linkFile(`{"topic":"Recursion","resources":[}`), "decode graph tuple 1 at line 3: invalid JSON syntax in line 3"},
 		// The first key decides, so these stay errors about a tuple.
 		"capital first key": {linkFile(`{"Topic":"Recursion","resources":[]}`), `tuple 1 at line 3 has an unknown key "Topic"`},
 		"tuple with topic":  {linkFile(`{"subject":"A","relation":"is_a","object":"B","topic":"A"}`), `tuple 1 at line 3 has an unknown key "topic"`},

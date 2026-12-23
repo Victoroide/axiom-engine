@@ -6,6 +6,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- The errors for a curriculum file now help to repair two common mistakes, at startup and in `validate-graph`. See [Validation Rules](docs/knowledge-graph.md#validation-rules).
+  - Invalid JSON: the error also names the line of the mistake, for example of a comma too many. Before, it named only the line where the object starts, and an object with approved links can have many lines. A file that is cut off and a file with a byte order mark now have an error of their own.
+  - An unknown `resource_type` of an approved link: the error lists the allowed types for each learning style, and so does the [guide](docs/knowledge-graph.md#approved-links).
+  - A script that compares the whole text of these two errors needs a change.
+
 ## [0.9.0] - 2026-12-23
 
 **Upgrade considerations:**

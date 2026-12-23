@@ -2,6 +2,7 @@ package graph
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -220,7 +221,7 @@ func TestDecodeErrorNamesLineAndField(t *testing.T) {
 			{"missing field", `{"subject":"D","object":"E"}`, "tuple 2 at line %d has an empty relation"},
 			{"unknown field", `{"subject":"D","relation":"depends_on","object":"E","extra":1}`, `tuple 2 at line %d has an unknown key "extra"`},
 			{"repeated field", `{"subject":"D","relation":"depends_on","object":"E","object":"F"}`, `tuple 2 at line %d has a repeated key "object"`},
-			{"broken syntax", `{"subject":"D",}`, "decode graph tuple 2 at line %d: invalid JSON syntax"},
+			{"broken syntax", `{"subject":"D",}`, "decode graph tuple 2 at line %[1]d: invalid JSON syntax in line %[1]d"},
 		} {
 			t.Run(layout.name+"/"+tc.name, func(t *testing.T) {
 				input := layout.open + strings.Join(append(good, tc.tuple), layout.sep) + layout.end
@@ -238,10 +239,10 @@ func TestDecodeErrorNamesLineAndField(t *testing.T) {
 func TestDecodeLineIgnoresHowTheInputIsRead(t *testing.T) {
 	good := []string{`{"subject":"A","relation":"depends_on","object":"B"}`, `{"subject":"B","relation":"depends_on","object":"C"}`}
 	for _, tc := range []struct{ name, input, want string }{
-		{"doubled comma", "[" + good[0] + ",,\n" + good[1] + "]", "decode graph tuple 1 at line 1: invalid JSON syntax"},
-		{"stray comma on a line", "[" + good[0] + ",\n,\n" + good[1] + "]", "decode graph tuple 1 at line 2: invalid JSON syntax"},
-		{"comma before the first tuple", "[,\n" + good[0] + "]", "decode graph tuple 0 at line 1: invalid JSON syntax"},
-		{"commas on several lines", "[" + good[0] + ",\n,\n,\n" + good[1] + "]", "decode graph tuple 1 at line 2: invalid JSON syntax"},
+		{"doubled comma", "[" + good[0] + ",,\n" + good[1] + "]", "decode graph tuple 1 at line 1: invalid JSON syntax in line 1"},
+		{"stray comma on a line", "[" + good[0] + ",\n,\n" + good[1] + "]", "decode graph tuple 1 at line 2: invalid JSON syntax in line 2"},
+		{"comma before the first tuple", "[,\n" + good[0] + "]", "decode graph tuple 0 at line 1: invalid JSON syntax in line 1"},
+		{"commas on several lines", "[" + good[0] + ",\n,\n,\n" + good[1] + "]", "decode graph tuple 1 at line 2: invalid JSON syntax in line 2"},
 		{"empty fields", "[" + good[0] + ",\n" + `{"subject":"","relation":"","object":""}` + "]", "tuple 1 at line 2 has an empty subject"},
 		{"empty relation and object", "[" + good[0] + ",\n" + `{"subject":"D","relation":"","object":""}` + "]", "tuple 1 at line 2 has an empty relation"},
 	} {
@@ -252,6 +253,86 @@ func TestDecodeLineIgnoresHowTheInputIsRead(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestDecodeNamesTheLineOfTheMistake(t *testing.T) {
+	const file = `[
+  {"subject":"canary-a","relation":"is_a","object":"canary-b"},
+  {
+    "topic": "canary-a",
+    "resources": [
+      {
+        "title": "canary-c",
+        "url": "https://example.com/canary-d",
+        "resource_type": "video"
+      },
+
+      {
+        "title": "canary-e",
+        "url": "https://example.com/canary-f",
+        "resource_type": "article"
+      }
+    ]
+  },
+
+  {"subject":"canary-b","relation":"is_a","object":"canary-g"}
+]
+`
+	if _, err := Decode(strings.NewReader(file)); err != nil {
+		t.Fatal(err)
+	}
+	from := func(start string) string {
+		_, rest, _ := strings.Cut(file, start)
+		return start + rest
+	}
+	const syntax, ends = "invalid JSON syntax in line ", "the file ends too early, in line "
+	for _, tc := range []struct{ name, old, replacement, want string }{
+		{"comma after the last key", `"video"`, `"video",`, "decode graph tuple 1 at line 3: " + syntax + "9"},
+		{"comma after the last link", "}\n    ]", "},\n    ]", "decode graph tuple 1 at line 3: " + syntax + "16"},
+		{"comma after the list", "]\n  }", "],\n  }", "decode graph tuple 1 at line 3: " + syntax + "17"},
+		{"comma after the last object", "\"canary-g\"}\n", "\"canary-g\"},\n\n", "decode graph tuple 3 at line 22: " + syntax + "20"},
+		{"doubled comma", "},\n\n      {", "},\n,\n      {", "decode graph tuple 1 at line 3: " + syntax + "11"},
+		{"no comma after a key", `"canary-c",`, `"canary-c"`, "decode graph tuple 1 at line 3: " + syntax + "7"},
+		{"no comma between links", "},\n\n      {", "}\n\n      {", "decode graph tuple 1 at line 3: " + syntax + "10"},
+		{"no comma between objects", "},\n\n  {", "}\n\n  {", "decode graph tuple 2 at line 20: " + syntax + "18"},
+		{"no colon", `"title": "canary-e"`, `"title" "canary-e"`, "decode graph tuple 1 at line 3: " + syntax + "13"},
+		{"curly quotation marks around a key", `"title": "canary-e"`, `“title”: "canary-e"`, "decode graph tuple 1 at line 3: " + syntax + "13"},
+		{"curly quotation marks around a value", `"canary-e"`, `“canary-e”`, "decode graph tuple 1 at line 3: " + syntax + "13"},
+		{"curly quotation mark at the end", `"canary-e"`, `"canary-e”`, "decode graph tuple 1 at line 3: " + syntax + "13"},
+		{"no quotation mark at the end", `"canary-e"`, `"canary-e`, "decode graph tuple 1 at line 3: " + syntax + "13"},
+		{"no quotation mark at the start", `"canary-e"`, `canary-e"`, "decode graph tuple 1 at line 3: " + syntax + "13"},
+		{"no bracket after the links", "    ]\n", "", "decode graph tuple 1 at line 3: " + syntax + "17"},
+		{"wrong bracket at the end", "}\n]", "}\n}", "decode graph: " + syntax + "21"},
+		{"cut in a value", from(`ary-f"`), "", "decode graph tuple 1 at line 3: " + ends + "14"},
+		{"cut after a link", from(",\n\n      {"), "\n\n\n", "decode graph tuple 1 at line 3: " + ends + "10"},
+		{"cut after an object", from(",\n\n  {"), "\n\n\n", "decode graph tuple 2 at line 21: " + ends + "18"},
+		{"cut after a comma", from("\n\n  {"), "\n\n\n", "decode graph tuple 2 at line 21: " + ends + "18"},
+		{"empty", file, "", "decode graph: " + ends + "1"},
+		{"byte order mark", file, "\ufeff" + file, "graph starts with a byte order mark; save the file as UTF-8 without BOM"},
+	} {
+		for ending, newline := range map[string]string{"unix": "\n", "windows": "\r\n"} {
+			t.Run(tc.name+"/"+ending, func(t *testing.T) {
+				if !strings.Contains(file, tc.old) {
+					t.Fatalf("the file has no %q", tc.old)
+				}
+				input := strings.ReplaceAll(strings.Replace(file, tc.old, tc.replacement, 1), "\n", newline)
+				for name, r := range map[string]io.Reader{"whole": strings.NewReader(input), "byte by byte": iotest.OneByteReader(strings.NewReader(input))} {
+					if _, err := Decode(r); err == nil || err.Error() != tc.want {
+						t.Errorf("%s: got %v, want %s", name, err, tc.want)
+					}
+				}
+			})
+		}
+	}
+}
+
+func TestDecodeKeepsTheReasonOfAFailedRead(t *testing.T) {
+	for _, text := range []string{"", "[", `[{"subject":"A`, `[{"subject":"A","relation":"is_a","object":"B"}`} {
+		_, err := Decode(io.MultiReader(strings.NewReader(text), interruptedCurriculum{}))
+		if !errors.Is(err, io.ErrUnexpectedEOF) || strings.Contains(err.Error(), "the file ends") {
+			t.Errorf("after %q: %v", text, err)
+		}
 	}
 }
 
