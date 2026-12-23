@@ -82,7 +82,9 @@ func serveListener(ctx context.Context, app *fiber.App, ln net.Listener, shutdow
 	cancel := func() { cancelCause(api.ErrServerDraining) }
 	defer cancel()
 	app.State().Set(requestContextKey, base)
-	serve := func() error { return app.Listener(ln, fiber.ListenConfig{DisableStartupMessage: true}) }
+	serve := func() error {
+		return app.Listener(discardListener{ln}, fiber.ListenConfig{DisableStartupMessage: true})
+	}
 	shutdown := func(ctx context.Context) error {
 		// Close the listener even if cancellation beats Fiber's startup.
 		_ = ln.Close()

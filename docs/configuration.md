@@ -408,6 +408,7 @@ With `net-http`, a client disconnect cancels the request ([Go request context do
 ### Responses written by the application
 
 - Both listeners return the application JSON envelope for an oversized body (413) or a body read timeout (408).
+- After a 413 over HTTP/1.1, the service still reads up to 4 MiB of the body, within the read timeout of 10 seconds, and then closes the connection. So a client that sends the whole body before it reads gets the answer too. A client that sends more can see a closed connection instead.
 - A request whose body cannot be read keeps its headers: a body over the limit, a malformed chunk or trailer, a read timeout, or a connection that ends early. The answer has the request ID of the client, the records name the route, and the normal quota policy applies.
 - Both listeners return 400 for malformed trailers and for received trailer fields that Fiber disallows. Oversized and stalled trailers return 431 and 408 respectively.
 - A prohibited trailer name in an initial HTTP/1 `Trailer` header is rejected before the body is read. When the declaration reaches application error handling, the response is JSON 400 with a generated request ID and quota remains available.

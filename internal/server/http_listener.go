@@ -203,6 +203,14 @@ func (h *httpBridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		h.dispatch(fctx)
 	}
 	writeHTTPResponse(w, r.Method, &fctx.Response, exchange.buffer[:])
+	if r.ProtoMajor == 1 && errors.Is(err, fasthttp.ErrBodyTooLarge) {
+		_ = http.NewResponseController(w).Flush()
+		if socket != nil {
+			// The end of the stream lets the client close first, as with Fiber.
+			_ = socket.CloseWrite()
+		}
+		_, _ = io.CopyN(io.Discard, r.Body, discardLimit)
+	}
 }
 
 func readHTTPBody(req *fasthttp.Request, r *http.Request, limit int64, buffer []byte) error {
