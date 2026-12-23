@@ -137,17 +137,36 @@ func TestSchemaNextTopicsRequest(t *testing.T) {
 	}
 }
 
+func TestSchemaStudyOrderRequest(t *testing.T) {
+	request, ok := loadDefinitions(t)[definitionName(reflect.TypeFor[domain.StudyOrderRequest]())]
+	if !ok {
+		t.Fatal("study order request definition is missing")
+	}
+	if !reflect.DeepEqual(request.Required, []string{"target_topics"}) || len(request.Properties) != 2 {
+		t.Errorf("required=%v properties=%v, want target_topics required and mastered_topics optional", request.Required, request.Properties)
+	}
+	targets, mastered := request.Properties["target_topics"], request.Properties["mastered_topics"]
+	if targets.MinItems == nil || *targets.MinItems != 1 {
+		t.Errorf("target_topics minItems=%v, want 1", targets.MinItems)
+	}
+	if targets.MaxItems != nil || mastered.MaxItems != nil {
+		t.Error("the limits of the lists are configurable and must not be published")
+	}
+}
+
 func TestSchemaResponseRequiredFields(t *testing.T) {
 	defs := loadDefinitions(t)
 	covered := map[string]bool{}
 	walkStructs(reflect.TypeFor[domain.AdaptivePlanRequest](), func(t reflect.Type) { covered[definitionName(t)] = true })
 	covered[definitionName(reflect.TypeFor[domain.NextTopicsRequest]())] = true
+	covered[definitionName(reflect.TypeFor[domain.StudyOrderRequest]())] = true
 	roots := []reflect.Type{
 		reflect.TypeFor[domain.PlanResponse](),
 		reflect.TypeFor[domain.CognitiveGraphResponse](),
 		reflect.TypeFor[domain.TopicsResponse](),
 		reflect.TypeFor[domain.TopicPathResponse](),
 		reflect.TypeFor[domain.NextTopicsResponse](),
+		reflect.TypeFor[domain.StudyOrderResponse](),
 		reflect.TypeFor[domain.ErrorResponse](),
 		reflect.TypeFor[domain.HealthResponse](),
 	}

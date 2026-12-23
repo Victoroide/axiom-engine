@@ -121,6 +121,10 @@ Add the `LLM_MAX_CONCURRENCY` limits of all running HTTP, stdio MCP and `mcp-htt
 
 To enforce a lower fleet-wide ceiling, use a shared outbound gateway that limits planner calls across processes through upstream completion, or a provider quota that enforces concurrent calls. One inbound plan request can fan out into multiple planner calls.
 
+## Study Order Without a Plan
+
+When a plan ends with HTTP 422 `curriculum_context_too_large`, 502, 503 or 504, the caller can still show the learner what to study. Send the `failed_topics` of the plan as `target_topics`, with the same `mastered_topics`, to [`POST /api/v1/topics/order`](api.md#post-apiv1topicsorder), and show the topics without explanations. The route calls no model, so an open breaker, a full queue and the prompt budget do not affect it. A 503 because of rate-limit storage, access token keys or shutdown affects it too.
+
 ## HTTP Rate-Limit Storage
 
 The `/api/v1` routes apply a sliding-window budget per client IP after authentication. Redis shares the budgets across replicas.

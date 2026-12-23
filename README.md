@@ -141,7 +141,7 @@ Build requirements: the Go version in `go.mod` and a C compiler (`gcc` or `clang
 
 ### Without a Model Account
 
-The topic, path, next-topics and cognitive graph routes read only the in-memory graph, so they work without a model account. In the steps below, set only `AXIOM_INTERNAL_TOKEN` and leave out the provider credentials. Then call the [curriculum topic](#curriculum-topics) and [cognitive shadow graph](#cognitive-shadow-graph) routes. The plan routes call the model provider and need its credentials.
+The topic, path, next-topics, study-order and cognitive graph routes read only the in-memory graph, so they work without a model account. In the steps below, set only `AXIOM_INTERNAL_TOKEN` and leave out the provider credentials. Then call the [curriculum topic](#curriculum-topics) and [cognitive shadow graph](#cognitive-shadow-graph) routes. The plan routes call the model provider and need its credentials; [`POST /api/v1/topics/order`](docs/api.md#post-apiv1topicsorder) gives the order of a plan without them.
 
 ### Docker Compose
 
@@ -392,7 +392,7 @@ curl -i "http://localhost:8080/api/v1/topics?q=poly" \
   -H "X-Internal-Token: $AXIOM_INTERNAL_TOKEN"
 ```
 
-List the topics a learner can study now with `POST /api/v1/topics/next`; the [API reference](docs/api.md#post-apiv1topicsnext) has the request and an example.
+List the topics a learner can study now with `POST /api/v1/topics/next`; the [API reference](docs/api.md#post-apiv1topicsnext) has the request and an example. Get everything that is still to learn for several topics, in study order, with [`POST /api/v1/topics/order`](docs/api.md#post-apiv1topicsorder).
 
 Inspect the study-ordered prerequisite chain for a concept:
 
