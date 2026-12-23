@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime/debug"
+	"slices"
 	"strings"
 	"time"
 
@@ -144,6 +145,18 @@ func runHTTP(args []string, stdout io.Writer) (err error) {
 }
 
 func logStartup(logger *slog.Logger, cfg config.Config, g *graph.InMemoryGraph, getenv func(string) string, readFile func(string) ([]byte, error)) {
+	logStartupRecord(logger, cfg, g, getenv, readFile, true)
+}
+
+// logStartupRecord writes the startup record. Without http it leaves out the
+// settings that only the HTTP API reads, which the stdio command ignores.
+func logStartupRecord(logger *slog.Logger, cfg config.Config, g *graph.InMemoryGraph, getenv func(string) string, readFile func(string) ([]byte, error), http bool) {
+	httpOnly := func(attrs ...any) []any {
+		if http {
+			return attrs
+		}
+		return nil
+	}
 	auth := "token"
 	switch {
 	case cfg.AuthDisabled:
@@ -174,18 +187,18 @@ func logStartup(logger *slog.Logger, cfg config.Config, g *graph.InMemoryGraph, 
 			regionSource = config.AWSRegionSource(getenv, readFile)
 		}
 	}
-	logger.Info("server.started",
-		"port", cfg.Port, "auth", auth,
-		"llm_provider", cfg.LLM.Provider, "llm_model", cfg.LLM.Model,
-		"swagger_enabled", cfg.SwaggerEnabled, "metrics_enabled", cfg.MetricsEnabled,
-		"rate_limit_max", cfg.RateLimitMax, "rate_limit_window", cfg.RateLimitWindow.String(),
-		"request_timeout", cfg.RequestTimeout.String(), "llm_timeout", cfg.LLMTimeout.String(),
-		"llm_queue_timeout", cfg.LLMQueueTimeout.String(), "shutdown_timeout", cfg.ShutdownTimeout.String(),
-		"shutdown_drain_delay", cfg.ShutdownDrainDelay.String(),
-		"llm_max_concurrency", cfg.LLMMaxConcurrency, "max_failed_topics", cfg.MaxFailedTopics,
-		"cors_origins_count", len(cfg.CORSAllowedOrigins), "trusted_proxies_count", len(cfg.TrustedProxies),
-		"graph_source", source, "graph_tuples", len(g.All()), "baml_version", version,
-		"aws_region_source", regionSource)
+	logger.Info("server.started", slices.Concat(
+		httpOnly("port", cfg.Port, "auth", auth),
+		[]any{"llm_provider", cfg.LLM.Provider, "llm_model", cfg.LLM.Model},
+		httpOnly("swagger_enabled", cfg.SwaggerEnabled, "metrics_enabled", cfg.MetricsEnabled,
+			"rate_limit_max", cfg.RateLimitMax, "rate_limit_window", cfg.RateLimitWindow.String()),
+		[]any{"request_timeout", cfg.RequestTimeout.String(), "llm_timeout", cfg.LLMTimeout.String(),
+			"llm_queue_timeout", cfg.LLMQueueTimeout.String(), "shutdown_timeout", cfg.ShutdownTimeout.String()},
+		httpOnly("shutdown_drain_delay", cfg.ShutdownDrainDelay.String()),
+		[]any{"llm_max_concurrency", cfg.LLMMaxConcurrency, "max_failed_topics", cfg.MaxFailedTopics},
+		httpOnly("cors_origins_count", len(cfg.CORSAllowedOrigins), "trusted_proxies_count", len(cfg.TrustedProxies)),
+		[]any{"graph_source", source, "graph_tuples", len(g.All()), "baml_version", version,
+			"aws_region_source", regionSource})...)
 	if cfg.LLM.Provider == "aws-bedrock" && regionSource == "" {
 		metadata := "enabled"
 		if getenv("AWS_EC2_METADATA_DISABLED") == "true" {

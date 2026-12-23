@@ -61,7 +61,7 @@ func runMCP(args []string) (err error) {
 		return err
 	}
 	reload = startGraphReload(cfg, curriculum, logger)
-	logStartup(logger, cfg, curriculum.Current().Graph(), os.Getenv, os.ReadFile)
+	logStartupRecord(logger, cfg, curriculum.Current().Graph(), os.Getenv, os.ReadFile, false)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	lifecycle := mcpserver.NewLifecycle(ctx)
