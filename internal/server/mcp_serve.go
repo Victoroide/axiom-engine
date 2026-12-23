@@ -63,8 +63,9 @@ func (m *MCPHTTP) serve(ctx context.Context, ln, metricsLn net.Listener) error {
 		m.lifecycle.Cancel()
 	}
 	defer cancel()
+	handler := &trackedHandler{Handler: m.Handler()}
 	srv := &http.Server{
-		Handler:        m.Handler(),
+		Handler:        handler,
 		TLSConfig:      &tls.Config{MinVersion: tls.VersionTLS12, Certificates: []tls.Certificate{m.remote.Certificate}},
 		ReadTimeout:    m.cfg.ReadTimeout,
 		WriteTimeout:   m.cfg.WriteTimeout,
@@ -86,7 +87,7 @@ func (m *MCPHTTP) serve(ctx context.Context, ln, metricsLn net.Listener) error {
 		// Connections accepted before the failure outlive the listener. Set the
 		// cause first, so their requests do not count as clients that left.
 		cancel()
-		_ = srv.Close()
+		handler.closeServer(srv)
 		return err
 	case <-ctx.Done():
 	}
@@ -104,7 +105,7 @@ func (m *MCPHTTP) serve(ctx context.Context, ln, metricsLn net.Listener) error {
 	defer cancelTimer.Stop()
 	shutdownErr := srv.Shutdown(shutdownCtx)
 	if shutdownErr != nil {
-		_ = srv.Close()
+		handler.closeServer(srv)
 	}
 	serveErr := <-stopped
 	if serveErr != nil && !errors.Is(serveErr, net.ErrClosed) && !errors.Is(serveErr, http.ErrServerClosed) {

@@ -245,7 +245,7 @@ An access record holds the request ID, HTTP method, route (`/mcp`, `metadata` or
 `client_disconnected: true` marks an answer that did not reach the client, because a write failed or the client left before the answer was written:
 
 - Unlike the field of `http.access` ([Log format](deployment.md#log-format)), it covers every answer and not only streams, so it also marks a client that leaves during a large answer or stops reading until the write timeout.
-- A deadline or a shutdown alone does not set it, but a shutdown that closes the connection during the answer does.
+- A deadline or a shutdown alone does not set it, but a shutdown that closes the connection during the answer does. Such a request also counts in `http_server_requests_total`, but `/metrics` stops at the same time, so only the record shows it.
 - A client that closes only its sending side counts as one that left, and its call is canceled.
 - Over HTTP/2, a client that closes just as the last bytes arrive can be marked although it has them.
 - A JSON answer of up to about 4 KB is sent after the record is written, so a failure to send it is not recorded.
