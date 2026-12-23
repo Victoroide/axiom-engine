@@ -15,9 +15,11 @@ import (
 	"io"
 	"log/slog"
 	"math/big"
+	mathrand "math/rand/v2"
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -255,13 +257,38 @@ type mcpInstance struct {
 	metricsAddr string
 }
 
+// givenPorts holds every port that listenLocal has returned in this process, so
+// no later call returns it again, even after its listener is closed.
+var givenPorts sync.Map
+
+// listenLocal listens on a port below those that Linux and macOS give out by
+// themselves (from 32768 and 49152), so the system does not hand it to another
+// socket after the listener is closed. Another test process can still pick it.
 func listenLocal(t *testing.T) net.Listener {
 	t.Helper()
-	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp4", "127.0.0.1:0")
-	if err != nil {
+	var err error
+	for range 100 {
+		var ln net.Listener
+		port := strconv.Itoa(20000 + mathrand.IntN(10000)) //nolint:gosec // Not a secret.
+		if _, given := givenPorts.LoadOrStore(port, true); given {
+			continue
+		}
+		if ln, err = (&net.ListenConfig{}).Listen(t.Context(), "tcp4", net.JoinHostPort("127.0.0.1", port)); err == nil {
+			return ln
+		}
+	}
+	t.Fatalf("no free port from 20000 to 29999, last error: %v", err)
+	return nil
+}
+
+// freeAddr returns an address where nobody listens, see listenLocal.
+func freeAddr(t *testing.T) string {
+	t.Helper()
+	ln := listenLocal(t)
+	if err := ln.Close(); err != nil {
 		t.Fatal(err)
 	}
-	return ln
+	return ln.Addr().String()
 }
 
 // build constructs one service instance without serving it.

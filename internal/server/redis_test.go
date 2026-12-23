@@ -709,14 +709,7 @@ func TestRedisStartupFailureCauses(t *testing.T) {
 	})
 
 	t.Run("refused connection", func(t *testing.T) {
-		ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-		if err != nil {
-			t.Fatal(err)
-		}
-		addr := ln.Addr().String()
-		if err := ln.Close(); err != nil {
-			t.Fatal(err)
-		}
+		addr := freeAddr(t)
 		url := "redis://:canary-refused-pass@" + addr
 		app, err := NewWithError(redisConfig(t, url), Dependencies{})
 		const want = "redis startup ping failed: no connection"
