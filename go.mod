@@ -22,7 +22,7 @@ require (
 	github.com/redis/go-redis/v9 v9.24.1
 	github.com/sony/gobreaker/v2 v2.4.0
 	github.com/swaggo/swag v1.16.6
-	github.com/valyala/fasthttp v1.83.0
+	github.com/valyala/fasthttp v1.84.0
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp v1.48.0
 	go.opentelemetry.io/otel/sdk v1.48.0

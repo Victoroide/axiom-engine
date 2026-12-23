@@ -179,16 +179,16 @@ func wireRejectedRequests(t *testing.T, cfg config.Config) {
 	fixedBody := func(body string) string { return fmt.Sprintf("Content-Length: %d\r\n\r\n%s", len(body), body) }
 	chunk := strings.Repeat(" ", 32*1024)
 	for _, tc := range []struct {
-		name, raw, code, details, id string
-		status                       int
+		name, raw, code, details string
+		status                   int
 	}{
-		{"fixed length limit", validHeaders + "Content-Length: 65537\r\n\r\n", "payload_too_large", "Request Entity Too Large", id, http.StatusRequestEntityTooLarge},
-		{"chunked limit", validHeaders + "Transfer-Encoding: chunked\r\n\r\n8000\r\n" + chunk + "\r\n8000\r\n" + chunk + "\r\n1\r\nx\r\n0\r\n\r\n", "payload_too_large", "Request Entity Too Large", "", http.StatusRequestEntityTooLarge},
-		{"malformed chunk", validHeaders + "Transfer-Encoding: chunked\r\n\r\nZ\r\n", "bad_request", "Bad Request", "", http.StatusBadRequest},
-		{"malformed JSON", validHeaders + fixedBody("{"), "invalid_request_body", "request body must be valid JSON", id, http.StatusBadRequest},
-		{"unauthorized", "X-Request-ID: " + id + "\r\nContent-Type: application/json\r\n" + fixedBody(wireTopicBody), "unauthorized", "missing or invalid internal token", id, http.StatusUnauthorized},
-		{"unsupported media type", strings.Replace(validHeaders, "application/json", "text/plain", 1) + fixedBody(wireTopicBody), "unsupported_media_type", "Content-Type must be application/json", id, http.StatusUnsupportedMediaType},
-		{"unknown topic", validHeaders + fixedBody(strings.Replace(wireTopicBody, "Recursion", "Unknown", 1)), "validation_error", `failed_topics contains unknown topics: "Unknown"`, id, http.StatusUnprocessableEntity},
+		{"fixed length limit", validHeaders + "Content-Length: 65537\r\n\r\n", "payload_too_large", "Request Entity Too Large", http.StatusRequestEntityTooLarge},
+		{"chunked limit", validHeaders + "Transfer-Encoding: chunked\r\n\r\n8000\r\n" + chunk + "\r\n8000\r\n" + chunk + "\r\n1\r\nx\r\n0\r\n\r\n", "payload_too_large", "Request Entity Too Large", http.StatusRequestEntityTooLarge},
+		{"malformed chunk", validHeaders + "Transfer-Encoding: chunked\r\n\r\nZ\r\n", "bad_request", "Bad Request", http.StatusBadRequest},
+		{"malformed JSON", validHeaders + fixedBody("{"), "invalid_request_body", "request body must be valid JSON", http.StatusBadRequest},
+		{"unauthorized", "X-Request-ID: " + id + "\r\nContent-Type: application/json\r\n" + fixedBody(wireTopicBody), "unauthorized", "missing or invalid internal token", http.StatusUnauthorized},
+		{"unsupported media type", strings.Replace(validHeaders, "application/json", "text/plain", 1) + fixedBody(wireTopicBody), "unsupported_media_type", "Content-Type must be application/json", http.StatusUnsupportedMediaType},
+		{"unknown topic", validHeaders + fixedBody(strings.Replace(wireTopicBody, "Recursion", "Unknown", 1)), "validation_error", `failed_topics contains unknown topics: "Unknown"`, http.StatusUnprocessableEntity},
 	} {
 		for _, path := range []string{wirePlan, wireStream} {
 			t.Run(tc.name+strings.TrimPrefix(path, wirePlan), func(t *testing.T) {
@@ -199,7 +199,7 @@ func wireRejectedRequests(t *testing.T, cfg config.Config) {
 				}
 				conn.sendRaw(t, path, tc.raw)
 				resp := conn.response(t, nil)
-				assertWireError(t, resp, readWireBody(t, resp.Body), tc.status, tc.code, tc.details, tc.id)
+				assertWireError(t, resp, readWireBody(t, resp.Body), tc.status, tc.code, tc.details, id)
 			})
 		}
 	}

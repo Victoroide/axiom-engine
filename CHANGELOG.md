@@ -6,6 +6,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- A request with a valid credential now also counts against the rate limit, and with tenant quotas against the quota, when its body has a malformed chunk, is over the limit in chunks, arrives too late or ends early. Before, only a body with a declared length over the limit or a wrong trailer counted. Such an answer carries the `X-RateLimit-*` headers, also with status 408.
+- `http.access`, `http_server_requests_total`, `http_server_request_duration_seconds` and the traces now name the route of a request whose body cannot be read, for example `/api/v1/adaptive-plan` with status 413. Before, the route was `unmatched`. Check dashboards and alerts that look for these statuses under `route="unmatched"`.
+
+### Fixed
+
+- The answer to a request whose body cannot be read now has the `X-Request-ID` that the client sent, and `http.access` has the method and the address of the client. Before, a malformed chunk, a chunked body over the limit, a read timeout or an early end of the connection gave a generated ID, and the record showed `GET` and the address of the proxy. This applies to both values of `HTTP_LISTENER`.
+- `http.access` and the metrics now show the status that the client received when a body cannot be read, also without a valid internal token and for a CORS preflight. Before, they showed 401 or 204 while the client got 413, 408 or 400.
+- A client that resets its connection before its request is complete is now recorded with status 400 instead of 502.
+- When the body cannot be read, a request with a method that the router does not know, such as `PROPFIND`, is now answered and recorded like any other: with the `X-Request-ID` of the client and the security headers.
+
 ## [0.7.1] - 2026-12-23
 
 ### Fixed

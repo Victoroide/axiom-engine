@@ -522,10 +522,10 @@ The `instance_metadata` field reports `disabled` when `AWS_EC2_METADATA_DISABLED
 ```
 
 Requests that reach the application produce an `http.access` log record with these fields:
-- `request_id`: the client's `X-Request-ID` when it matches `^[A-Za-z0-9._:-]{1,128}$`, otherwise a generated 43-character URL-safe token. A fallback UUID is generated only for errors raised before the request-ID middleware runs.
+- `request_id`: the client's `X-Request-ID` when it matches `^[A-Za-z0-9._:-]{1,128}$`, otherwise a generated 43-character URL-safe token. For a method that the router does not know, such as `PROPFIND`, the generated value is a UUID.
 - `method`: HTTP method of the request, for example `GET` or `POST`.
 - `path`: the matched route template or `unmatched` when no route was resolved. This applies in every authentication mode and keeps learner identifiers from request paths out of access logs.
-- `status`: HTTP response status code. Exception in shared mode: when the HTTP parser rejects a request that has no valid internal token, for example an oversized one, the client receives the parser's status and the record shows 401.
+- `status`: HTTP response status code. When the client resets the connection before its request is complete, no answer arrives and the record shows 400.
 - `duration_ms`: processing duration in milliseconds. For streaming routes the record is emitted when the stream ends, and the duration covers the full connection until the stream closes.
 - `ip`: client IP address resolved according to proxy configuration.
 - `client_disconnected`: true when the opt-in listener observes peer cancellation or an SSE write or flush fails. For HTTP/1 it can record a TCP write-half close while the client still reads the response. A server body read timeout records its 408 status without this field.

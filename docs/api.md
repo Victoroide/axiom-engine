@@ -74,6 +74,8 @@ Only admitted requests count, whatever their status. Requests that this limit re
 
 `Retry-After` on an IP or tenant rejection is the number of whole seconds until a retry can be admitted, provided no other request uses the budget first.
 
+A request with a valid credential also counts when its body is too large, malformed or incomplete.
+
 Responses passing IP admission carry `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset`. Public health probes, Swagger documentation, enabled Prometheus metrics, and CORS preflight bypass IP and tenant budgets.
 
 With [shared tenant quotas](configuration.md#shared-tenant-quotas) enabled:

@@ -323,15 +323,15 @@ func TestWireBodyReadTimeout(t *testing.T) {
 				return nil, nil
 			}
 			for _, path := range []string{wirePlan, wireStream} {
-				for _, tc := range []struct{ name, body, id string }{
-					{"fixed length", "Content-Length: 7\r\n\r\n{", ""},
-					{"chunked", "Transfer-Encoding: chunked\r\n\r\n7\r\n{", ""},
-					{"trailer", "Transfer-Encoding: chunked\r\nTrailer: X-Probe\r\n\r\n2\r\n{}\r\n0\r\nX-Probe: partial", "wire-body-timeout"},
+				for _, tc := range []struct{ name, body string }{
+					{"fixed length", "Content-Length: 7\r\n\r\n{"},
+					{"chunked", "Transfer-Encoding: chunked\r\n\r\n7\r\n{"},
+					{"trailer", "Transfer-Encoding: chunked\r\nTrailer: X-Probe\r\n\r\n2\r\n{}\r\n0\r\nX-Probe: partial"},
 				} {
 					t.Run(tc.name+strings.TrimPrefix(path, wirePlan), func(t *testing.T) {
 						conn, elapsed := sendPartialWireRequest(t, cfg, reject, path, "X-Request-ID: wire-body-timeout\r\nContent-Type: application/json\r\n"+tc.body)
 						resp := conn.response(t, nil)
-						assertWireError(t, resp, readWireBody(t, resp.Body), http.StatusRequestTimeout, "request_timeout", "Request Timeout", tc.id)
+						assertWireError(t, resp, readWireBody(t, resp.Body), http.StatusRequestTimeout, "request_timeout", "Request Timeout", "wire-body-timeout")
 						if elapsed < cfg.ReadTimeout {
 							t.Fatalf("body response arrived after %s, before the %s read deadline", elapsed, cfg.ReadTimeout)
 						}
@@ -355,8 +355,8 @@ func TestWireBodyRejectionPolicies(t *testing.T) {
 					status                  int
 					bothRoutes              bool
 				}{
-					{"payload timeout", "Content-Length: 7\r\n\r\n{", "", "request_timeout", http.StatusRequestTimeout, false},
-					{"malformed chunk", "Transfer-Encoding: chunked\r\n\r\nZ\r\n", "", "bad_request", http.StatusBadRequest, false},
+					{"payload timeout", "Content-Length: 7\r\n\r\n{", "wire-bad-body", "request_timeout", http.StatusRequestTimeout, false},
+					{"malformed chunk", "Transfer-Encoding: chunked\r\n\r\nZ\r\n", "wire-bad-body", "bad_request", http.StatusBadRequest, false},
 					{"trailer timeout", "Transfer-Encoding: chunked\r\nTrailer: X-Probe\r\n\r\n2\r\n{}\r\n0\r\nX-Probe: partial", "wire-bad-body", "request_timeout", http.StatusRequestTimeout, false},
 					{"malformed trailer", "Transfer-Encoding: chunked\r\nTrailer: X-Probe\r\n\r\n2\r\n{}\r\n0\r\nBroken-Trailer\r\n\r\n", "wire-bad-body", "bad_request", http.StatusBadRequest, true},
 					{"oversized trailer", "Transfer-Encoding: chunked\r\nTrailer: X-Probe\r\n\r\n2\r\n{}\r\n0\r\nX-Probe: " + strings.Repeat("a", 9000) + "\r\n\r\n", "wire-bad-body", "request_header_fields_too_large", http.StatusRequestHeaderFieldsTooLarge, true},
@@ -397,7 +397,7 @@ func TestWireBodyRejectionPolicies(t *testing.T) {
 							assertWireError(t, resp, readWireBody(t, resp.Body), tc.status, tc.code, http.StatusText(tc.status), tc.id)
 							if tc.id != "" {
 								if resp.Header.Get("X-RateLimit-Remaining") != "0" {
-									t.Errorf("trailer rejection did not consume the one-request quota: %v", resp.Header)
+									t.Errorf("body rejection did not consume the one-request quota: %v", resp.Header)
 								}
 							} else {
 								for _, header := range []string{"X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset"} {
@@ -409,13 +409,18 @@ func TestWireBodyRejectionPolicies(t *testing.T) {
 							if resp.Header.Get("Retry-After") != "" {
 								t.Errorf("body rejection carried Retry-After=%q", resp.Header.Get("Retry-After"))
 							}
-							assertWireBodyRejectionLog(t, logs, resp.Header.Get("X-Request-ID"), tc.status)
+							// Only a request whose headers were rejected has no route.
+							route := path
+							if tc.id == "" {
+								route = "unmatched"
+							}
+							assertWireBodyRejectionLog(t, logs, resp.Header.Get("X-Request-ID"), route, tc.status)
 							other := addr.dial(t)
 							resp, body := other.exchange(t, http.MethodPost, wirePlan, wireTopicBody, wireHeaders("wire-body-retry"))
 							if tc.id != "" {
 								assertWireError(t, resp, body, http.StatusTooManyRequests, "rate_limit_exceeded", "too many requests", "wire-body-retry")
 								if resp.Header.Get("Retry-After") == "" || calls.Load() != 0 {
-									t.Fatalf("trailer retry headers=%v planner calls=%d", resp.Header, calls.Load())
+									t.Fatalf("retry headers=%v planner calls=%d", resp.Header, calls.Load())
 								}
 								return
 							}
@@ -485,7 +490,7 @@ func TestWireTrailerFieldNames(t *testing.T) {
 	}
 }
 
-func assertWireBodyRejectionLog(t *testing.T, logs streamLogWriter, id string, status int) {
+func assertWireBodyRejectionLog(t *testing.T, logs streamLogWriter, id, route string, status int) {
 	t.Helper()
 	for {
 		record := receiveWire(t, logs.records, "body rejection log")
@@ -503,7 +508,7 @@ func assertWireBodyRejectionLog(t *testing.T, logs streamLogWriter, id string, s
 			t.Errorf("body rejection reported a storage failure: %s", record)
 		}
 		if entry.Message == "http.access" && entry.RequestID == id {
-			if entry.Status != status || entry.Path != "unmatched" || entry.Disconnected {
+			if entry.Status != status || entry.Path != route || entry.Disconnected {
 				t.Errorf("unexpected body rejection access record: %s", record)
 			}
 			return
