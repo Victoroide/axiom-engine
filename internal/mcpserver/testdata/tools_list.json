@@ -39,6 +39,19 @@
     "outputSchema": "sha256:6dfe39505dcd86c8425d1480f92d92a6230e54313116800a7dd2a907a9a2a5e9",
     "title": "Get next topics"
   },
+  "get_study_order": {
+    "annotations": {
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get study order"
+    },
+    "description": "List the target topics and all their prerequisites that are not mastered, in study order",
+    "inputSchema": "sha256:3490b4a03c65ced9750c506fc585ed1f87c3985c74baf166b84f0bc1d240e5ea",
+    "name": "get_study_order",
+    "outputSchema": "sha256:8480da96526696c0028f9e9d41db5598323fc2151f4cd7d1d150d04811c28aca",
+    "title": "Get study order"
+  },
   "get_topic_path": {
     "annotations": {
       "idempotentHint": false,

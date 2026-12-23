@@ -69,7 +69,7 @@ func TestStreamableHTTPTools(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(got.Tools) != 5 || !reflect.DeepEqual(got.Tools, want.Tools) {
+			if len(got.Tools) != 6 || !reflect.DeepEqual(got.Tools, want.Tools) {
 				t.Fatalf("HTTP tools = %+v, local tools = %+v", got.Tools, want.Tools)
 			}
 			for _, call := range []*mcp.CallToolParams{

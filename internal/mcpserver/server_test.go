@@ -167,7 +167,7 @@ func TestToolsAndSchemas(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wants := map[string][]string{"generate_study_plan": {"failed_topics", "vark_profile"}, "get_cognitive_graph": {"topics"}, "list_topics": {}, "get_topic_path": {"topic"}, "get_next_topics": {}}
+	wants := map[string][]string{"generate_study_plan": {"failed_topics", "vark_profile"}, "get_cognitive_graph": {"topics"}, "list_topics": {}, "get_topic_path": {"topic"}, "get_next_topics": {}, "get_study_order": {"target_topics"}}
 	if len(result.Tools) != len(wants) {
 		t.Fatal(result)
 	}

@@ -56,6 +56,12 @@ type NextTopicsInput struct {
 	Limit          *int     `json:"limit,omitempty" jsonschema:"Number of topics to return, from 1 to 100; the default is 20"`
 }
 
+// StudyOrderInput selects the topics to reach and what a learner has mastered.
+type StudyOrderInput struct {
+	TargetTopics   []string `json:"target_topics" jsonschema:"Curriculum topics to reach, for example failed ones, named as in list_topics"`
+	MasteredTopics []string `json:"mastered_topics,omitempty" jsonschema:"Topics the learner has mastered; mastering a topic does not master its prerequisites"`
+}
+
 // New constructs tools backed by the same bounded pipeline as the HTTP API.
 func New(cfg config.Config, g *graph.InMemoryGraph, planner service.Planner, logger *slog.Logger, version string) *mcp.Server {
 	return NewWithCurriculum(cfg, graph.StaticCurriculum(g), planner, logger, version)
@@ -103,6 +109,10 @@ func newServer(cfg config.Config, curriculum *graph.Curriculum, planner service.
 	})
 	addTool(s, readOnlyTool("get_next_topics", "Get next topics", "List topics that are not mastered and whose direct prerequisites are all mastered"), func(ctx context.Context, _ *mcp.CallToolRequest, in NextTopicsInput) (*mcp.CallToolResult, domain.NextTopicsResponse, error) {
 		out, err := service.NextTopicsContext(ctx, domain.NextTopicsRequest{MasteredTopics: in.MasteredTopics, TargetTopics: in.TargetTopics, Limit: in.Limit}, cfg.MaxFailedTopics, cfg.Mastery.MaxTopics, curriculum.Current().Graph())
+		return nil, out, toolError(ctx, err)
+	})
+	addTool(s, readOnlyTool("get_study_order", "Get study order", "List the target topics and all their prerequisites that are not mastered, in study order"), func(ctx context.Context, _ *mcp.CallToolRequest, in StudyOrderInput) (*mcp.CallToolResult, domain.StudyOrderResponse, error) {
+		out, err := service.StudyOrderContext(ctx, domain.StudyOrderRequest{TargetTopics: in.TargetTopics, MasteredTopics: in.MasteredTopics}, cfg.MaxFailedTopics, cfg.Mastery.MaxTopics, curriculum.Current().Graph())
 		return nil, out, toolError(ctx, err)
 	})
 	s.AddReceivingMiddleware(classifyToolErrors)

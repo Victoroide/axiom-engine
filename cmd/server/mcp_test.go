@@ -93,7 +93,7 @@ func TestMCPProcess(t *testing.T) {
 		t.Fatal(err)
 	}
 	listed := exchange(`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`, 2)
-	if len(listed["tools"].([]any)) != 5 {
+	if len(listed["tools"].([]any)) != 6 {
 		t.Fatal(listed)
 	}
 	result := exchange(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_topics","arguments":{"q":"recursion"}}}`, 3)

@@ -123,7 +123,7 @@ To enforce a lower fleet-wide ceiling, use a shared outbound gateway that limits
 
 ## Study Order Without a Plan
 
-When a plan ends with HTTP 422 `curriculum_context_too_large`, 502, 503 or 504, the caller can still show the learner what to study. Send the `failed_topics` of the plan as `target_topics`, with the same `mastered_topics`, to [`POST /api/v1/topics/order`](api.md#post-apiv1topicsorder), and show the topics without explanations. The route calls no model, so an open breaker, a full queue and the prompt budget do not affect it. A 503 because of rate-limit storage, access token keys or shutdown affects it too.
+When a plan ends with HTTP 422 `curriculum_context_too_large`, 502, 503 or 504, the caller can still show the learner what to study. Send the `failed_topics` of the plan as `target_topics`, with the same `mastered_topics`, to [`POST /api/v1/topics/order`](api.md#post-apiv1topicsorder), and show the topics without explanations. In MCP, call the tool `get_study_order`. In verified mode both need the scope `graph:read`; a token with only `plan:generate` gets 403. Neither calls a model, so an open breaker, a full queue and the prompt budget do not affect them. A 503 because of rate-limit storage, access token keys or shutdown affects them too.
 
 ## HTTP Rate-Limit Storage
 
