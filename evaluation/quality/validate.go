@@ -1,11 +1,9 @@
 package quality
 
 import (
-	"bytes"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -27,16 +25,12 @@ var ErrInvalidSchema = errors.New("invalid benchmark schema")
 // ErrValidation indicates a semantic or rating-sheet validation failure.
 var ErrValidation = errors.New("benchmark validation failed")
 
-// DecodeStrictJSON decodes a single JSON value while rejecting unknown fields and trailing data.
+// DecodeStrictJSON decodes a single JSON value. It rejects unknown, repeated and differently
+// cased keys as well as trailing data, so that no part of a hand-filled sheet is dropped.
 func DecodeStrictJSON[T any](data []byte) (T, error) {
 	var out T
-	dec := json.NewDecoder(bytes.NewReader(data))
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&out); err != nil {
+	if err := json.Unmarshal(data, &out, json.RejectUnknownMembers(true)); err != nil {
 		return out, fmt.Errorf("%w: %w", ErrInvalidSchema, err)
-	}
-	if err := dec.Decode(new(any)); !errors.Is(err, io.EOF) {
-		return out, fmt.Errorf("%w: trailing JSON data", ErrInvalidSchema)
 	}
 	return out, nil
 }
@@ -53,7 +47,11 @@ func ReadStrictJSONFile[T any](dir, relPath string) (T, error) {
 	if err != nil {
 		return zero, err
 	}
-	return DecodeStrictJSON[T](data)
+	out, err := DecodeStrictJSON[T](data)
+	if err != nil {
+		return zero, fmt.Errorf("%s: %w", filepath.Join(dir, relPath), err)
+	}
+	return out, nil
 }
 
 // ValidateObjectiveCatalog checks the 73-objective Fall 2025 AP CS A catalog invariants.

@@ -77,7 +77,7 @@ func TestRejectGeometryDefects(t *testing.T) {
 }
 
 func TestPlacementIsStrict(t *testing.T) {
-	for _, input := range []string{`{"Title":"Content"}`, `{"Nodes":{"a":{"X":10,"Y":20,"W":184,"H":56,"title":"Content"}}}`, `{} {}`} {
+	for _, input := range []string{`{"Title":"Content"}`, `{"Nodes":{"a":{"X":10,"Y":20,"W":184,"H":56,"title":"Content"}}}`, `{} {}`, `{"Width":1,"Width":2}`, `{"width":1}`} {
 		if err := decodePlacement([]byte(input), new(placement)); err == nil {
 			t.Fatalf("accepted %s", input)
 		}

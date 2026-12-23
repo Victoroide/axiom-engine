@@ -130,15 +130,17 @@ func EvaluateFiles(manifestPath, crosswalkPath, graphPath string) (Report, error
 		return Report{}, fmt.Errorf("open graph: %w", err)
 	}
 	defer func() { _ = f.Close() }()
-	return evaluate(m, c, f, c.GraphPath)
+	return evaluate(m, c, f, graphPath, c.GraphPath)
 }
 
 // EvaluateBytes validates and evaluates a manifest and crosswalk against raw graph JSON bytes.
 func EvaluateBytes(m Manifest, c Crosswalk, graphBytes []byte, graphPath string) (Report, error) {
-	return evaluate(m, c, bytes.NewReader(graphBytes), graphPath)
+	graphPath = cmp.Or(graphPath, c.GraphPath)
+	return evaluate(m, c, bytes.NewReader(graphBytes), graphPath, graphPath)
 }
 
-func evaluate(m Manifest, c Crosswalk, input io.Reader, graphPath string) (Report, error) {
+// evaluate names source in errors and graphPath in the report.
+func evaluate(m Manifest, c Crosswalk, input io.Reader, source, graphPath string) (Report, error) {
 	if err := ValidateManifest(m); err != nil {
 		return Report{}, err
 	}
@@ -148,16 +150,13 @@ func evaluate(m Manifest, c Crosswalk, input io.Reader, graphPath string) (Repor
 	hash := sha256.New()
 	g, err := graph.Decode(io.TeeReader(input, hash))
 	if err != nil {
-		return Report{}, fmt.Errorf("decode target graph: %w", err)
+		return Report{}, fmt.Errorf("decode target graph %s: %w", source, err)
 	}
 	digest := hex.EncodeToString(hash.Sum(nil))
 	if !strings.EqualFold(c.GraphSHA256, digest) {
 		return Report{}, fmt.Errorf("graph SHA-256 mismatch: crosswalk pins %q, actual %q", c.GraphSHA256, digest)
 	}
 	idx := buildGraphIndex(g)
-	if graphPath == "" {
-		graphPath = c.GraphPath
-	}
 	mappings, usedConcepts, state, err := evaluateMappings(m, c, idx)
 	if err != nil {
 		return Report{}, err

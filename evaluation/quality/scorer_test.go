@@ -3,6 +3,8 @@ package quality_test
 import (
 	"errors"
 	"math"
+	"os"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
@@ -739,4 +741,31 @@ func TestStatisticalPropertiesAndInconclusiveEdgeCases(t *testing.T) {
 			t.Fatalf("invalid bootstrap CI %+v (undef=%d)", boot, undef)
 		}
 	})
+}
+
+func TestStrictDecodingNamesFileAndPlace(t *testing.T) {
+	const end = `}]}`
+	const decision = `"critical_error":true,"critical_error_type":"factual"`
+	for _, tc := range []struct{ name, rest, place string }{
+		{"repeated key", `{` + decision + `,"critical_error":false}` + end, `"critical_error" within "/rows/1/adjudicated"`},
+		{"repeated row", `null,"adjudicated":{` + decision + `}` + end, `"adjudicated" within "/rows/1"`},
+		{"other case", `{` + decision + `,"Critical_Error":false}` + end, `"Critical_Error" within "/rows/1/adjudicated"`},
+		{"other case alone", `{"Critical_Error":true}` + end, `"Critical_Error" within "/rows/1/adjudicated"`},
+		{"unknown key", `{"critical":true}` + end, `"critical" within "/rows/1/adjudicated"`},
+		{"wrong type", `{"critical_error":"no"}` + end, `"/rows/1/adjudicated/critical_error"`},
+		{"invalid UTF-8", "{\"notes\":\"\xff\"}" + end, `"/rows/1/adjudicated/notes"`},
+		{"half written", `{"notes":`, `"/rows/1/adjudicated/notes"`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			data := `{"rows":[{},{"adjudicated":` + tc.rest
+			if err := os.WriteFile(filepath.Join(dir, "adjudication.json"), []byte(data), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			_, err := quality.ReadStrictJSONFile[quality.AdjudicationSheet](dir, "adjudication.json")
+			if !errors.Is(err, quality.ErrInvalidSchema) || !strings.Contains(err.Error(), "adjudication.json") || !strings.Contains(err.Error(), tc.place) {
+				t.Fatalf("error = %v, want the file and %s", err, tc.place)
+			}
+		})
+	}
 }

@@ -1,6 +1,7 @@
 package curriculum
 
 import (
+	"bytes"
 	"fmt"
 	"io"
 )
@@ -72,7 +73,11 @@ func LoadCrosswalk(path string) (Crosswalk, error) {
 	if err != nil {
 		return Crosswalk{}, fmt.Errorf("read crosswalk: %w", err)
 	}
-	return decodeStrictBytes[Crosswalk](data)
+	c, err := ParseCrosswalk(bytes.NewReader(data))
+	if err != nil {
+		return Crosswalk{}, fmt.Errorf("crosswalk %s: %w", path, err)
+	}
+	return c, nil
 }
 
 // ParseCrosswalk strictly decodes a curriculum crosswalk from JSON.

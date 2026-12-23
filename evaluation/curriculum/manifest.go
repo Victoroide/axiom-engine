@@ -5,7 +5,7 @@ package curriculum
 import (
 	"bytes"
 	"encoding/hex"
-	"encoding/json"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -79,24 +79,14 @@ func readCleanFile(path string) ([]byte, error) {
 	return os.ReadFile(filepath.Clean(path)) //nolint:gosec // Evaluation helpers read explicit caller-supplied fixture paths.
 }
 
+// decodeStrictJSON decodes a single JSON value. It rejects unknown, repeated and differently
+// cased keys as well as trailing data, so that no part of a hand-filled file is dropped.
 func decodeStrictJSON[T any](r io.Reader) (T, error) {
 	var out T
-	dec := json.NewDecoder(r)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&out); err != nil {
+	if err := json.UnmarshalRead(r, &out, json.RejectUnknownMembers(true)); err != nil {
 		return out, fmt.Errorf("decode JSON: %w", err)
 	}
-	if err := dec.Decode(new(any)); !errors.Is(err, io.EOF) {
-		if err == nil {
-			return out, errors.New("trailing JSON data")
-		}
-		return out, fmt.Errorf("trailing JSON data: %w", err)
-	}
 	return out, nil
-}
-
-func decodeStrictBytes[T any](data []byte) (T, error) {
-	return decodeStrictJSON[T](bytes.NewReader(data))
 }
 
 func validSHA256Hex(digest string) bool {
@@ -118,23 +108,16 @@ func LoadManifest(path string) (Manifest, error) {
 	if err != nil {
 		return Manifest{}, fmt.Errorf("read manifest: %w", err)
 	}
-	return decodeAndValidateManifest(data)
+	m, err := ParseManifest(bytes.NewReader(data))
+	if err != nil {
+		return Manifest{}, fmt.Errorf("manifest %s: %w", path, err)
+	}
+	return m, nil
 }
 
 // ParseManifest decodes and validates a course objective manifest from JSON.
 func ParseManifest(r io.Reader) (Manifest, error) {
 	m, err := decodeStrictJSON[Manifest](r)
-	if err != nil {
-		return Manifest{}, err
-	}
-	if err := ValidateManifest(m); err != nil {
-		return Manifest{}, err
-	}
-	return m, nil
-}
-
-func decodeAndValidateManifest(data []byte) (Manifest, error) {
-	m, err := decodeStrictBytes[Manifest](data)
 	if err != nil {
 		return Manifest{}, err
 	}
