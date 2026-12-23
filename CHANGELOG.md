@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - Refuse repeated and misspelled keys in the files of the evaluation tools under `evaluation/`, where a second `critical_error` or `disputes` could hide the first, and name the file and the place in the error. `coverage-report` also refuses a stray argument, which made it ignore all flags after it.
+- An optional setting that you uncomment in `.env` and leave empty is now empty. In `.env.example`, 18 settings without a value had a comment on the same line, and Docker Compose takes such a comment as the value. `LLM_API_KEY`, for example, was then sent as `# optional for openai-generic`. These comments now stand above their setting. If you copied `.env.example` before, check your `.env` for lines such as `REDIS_URL=  # ...`.
 
 ## [0.5.0] - 2026-12-22
 
