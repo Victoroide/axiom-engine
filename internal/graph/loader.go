@@ -47,7 +47,8 @@ func Load(path string) (*InMemoryGraph, error) {
 	return Decode(f)
 }
 
-// Decode validates a JSON tuple array within the curriculum limits and constructs an immutable graph.
+// Decode validates a JSON array of tuples and approved links within the
+// curriculum limits and constructs an immutable graph.
 func Decode(r io.Reader) (*InMemoryGraph, error) {
 	return decode(r, nil)
 }
@@ -76,14 +77,12 @@ func decode(r io.Reader, checkCanceled func() error) (*InMemoryGraph, error) {
 	seen := make(map[domain.GraphTuple]bool)
 	var tuple domain.GraphTuple
 	var keys jsontext.Decoder
+	var entries []linkEntry
 	for i := 0; dec.More(); i++ {
 		if checkCanceled != nil {
 			if err := checkCanceled(); err != nil {
 				return nil, err
 			}
-		}
-		if i == maxGraphTuples {
-			return nil, fmt.Errorf("graph exceeds %d input tuples", maxGraphTuples)
 		}
 		tuple = domain.GraphTuple{}
 		offset := dec.InputOffset()
@@ -91,10 +90,25 @@ func decode(r io.Reader, checkCanceled func() error) (*InMemoryGraph, error) {
 		start := tupleStart(read.Bytes(), offset, i)
 		// After a syntax error the offset has not moved. After a wrong type it has,
 		// and a wrong key is the better reason.
+		var object []byte
 		if end := dec.InputOffset(); end > int64(start) {
-			if err := checkTupleKeys(&keys, read.Bytes()[start:end]); err != nil {
-				return nil, fmt.Errorf("tuple %d at line %d %w", i, lineAt(read.Bytes(), start), err)
+			object = read.Bytes()[start:end]
+		}
+		keysErr := checkTupleKeys(&keys, object)
+		if errors.Is(keysErr, errLinkEntry) {
+			entry, err := decodeLinkEntry(object)
+			if err != nil {
+				return nil, fmt.Errorf("entry %d at line %d %w", i, lineAt(read.Bytes(), start), err)
 			}
+			entry.index, entry.start = i, start
+			entries = append(entries, entry)
+			continue
+		}
+		if i-len(entries) == maxGraphTuples {
+			return nil, fmt.Errorf("graph exceeds %d input tuples", maxGraphTuples)
+		}
+		if keysErr != nil {
+			return nil, fmt.Errorf("tuple %d at line %d %w", i, lineAt(read.Bytes(), start), keysErr)
 		}
 		if err != nil {
 			return nil, fmt.Errorf("decode graph tuple %d at line %d: %w", i, lineAt(read.Bytes(), start), stableJSONError(err))
@@ -134,13 +148,23 @@ func decode(r io.Reader, checkCanceled func() error) (*InMemoryGraph, error) {
 	if len(cycle) > 0 {
 		return nil, fmt.Errorf("graph contains a prerequisite cycle: %s", cycleSummary(cycle))
 	}
+	if err := g.setLinks(entries, read.Bytes()); err != nil {
+		return nil, err
+	}
 	return g, nil
 }
 
+// errLinkEntry marks an object whose first key is one of a linkEntry.
+var errLinkEntry = errors.New("lists approved links")
+
 // checkTupleKeys refuses an object with a key other than the three of a tuple,
 // or with one of them twice. encoding/json ignores the case of a key and keeps
-// the last of two values, which would silently drop a prerequisite.
+// the last of two values, which would silently drop a prerequisite. The first
+// key decides whether the object is a tuple; errLinkEntry says that it is not.
 func checkTupleKeys(dec *jsontext.Decoder, object []byte) error {
+	if len(object) == 0 {
+		return nil
+	}
 	dec.Reset(bytes.NewReader(object), jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
 	if start, err := dec.ReadToken(); err != nil || start.Kind() != '{' {
 		return err
@@ -152,6 +176,9 @@ func checkTupleKeys(dec *jsontext.Decoder, object []byte) error {
 			return err
 		}
 		key := token.String()
+		if len(seen) == 0 && (key == "topic" || key == "resources") {
+			return errLinkEntry
+		}
 		if key != "subject" && key != "relation" && key != "object" {
 			return fmt.Errorf("has an unknown key %.64q", key)
 		}
@@ -292,16 +319,25 @@ func validNodeName(name string) error {
 		return fmt.Errorf("exceeds %d runes", MaxNameRunes)
 	}
 	for _, r := range name {
-		switch {
-		case r == ',':
+		if r == ',' {
 			return fmt.Errorf("contains a comma")
-		case unicode.Is(unicode.Cc, r):
-			return fmt.Errorf("contains a control character")
-		case unicode.Is(unicode.Cf, r):
-			return fmt.Errorf("contains a format character")
-		case r == utf8.RuneError:
-			return fmt.Errorf("contains a replacement character")
 		}
+		if err := checkRune(r); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// checkRune refuses characters that a reader cannot see, and those of invalid UTF-8.
+func checkRune(r rune) error {
+	switch {
+	case unicode.Is(unicode.Cc, r):
+		return fmt.Errorf("contains a control character")
+	case unicode.Is(unicode.Cf, r):
+		return fmt.Errorf("contains a format character")
+	case r == utf8.RuneError:
+		return fmt.Errorf("contains a replacement character")
 	}
 	return nil
 }

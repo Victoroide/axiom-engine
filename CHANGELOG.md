@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- The curriculum file can list approved links for each topic, in objects with `topic` and `resources` next to the tuples. A wrong entry stops the start, and a reload keeps the curriculum that is loaded. `validate-graph` counts the links and names the topics without any, and the startup record has the new field `approved_links`. No answer contains the links yet. Earlier versions refuse a file with approved links, so upgrade every replica before you add the first one.
+
 ### Changed
 
 - `POST /api/v1/topics/order` and the MCP tool `get_study_order` accept as many `target_topics` as the larger of `MAX_FAILED_TOPICS` and `MAX_MASTERED_TOPICS` allows, by default 500. Before, the limit was `MAX_FAILED_TOPICS`, by default 10. One call can now order all 130 topics of the example curriculum. Plans, the cognitive graph and `POST /api/v1/topics/next` keep their limits. The [body limit](docs/mcp.md#limits) of `mcp-http` and the 64 KiB of the HTTP API do not change, and both lists share them. See [Configuration](docs/configuration.md#environment-variables).

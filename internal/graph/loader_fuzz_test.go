@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -35,6 +36,10 @@ func FuzzDecode(f *testing.F) {
 	f.Add([]byte(`[{"subject":"A","relation":"is_a","object":"B"},null]`))
 	f.Add([]byte(`[{"subject":"A","relation":"unknown","object":"B"}]`))
 	f.Add([]byte(strings.Repeat(" ", 30) + "桐"))
+	f.Add([]byte(linkFile(entry("recursion", goodLink, link(" Ñ ", "http://10.0.0.7:8443/ñ?q=a b'%20", "lab")), entry("Merge Sort", goodLink))))
+	f.Add([]byte(linkFile(entry("Recursion", goodLink), entry("Recursion", goodLink))))
+	f.Add([]byte(linkFile(`{"resources":[` + goodLink + `],"t\u006fpic":"Recursion"}`)))
+	f.Add([]byte(linkFile(entry("Recursion", strings.Replace(goodLink, "/a", "/a\xff", 1)))))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		g, err := Decode(bytes.NewReader(data))
 		again, nextErr := Decode(iotest.HalfReader(bytes.NewReader(data)))
@@ -44,9 +49,10 @@ func FuzzDecode(f *testing.F) {
 			}
 			return
 		}
-		if nextErr != nil || !slices.Equal(g.All(), again.All()) {
-			t.Fatalf("tuple order or acceptance changed with read size: %v", nextErr)
+		if nextErr != nil || !slices.Equal(g.All(), again.All()) || !maps.EqualFunc(g.links, again.links, slices.Equal) {
+			t.Fatalf("tuple order, links or acceptance changed with read size: %v", nextErr)
 		}
+		data = checkFuzzedLinks(t, g, data)
 
 		// Check the accepted tuple sequence against a whole-array decode that
 		// refuses trailing data, repeated keys and keys in another case.
@@ -117,6 +123,54 @@ func FuzzDecode(f *testing.F) {
 			t.Fatalf("accepted a prerequisite cycle among %d nodes", len(g.nodes)-removed)
 		}
 	})
+}
+
+// checkFuzzedLinks compares the links of g with a second reading of the accepted
+// file, and returns the file without its link entries.
+func checkFuzzedLinks(t *testing.T, g *InMemoryGraph, data []byte) []byte {
+	t.Helper()
+	var objects, tuples []jsontext.Value
+	if err := jsonv2.Unmarshal(data, &objects, jsontext.AllowInvalidUTF8(true)); err != nil {
+		t.Fatalf("accepted invalid array: %v", err)
+	}
+	topics := 0
+	for _, object := range objects {
+		var entry struct {
+			Topic     *string           `json:"topic"`
+			Resources []domain.Resource `json:"resources"`
+		}
+		if err := jsonv2.Unmarshal(object, &entry, jsonv2.RejectUnknownMembers(true), jsontext.AllowInvalidUTF8(true)); err != nil || entry.Topic == nil {
+			tuples = append(tuples, object)
+			continue
+		}
+		topics++
+		name, ok := g.Resolve(*entry.Topic)
+		links := g.ApprovedLinks(name)
+		if !ok || len(links) == 0 || len(links) != len(entry.Resources) {
+			t.Fatalf("topic %q has the links %v, the file has %v", *entry.Topic, links, entry.Resources)
+		}
+		for i, link := range links {
+			given := entry.Resources[i]
+			cleaned, ok := domain.CleanResourceURL(given.URL)
+			if !ok || link != (domain.Resource{Title: strings.TrimSpace(given.Title), URL: cleaned, ResourceType: given.ResourceType}) {
+				t.Fatalf("link %+v became %+v", given, link)
+			}
+			if again, ok := domain.CleanResourceURL(link.URL); !ok || again != link.URL {
+				t.Fatalf("the url %q changes to %q when a plan cleans it", link.URL, again)
+			}
+			if link.Title == "" || utf8.RuneCountInString(link.Title) > 200 || strings.ContainsFunc(link.Title, func(r rune) bool { return r == utf8.RuneError || unicode.In(r, unicode.Cc, unicode.Cf) }) {
+				t.Fatalf("accepted invalid title %q", link.Title)
+			}
+		}
+	}
+	if topics != len(g.links) {
+		t.Fatalf("%d topics have links, the file has %d entries", len(g.links), topics)
+	}
+	rest, err := jsonv2.Marshal(tuples, jsontext.AllowInvalidUTF8(true))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return rest
 }
 
 func FuzzCanonical(f *testing.F) {
