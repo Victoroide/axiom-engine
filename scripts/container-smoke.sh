@@ -202,6 +202,9 @@ with subprocess.Popen(command, stdin=subprocess.PIPE, stdout=subprocess.PIPE, st
         message = json.loads(response)
         assert message['jsonrpc'] == '2.0' and message['id'] == 1, message
         assert message['result']['serverInfo']['name'] == 'axiom-engine', message
+        label = subprocess.run(['docker', 'inspect', '--format', '{{index .Config.Labels "org.opencontainers.image.version"}}', image],
+                               capture_output=True, text=True, check=True).stdout.strip()
+        assert message['result']['serverInfo']['version'] == label, (message, label)
         assert message['result']['protocolVersion'] == '2025-11-25', message
         stdout, stderr = process.communicate(timeout=15)
         assert process.returncode == 0 and not stdout, (process.returncode, stdout, stderr)

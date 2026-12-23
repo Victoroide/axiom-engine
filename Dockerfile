@@ -32,15 +32,17 @@ RUN --mount=type=cache,target=/go/pkg/mod go mod download
 COPY . .
 ARG BAML_VERSION
 ARG BAML_LIB_VERSION
+ARG VERSION
 RUN --mount=type=cache,target=/root/.cache/go-build \
     --mount=type=cache,target=/go/pkg/mod \
     set -eu; \
+    case "${VERSION:-}" in *[!A-Za-z0-9._+/-]*) echo "VERSION may contain only letters, digits and . _ + / -" >&2; exit 1 ;; esac; \
     version="$(sed -n 's/^[[:space:]]*version[[:space:]]*"\([^" ]*\)".*/\1/p' baml_src/generators.baml)"; \
     test -n "$version"; \
     test "${BAML_VERSION:-$version}" = "$version"; \
     test "$BAML_LIB_VERSION" = "$version"; \
     test "$(go list -m -f '{{.Version}}' github.com/boundaryml/baml)" = "v$version"; \
-    go build -trimpath -ldflags='-s -w' -o /out/axiom-server ./cmd/server
+    go build -trimpath -ldflags="-s -w -X main.releaseVersion=${VERSION:-}" -o /out/axiom-server ./cmd/server
 
 FROM go-base AS baml-check
 WORKDIR /src
