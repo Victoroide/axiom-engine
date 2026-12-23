@@ -121,7 +121,7 @@ func runHTTP(args []string, stdout io.Writer) (err error) {
 		return err
 	}
 	reload = startGraphReload(cfg, curriculum, logger)
-	logStartup(logger, cfg, curriculum.Current().Graph(), os.Getenv, os.ReadFile)
+	logStartup(logger, cfg, curriculum.Current().Graph(), os.Getenv, os.ReadFile, startupHTTP)
 	deps := server.Dependencies{Curriculum: curriculum, Planner: llm.New(cfg.LLM), Logger: logger}
 	if reload != nil {
 		deps.GraphReloadCounts = reload.counts
@@ -132,8 +132,7 @@ func runHTTP(args []string, stdout io.Writer) (err error) {
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	signals := make(chan os.Signal, 3) // Two hangups leave room for a SIGTERM.
-	notifyShutdown(signals, cfg)
+	signals := notifyShutdown(cfg)
 	defer signal.Stop(signals)
 	go func() {
 		select {
@@ -150,10 +149,6 @@ func runHTTP(args []string, stdout io.Writer) (err error) {
 	return server.Run(ctx, app, ":"+cfg.Port, cfg.ShutdownTimeout)
 }
 
-func logStartup(logger *slog.Logger, cfg config.Config, g *graph.InMemoryGraph, getenv func(string) string, readFile func(string) ([]byte, error)) {
-	logStartupRecord(logger, cfg, g, getenv, readFile, startupHTTP)
-}
-
 // startupCommand is the command that writes the startup record.
 type startupCommand int
 
@@ -163,10 +158,10 @@ const (
 	startupRemote
 )
 
-// logStartupRecord writes the startup record with the settings that the command
+// logStartup writes the startup record with the settings that the command
 // uses. The stdio command ignores those of callers over a network. The remote
 // MCP command ignores the ones that only the HTTP API reads.
-func logStartupRecord(logger *slog.Logger, cfg config.Config, g *graph.InMemoryGraph, getenv func(string) string, readFile func(string) ([]byte, error), command startupCommand) {
+func logStartup(logger *slog.Logger, cfg config.Config, g *graph.InMemoryGraph, getenv func(string) string, readFile func(string) ([]byte, error), command startupCommand) {
 	only := func(show bool, attrs []any) []any {
 		if show {
 			return attrs
@@ -226,11 +221,7 @@ func logStartupRecord(logger *slog.Logger, cfg config.Config, g *graph.InMemoryG
 		logger.Warn("llm.region.unresolved", "instance_metadata", metadata,
 			"detail", "instance metadata may still supply a region")
 	}
-	warnPlaintextAPIKey(logger, cfg.LLM)
-}
-
-func warnPlaintextAPIKey(logger *slog.Logger, llmCfg config.LLM) {
-	if llmCfg.PlaintextAPIKey() {
+	if cfg.LLM.PlaintextAPIKey() {
 		logger.Warn("llm.api_key.plaintext", "setting", "LLM_BASE_URL")
 	}
 }

@@ -41,7 +41,6 @@ type Receiver struct {
 	spans    []*tracepb.Span
 	meta     []Metadata
 	bodies   [][]byte
-	headers  []http.Header
 	started  chan struct{}
 	recorded chan struct{}
 }
@@ -114,7 +113,6 @@ func (r *Receiver) serve(w http.ResponseWriter, req *http.Request) {
 	}
 	r.mu.Lock()
 	r.bodies = append(r.bodies, body)
-	r.headers = append(r.headers, req.Header.Clone())
 	for _, resource := range batch.ResourceSpans {
 		for _, scope := range resource.ScopeSpans {
 			r.spans = append(r.spans, scope.Spans...)
@@ -176,13 +174,6 @@ func (r *Receiver) Requests() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	return len(r.bodies)
-}
-
-// Headers returns the headers of the accepted export requests.
-func (r *Receiver) Headers() []http.Header {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	return append([]http.Header(nil), r.headers...)
 }
 
 // Wire returns the decoded protobuf payloads received so far, joined together.

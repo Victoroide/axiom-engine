@@ -206,17 +206,23 @@ func (h *Handler) handleCognitiveGraph(c fiber.Ctx) error {
 	}
 	ctx := c.Context()
 	result, err := service.CognitiveGraphContext(ctx, requested, targets, mastered, h.maxTopics, h.maxMastered, h.curriculum.Current().Graph())
-	if err != nil {
-		if ctx.Err() != nil {
-			return WriteRequestCancellation(c, ctx)
-		}
-		var validation *service.ValidationError
-		if errors.As(err, &validation) {
-			return validationResponse(c, validation)
-		}
-		return err
+	return writeRead(c, ctx, result, err)
+}
+
+// writeRead answers a request that only reads the curriculum with its result, or
+// with what stopped it.
+func writeRead(c fiber.Ctx, ctx context.Context, result any, err error) error {
+	if err == nil {
+		return c.JSON(result)
 	}
-	return c.JSON(result)
+	if ctx.Err() != nil {
+		return WriteRequestCancellation(c, ctx)
+	}
+	var validation *service.ValidationError
+	if errors.As(err, &validation) {
+		return validationResponse(c, validation)
+	}
+	return err
 }
 
 // readJSONRequest checks the media type and decodes the body into T. When it

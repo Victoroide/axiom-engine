@@ -193,7 +193,7 @@ func (e *scriptedExporter) Shutdown(ctx context.Context) error {
 func TestCountingExporterChangesNothingButTheCount(t *testing.T) {
 	failure := errors.New("receiver refused")
 	inner := &scriptedExporter{err: failure}
-	wrapped := newCountingExporter("otlp", inner)
+	wrapped := countingExporter{inner, "otlp"}
 	spans := tracetest.SpanStubs{{Name: "a"}, {Name: "b"}}.Snapshots()
 	before := failedSpans(t, "otlp")
 	if err := wrapped.ExportSpans(t.Context(), spans); !errors.Is(err, failure) {
@@ -235,7 +235,7 @@ func TestPartialSuccessIsNotCountedAsLostSpans(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	wrapped := newCountingExporter("otlp", exporter)
+	wrapped := countingExporter{exporter, "otlp"}
 	defer func() { _ = wrapped.Shutdown(context.WithoutCancel(t.Context())) }()
 	before := failedSpans(t, "otlp")
 	if err := wrapped.ExportSpans(t.Context(), tracetest.SpanStubs{{Name: "a"}, {Name: "b"}, {Name: "c"}}.Snapshots()); err == nil {

@@ -1,7 +1,6 @@
 package api
 
 import (
-	"errors"
 	"net/url"
 
 	"github.com/gofiber/fiber/v3"
@@ -39,13 +38,7 @@ import (
 func (h *Handler) handleTopics(c fiber.Ctx) error {
 	ctx := c.Context()
 	topics, err := h.curriculum.Current().Graph().TopicsContext(ctx, c.Query("q"))
-	if err != nil {
-		if ctx.Err() != nil {
-			return WriteRequestCancellation(c, ctx)
-		}
-		return err
-	}
-	return c.JSON(domain.TopicsResponse{Topics: topics})
+	return writeRead(c, ctx, domain.TopicsResponse{Topics: topics}, err)
 }
 
 // handleTopicPath returns the prerequisite study order for one concept.
@@ -82,15 +75,5 @@ func (h *Handler) handleTopicPath(c fiber.Ctx) error {
 		topic = decoded
 	}
 	path, err := service.TopicPathContext(ctx, topic, h.curriculum.Current().Graph())
-	if err != nil {
-		if ctx.Err() != nil {
-			return WriteRequestCancellation(c, ctx)
-		}
-		var validation *service.ValidationError
-		if errors.As(err, &validation) {
-			return validationResponse(c, validation)
-		}
-		return err
-	}
-	return c.JSON(path)
+	return writeRead(c, ctx, path, err)
 }

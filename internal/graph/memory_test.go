@@ -1,6 +1,7 @@
 package graph
 
 import (
+	"errors"
 	"testing"
 
 	"github.com/Victoroide/axiom-engine/internal/domain"
@@ -201,5 +202,18 @@ func TestGetPrerequisiteChain(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestLocalSubgraphStopsBetweenTheEdgesOfATopic(t *testing.T) {
+	ended, checks := errors.New("ended"), 0
+	// Three checks come before the first edge.
+	if _, err := NewInMemoryGraph().localSubgraph([]string{"Polymorphism"}, 0, func() error {
+		if checks++; checks > 3 {
+			return ended
+		}
+		return nil
+	}); !errors.Is(err, ended) {
+		t.Fatalf("error = %v after %d checks, want the end of the request", err, checks)
 	}
 }

@@ -28,10 +28,6 @@ type countingExporter struct {
 	destination string
 }
 
-func newCountingExporter(destination string, next sdktrace.SpanExporter) sdktrace.SpanExporter {
-	return countingExporter{SpanExporter: next, destination: destination}
-}
-
 func (e countingExporter) ExportSpans(ctx context.Context, spans []sdktrace.ReadOnlySpan) error {
 	err := e.SpanExporter.ExportSpans(ctx, spans)
 	// SDK 1.48 returns a partial success as an error whose rejected number

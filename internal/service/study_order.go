@@ -19,11 +19,9 @@ func StudyOrderContext(ctx context.Context, req domain.StudyOrderRequest, maxTar
 	if err != nil {
 		return domain.StudyOrderResponse{}, err
 	}
-	var mastered []string
-	if len(req.MasteredTopics) > 0 {
-		if mastered, err = ValidateTopics("mastered_topics", req.MasteredTopics, maxMastered, g); err != nil {
-			return domain.StudyOrderResponse{}, err
-		}
+	mastered, err := ValidateMasteredTopics("mastered_topics", req.MasteredTopics, nil, maxMastered, g)
+	if err != nil {
+		return domain.StudyOrderResponse{}, err
 	}
 	topics, err := g.StudyOrderContext(ctx, mastered, targets)
 	if err != nil {
