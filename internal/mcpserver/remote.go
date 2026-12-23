@@ -86,7 +86,7 @@ func NewRemoteHandler(cfg config.Config, curriculum *graph.Curriculum, planner s
 		s.AddReceivingMiddleware(opts.Lifecycle.Middleware)
 	}
 	return newStreamableHandler(s, logger, streamableOptions{
-		bodyLimit: requestBodyLimit(cfg), writeTimeout: cfg.WriteTimeout, readTimeout: opts.ReadTimeout, requestTimeout: opts.RequestTimeout,
+		bodyLimit: requestBodyLimit(cfg), writeTimeout: cfg.WriteTimeout, readTimeout: opts.ReadTimeout, requestTimeout: opts.RequestTimeout, toolTimeout: cfg.RequestTimeout,
 		negotiate: true, origins: &opts.Origins, gate: opts.Gate,
 	}), nil
 }

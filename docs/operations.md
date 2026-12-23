@@ -270,7 +270,7 @@ The answer has the same request ID in its `X-Request-ID` header, and so have the
 | 403 `insufficient_scope` | The token lacks the scope named in the challenge. A discovery or listing request needs `graph:read` or `plan:generate`. |
 | 408, 413 | The body did not arrive within the read timeout or the client canceled the request (408), or the body exceeds its [limit](mcp.md#limits) (413). |
 | 429 | The client IP budget or the issuer and tenant budget is spent. See the notes below. |
-| 503 | Redis could not decide (`storage.failed`), the token could not be checked (`auth.key_refresh_failed`), or the process is draining. Retry after `Retry-After`. |
+| 503 | Redis could not decide (`storage.failed`), the token could not be checked (`auth.key_refresh_failed`), a large request waited too long for others ([limits](mcp.md#limits)), or the process is draining. Retry after `Retry-After`. |
 
 - For `invalid_token`, first check that the token header has the `typ` `at+jwt`, then that the audience is exactly `MCP_PUBLIC_URL` and not the API audience. Continue with the other steps for a 401. [HTTP authentication](#http-authentication)
 - A tenant denial (429) carries `X-RateLimit-*` headers for the IP budget. See [HTTP Rate-Limit Storage](#http-rate-limit-storage).
