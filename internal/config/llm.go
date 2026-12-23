@@ -1,9 +1,11 @@
 package config
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"strings"
+	"unicode"
 )
 
 // LLM selects the provider and generation model used by the planner.
@@ -51,6 +53,11 @@ func loadLLM(getenv func(string) string, c *Config) error {
 			return fmt.Errorf("LLM_BASE_URL is required for openai-generic")
 		}
 		l.APIKey = getenv("LLM_API_KEY")
+		// The server behind LLM_BASE_URL chooses its keys, so only what cannot be
+		// sent, or is cut off on the way, is refused.
+		if strings.ContainsFunc(l.APIKey, unicode.IsControl) || strings.TrimSpace(l.APIKey) != l.APIKey {
+			return errors.New("LLM_API_KEY must not contain line breaks or other control characters, or start or end with a space")
+		}
 	default:
 		return fmt.Errorf("LLM_PROVIDER must be aws-bedrock, openai, anthropic, google-ai, ollama or openai-generic")
 	}
@@ -61,6 +68,9 @@ func loadLLM(getenv func(string) string, c *Config) error {
 		l.APIKey = getenv(key)
 		if strings.TrimSpace(l.APIKey) == "" {
 			return fmt.Errorf("%s is required for %s", key, p)
+		}
+		if err := checkAPIKey(key, l.APIKey); err != nil {
+			return err
 		}
 	}
 	if l.BaseURL != "" {
@@ -74,6 +84,15 @@ func loadLLM(getenv func(string) string, c *Config) error {
 		l.BaseURL = strings.TrimRight(l.BaseURL, "/")
 	}
 	c.LLM = l
+	return nil
+}
+
+// checkAPIKey refuses a key that cannot be sent as a header value, such as one
+// that kept the line break of the file it came from.
+func checkAPIKey(setting, value string) error {
+	if !visibleASCII(value) {
+		return fmt.Errorf("%s must contain only visible ASCII characters, without spaces or line breaks", setting)
+	}
 	return nil
 }
 

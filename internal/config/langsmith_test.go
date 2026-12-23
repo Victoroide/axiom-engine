@@ -77,3 +77,22 @@ func TestLangSmithRejectsInvalidConfiguration(t *testing.T) {
 		t.Fatalf("defaults=%+v error=%v", c, err)
 	}
 }
+
+func TestLangSmithProjectMustFitInAHeader(t *testing.T) {
+	for project, want := range map[string]string{
+		"":              "",
+		"Проект 2 (EU)": "",
+		"team\tproject": "",
+		"project\n":     "LANGSMITH_PROJECT must not contain line breaks or other control characters",
+		"pro\x00ject":   "LANGSMITH_PROJECT must not contain line breaks or other control characters",
+	} {
+		env := map[string]string{"AXIOM_AUTH_DISABLED": "true", "LANGSMITH_TRACING": "true", "LANGSMITH_API_KEY": "test-key", "LANGSMITH_PROJECT": project}
+		c, err := Load(func(k string) string { return env[k] })
+		switch {
+		case want == "" && (err != nil || c.LangSmith.Project != project):
+			t.Errorf("%q: project = %q, error = %v", project, c.LangSmith.Project, err)
+		case want != "" && (err == nil || err.Error() != want):
+			t.Errorf("%q: error = %v, want %q", project, err, want)
+		}
+	}
+}
