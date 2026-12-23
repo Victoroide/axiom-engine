@@ -68,6 +68,8 @@ func TestMetricsAfterPlan(t *testing.T) {
 			`axiom_plan_items_dropped_total{reason="duplicate"} 1`,
 			"axiom_plan_resources_dropped_total 2",
 			"axiom_llm_queue_wait_seconds_count 2",
+			`axiom_trace_export_failed_spans_total{destination="otlp"} 0`,
+			`axiom_trace_export_failed_spans_total{destination="langsmith"} 0`,
 			`axiom_llm_duration_seconds_count{outcome="ok"} 2`,
 		} {
 			if !strings.Contains(body, sample+"\n") {

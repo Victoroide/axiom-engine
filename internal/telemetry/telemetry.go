@@ -55,7 +55,7 @@ func Setup(ctx context.Context, cfg config.Config) (func(context.Context) error,
 		if err != nil {
 			return nil, fmt.Errorf("configure OTLP exporter: %w", err)
 		}
-		processors = append(processors, newViewProcessor(sdktrace.NewBatchSpanProcessor(exporter), cfg.Tracing.Content.OTLP))
+		processors = append(processors, newViewProcessor(sdktrace.NewBatchSpanProcessor(newCountingExporter("otlp", exporter)), cfg.Tracing.Content.OTLP))
 	}
 	if cfg.LangSmith.Enabled {
 		processor, err := newLangSmithProcessor(ctx, cfg.LangSmith)

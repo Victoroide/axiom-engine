@@ -78,7 +78,7 @@ func New() *Metrics {
 		}
 		return float64(source())
 	})
-	m.registry.MustRegister(telemetry.LangSmithDroppedSpansCollector(), m.httpDuration, m.httpRequests, m.previousToken, m.llmCalls, m.llmDuration, m.llmTokens, m.inflight, m.afterCancel, m.queueWait, m.queueTimeouts, m.promptRejections, m.itemsDropped, m.resourcesDropped, m.prereqsMissing, m.resourceLinks, state, collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
+	m.registry.MustRegister(telemetry.LangSmithDroppedSpansCollector(), telemetry.FailedExportSpansCollector(), m.httpDuration, m.httpRequests, m.previousToken, m.llmCalls, m.llmDuration, m.llmTokens, m.inflight, m.afterCancel, m.queueWait, m.queueTimeouts, m.promptRejections, m.itemsDropped, m.resourcesDropped, m.prereqsMissing, m.resourceLinks, state, collectors.NewGoCollector(), collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}))
 	return m
 }
 

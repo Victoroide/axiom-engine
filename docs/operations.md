@@ -356,6 +356,21 @@ During runtime, exporter failures invoke an internal error handler that emits a 
 {"level":"WARN","msg":"tracing.export_failed","error_class":"trace_export_failed"}
 ```
 
+The warning has no number and does not name the receiver. With `METRICS_ENABLED=true`, `axiom_trace_export_failed_spans_total{destination}` counts the spans of every export call that returned an error. `destination` is `otlp` for the generic OTLP receiver or `langsmith`; both series exist from the start at 0, also when that exporter is off. A call that an exporter retries counts once, after its last attempt. Status, address and error text are not labels.
+
+It differs from `axiom_langsmith_dropped_spans_total`, which counts LangSmith spans that were discarded before an export, for the reasons listed under **Drop metrics**.
+
+```promql
+sum by (destination) (increase(axiom_trace_export_failed_spans_total[10m])) > 0
+```
+
+Not visible in the metric:
+
+- Spans lost in the final export at shutdown: `/metrics` has already stopped, so the count cannot be scraped.
+- Spans sent to an address that answers 2xx without being an OTLP receiver, such as a proxy page: the SDK takes the call as delivered.
+- Spans that the OTLP batch queue (2048 spans by default) drops when it is full: the SDK keeps that number in a private field and offers it only through an experimental setting.
+- Spans that a receiver refuses in a partial success: the SDK reports the call as an error and puts the rejected number only in its text, so such a call is not counted, even when all spans were refused.
+
 On process termination, the trace provider shuts down within the remaining graceful shutdown budget: signal time + `SHUTDOWN_DRAIN_DELAY` + `SHUTDOWN_TIMEOUT` for the HTTP server, and signal time + `SHUTDOWN_TIMEOUT` for `mcp` and `mcp-http`, which have no drain delay. Pending spans are flushed after listener shutdown and connection draining.
 
 - Both exporters start shutting down at once with the same deadline. LangSmith discards groups that have not finished and cancels its export even when the generic exporter uses the whole window.
@@ -425,6 +440,7 @@ With `METRICS_ENABLED=true`, `/metrics` exposes the series listed in [Observabil
 - `axiom_plan_prompt_budget_rejections_total`: plan requests rejected before dispatch for exceeding the curriculum prompt budget.
 - `axiom_llm_inflight` and `axiom_llm_inflight_after_cancel` show occupied local slots. `axiom_llm_queue_wait_seconds` and `axiom_llm_queue_timeouts_total` show admission pressure.
 - `http_server_requests_total{route="/api/v1/adaptive-plan",status="503"}`: unavailable responses seen by clients.
+- `axiom_trace_export_failed_spans_total{destination="otlp|langsmith"}`: spans in trace export calls that returned an error. See [Exporter Error Handling and Shutdown Flushing](#exporter-error-handling-and-shutdown-flushing).
 - `axiom_auth_previous_token_total`: callers still using the previous token during a rotation.
 - `axiom_resource_links_checked_total{result="ok|status|timeout|refused|invalid"}` counts one outcome per distinct sanitized URL in each plan request when `RESOURCE_LINK_CHECK=true`. The setting also enables checks for the MCP `generate_study_plan` tool, over stdio and in `mcp-http`.
   - The checker shares eight permits across requests.
@@ -450,6 +466,7 @@ Notes on how the rules behave:
 - `AxiomEngineServerErrors` skips health probes, `/metrics` and HTTP 501 responses, because 501 reflects an unsupported client method. Failed remote MCP tool calls and errors inside an open SSE stream keep HTTP 200 and appear under the model and queue alerts instead. A Redis outage and an outage of the key set have no metric of their own and show up here as HTTP 503.
 - `AxiomEngineBreakerNotClosed` matches any state above closed (`> 0`), because the breaker stays open for 15 seconds and then enters half-open, so a scrape can miss state `2`. Without traffic the breaker stays half-open and the alert stays on, which means the breaker has not closed again: no call arrived since the trip, or the two probe calls have not both succeeded.
 - `AxiomEngineReloadFailed` needs `GRAPH_RELOAD_ENABLED=true`. Without it the counter does not exist and the alert cannot fire.
+- `AxiomEngineTraceExportFailing` fires per `destination` (`otlp` or `langsmith`) while exports lose spans. It does not see the losses listed under [Exporter Error Handling and Shutdown Flushing](#exporter-error-handling-and-shutdown-flushing).
 
 First checks for each alert:
 
@@ -461,3 +478,4 @@ First checks for each alert:
 - `AxiomEngineQueueTimeouts`: Check `axiom_llm_inflight`, `LLM_MAX_CONCURRENCY` and provider latency. See [Queue Saturation](#queue-saturation).
 - `AxiomEngineCallsOutliveRequests`: Check provider latency and whether `axiom_llm_inflight_after_cancel` holds slots at `LLM_MAX_CONCURRENCY`. See [Queue Saturation](#queue-saturation).
 - `AxiomEngineReloadFailed`: Check `graph.reload` logs and run `axiom-server validate-graph` on the staged file. See [Curriculum Rollout](#curriculum-rollout).
+- `AxiomEngineTraceExportFailing`: The `destination` label names the receiver. Check that it is reachable from the pod and that its key is accepted. See [Exporter Error Handling and Shutdown Flushing](#exporter-error-handling-and-shutdown-flushing).
