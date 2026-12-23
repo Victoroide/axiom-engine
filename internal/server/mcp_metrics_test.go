@@ -507,8 +507,8 @@ func TestMCPHTTPMetricsListenerServesOnlyMetrics(t *testing.T) {
 }
 
 func TestMCPHTTPRunServesBothAddresses(t *testing.T) {
-	opts := mcpOptions{}
-	opts.withMetrics("127.0.0.1:0")
+	opts := mcpOptions{remote: func(r *config.MCPHTTP) { r.BindAddr = freeAddr(t) }}
+	opts.withMetrics(freeAddr(t))
 	i := newMCPFixture(t).build(t, opts)
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -533,9 +533,7 @@ func TestMCPHTTPRunServesBothAddresses(t *testing.T) {
 func TestMCPHTTPRunFailsWhenTheMetricsAddressIsTaken(t *testing.T) {
 	busy := listenLocal(t)
 	defer func() { _ = busy.Close() }()
-	free := listenLocal(t)
-	addr := free.Addr().String()
-	_ = free.Close()
+	addr := freeAddr(t)
 	opts := mcpOptions{remote: func(r *config.MCPHTTP) { r.BindAddr = addr }}
 	opts.withMetrics(busy.Addr().String())
 	i := newMCPFixture(t).build(t, opts)
