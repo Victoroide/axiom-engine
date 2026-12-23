@@ -323,22 +323,25 @@ func wantRecordedStatuses(t *testing.T, records []map[string]any, exposition str
 	}
 }
 
-// leavePlan asks for a plan and leaves once the request has arrived.
+// leavePlan asks for a plan and leaves once the request has arrived. It closes the
+// TCP connection itself. A canceled context would let http.Transport announce the
+// end over TLS first: the server may still answer then, and the transport prefers
+// an answer that arrives before the connection is closed to the cancellation.
 func leavePlan(t *testing.T, i *mcpInstance, token string, arrived <-chan struct{}) {
 	t.Helper()
-	ctx, leave := context.WithCancel(t.Context())
-	defer leave()
+	client, conn := i.client(), dialPlain(t, i.addr)
+	client.Transport.(*http.Transport).DialContext = func(context.Context, string, string) (net.Conn, error) { return conn, nil }
 	req := mcpRequestFor(t, "tools/call", "generate_study_plan", `{"name":"generate_study_plan","arguments":`+planArgs+`}`, token)
 	result := make(chan error, 1)
 	go func() {
-		resp, err := i.client().Do(req.WithContext(ctx))
+		resp, err := client.Do(req)
 		if err == nil {
 			_ = resp.Body.Close()
 		}
 		result <- err
 	}()
 	receive(t, arrived, "the request to arrive")
-	leave()
+	_ = conn.Close()
 	if err := receive(t, result, "the client that left"); err == nil {
 		t.Fatal("the client received a response after it left")
 	}

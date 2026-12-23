@@ -76,6 +76,15 @@ func startWireAppAfter(t *testing.T, cfg config.Config, planner fakePlanner, log
 
 func serveWireApp(t *testing.T, cfg config.Config, app *fiber.App, allowAccept <-chan struct{}) (wireAddress, context.CancelFunc, <-chan error) {
 	t.Helper()
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return serveWireListener(t, cfg, app, ln, allowAccept)
+}
+
+func serveWireListener(t *testing.T, cfg config.Config, app *fiber.App, ln net.Listener, allowAccept <-chan struct{}) (wireAddress, context.CancelFunc, <-chan error) {
+	t.Helper()
 	ready := make(chan wireAddress, 1)
 	app.Hooks().OnListen(func(data fiber.ListenData) error {
 		ready <- wireAddress(net.JoinHostPort(data.Host, data.Port))
@@ -83,11 +92,6 @@ func serveWireApp(t *testing.T, cfg config.Config, app *fiber.App, allowAccept <
 	})
 	ctx, stop := context.WithCancel(t.Context())
 	done := make(chan error, 1)
-	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
-	if err != nil {
-		stop()
-		t.Fatal(err)
-	}
 	if cfg.HTTPListener == config.HTTPListenerNetHTTP {
 		ready <- wireAddress(ln.Addr().String())
 	}
@@ -118,6 +122,20 @@ func serveWireApp(t *testing.T, cfg config.Config, app *fiber.App, allowAccept <
 		t.Fatalf("server startup canceled before listening: %v", ctx.Err())
 	}
 	return "", nil, nil
+}
+
+// wireWatchedListener reports on closed when the server has closed the listener.
+type wireWatchedListener struct {
+	net.Listener
+	closed chan time.Time
+}
+
+func (l wireWatchedListener) Close() error {
+	err := l.Listener.Close()
+	if err == nil {
+		l.closed <- time.Now()
+	}
+	return err
 }
 
 // wireAcceptGate holds the socket before the HTTP server can arm its deadline.

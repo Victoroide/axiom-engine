@@ -246,7 +246,16 @@ func wireGracefulDrain(t *testing.T, cfg config.Config) {
 	t.Helper()
 	cfg.ShutdownDrainDelay = time.Second
 	pending := newWireCall(t)
-	addr, stop, done := startWireApp(t, cfg, planWireCalls(map[string]*wireCall{"wire-draining": pending}), nil)
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// Watch the listener instead of dialing until a dial fails: Linux drops a
+	// connection attempt that arrives while the listener closes, and the client
+	// learns only a second later that nobody listens.
+	watched := wireWatchedListener{Listener: ln, closed: make(chan time.Time, 1)}
+	app := newTestApp(t, cfg, planWireCalls(map[string]*wireCall{"wire-draining": pending}), nil)
+	addr, stop, done := serveWireListener(t, cfg, app, watched, nil)
 	probe := addr.dial(t)
 	resp, body := probe.exchange(t, http.MethodGet, "/readyz", "", nil)
 	if resp.StatusCode != http.StatusOK || body != `{"status":"ok"}` {
@@ -256,6 +265,7 @@ func wireGracefulDrain(t *testing.T, cfg config.Config) {
 	conn := addr.dial(t)
 	req := conn.send(t, http.MethodPost, wirePlan, wireTopicBody, wireHeaders("wire-draining"))
 	receiveWire(t, pending.entered, "in-flight planner entry")
+	stopped := time.Now()
 	stop()
 	timer := time.NewTimer(cfg.ShutdownDrainDelay)
 	defer timer.Stop()
@@ -277,7 +287,10 @@ func wireGracefulDrain(t *testing.T, cfg config.Config) {
 		t.Fatalf("draining liveness status=%d body=%s", resp.StatusCode, body)
 	}
 	_ = probe.Close()
-	waitWireListenerClosed(t, addr, 2*cfg.ShutdownDrainDelay)
+	closedAfter := receiveWire(t, watched.closed, "the listener to close after the drain window").Sub(stopped)
+	if closedAfter < cfg.ShutdownDrainDelay || closedAfter > 3*cfg.ShutdownDrainDelay {
+		t.Fatalf("listener closed %s after the stop, want from %s to %s", closedAfter, cfg.ShutdownDrainDelay, 3*cfg.ShutdownDrainDelay)
+	}
 	pending.unblock()
 	resp = conn.response(t, req)
 	body = readWireBody(t, resp.Body)
@@ -289,27 +302,5 @@ func wireGracefulDrain(t *testing.T, cfg config.Config) {
 	_ = conn.Close()
 	if err := receiveWire(t, done, "graceful server exit"); err != nil {
 		t.Fatal(err)
-	}
-}
-
-func waitWireListenerClosed(t *testing.T, addr wireAddress, timeout time.Duration) {
-	t.Helper()
-	ctx, cancel := context.WithTimeout(t.Context(), timeout)
-	defer cancel()
-	ticker := time.NewTicker(10 * time.Millisecond)
-	defer ticker.Stop()
-	for {
-		select {
-		case <-ctx.Done():
-			t.Fatal("listener still accepts connections after the drain window")
-		case <-ticker.C:
-			conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", string(addr))
-			if err != nil && ctx.Err() == nil {
-				return
-			}
-			if conn != nil {
-				_ = conn.Close()
-			}
-		}
 	}
 }
