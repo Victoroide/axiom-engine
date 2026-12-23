@@ -13,8 +13,8 @@ require (
 	github.com/gofiber/contrib/v3/swaggo v1.0.21
 	github.com/gofiber/fiber/v3 v3.8.0
 	github.com/gofiber/storage/redis/v3 v3.6.6
-	github.com/gofiber/utils/v2 v2.6.6
-	github.com/google/jsonschema-go v0.4.3
+	github.com/gofiber/utils/v2 v2.6.7
+	github.com/google/jsonschema-go v0.4.4
 	github.com/google/uuid v1.6.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/prometheus/client_golang v1.25.0
