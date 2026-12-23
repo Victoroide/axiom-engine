@@ -267,6 +267,7 @@ Supplying `Idempotency-Key` enables replay of successful HTTP 200 responses for 
 - **`mastered_topics`** (optional): Array of at most `MAX_MASTERED_TOPICS` unique non-null strings listing concepts already mastered by the learner (`mastered_topics must not contain null elements`).
   - Topics resolve canonically and deduplicate in request order before checking `MAX_MASTERED_TOPICS`. Unknown topics return HTTP 422 `validation_error`, and exceeding `MAX_MASTERED_TOPICS` returns HTTP 400 `validation_error`.
   - A 64 KiB request body holds 500 names of up to about 120 bytes each; for longer names, send only the mastered prerequisites of the failed topics, which gives the same plan, or use `mcp-http`.
+  - A list that is not empty must hold at least one topic that is not blank: `[""]` returns HTTP 400 `validation_error` (`mastered_topics must contain at least one topic`). Blank entries next to another topic are ignored. `[]`, `null` and an absent field mean none.
   - Any topic in both `failed_topics` and `mastered_topics` returns HTTP 400 `validation_error` (`a topic must not be both failed and mastered: "TOPIC"`).
   - Mastered prerequisites are excluded from the upstream prerequisite order and returned items; requested failed topics always remain, and returned items keep their full graph `prerequisite_chain`.
 - **`vark_profile`** (required): Must be `visual`, `auditory`, `read_write`, or `kinesthetic`.
@@ -467,7 +468,7 @@ Emitted on successful completion after all topics are processed, merged, sanitiz
 
 ```text
 event: plan
-data: {"student_id":"student-42","course_id":"cs101","items":[{"topic":"Functions","priority":1,"prerequisite_chain":[],"explanation":"Understanding functions is fundamental.","resources":[]}],"_meta":{"subgraph_tuples":8,"topics_processed":1,"items_generated":1,"items_after_validation":1,"items_dropped":0,"llm_latency_ms":900,"total_latency_ms":920}}
+data: {"student_id":"student-42","course_id":"cs101","items":[{"topic":"Functions","priority":1,"prerequisite_chain":[],"explanation":"Understanding functions is fundamental.","resources":[]}],"_meta":{"subgraph_tuples":3,"topics_processed":1,"items_generated":1,"items_after_validation":1,"items_dropped":0,"llm_latency_ms":900,"total_latency_ms":920}}
 
 ```
 
@@ -518,10 +519,10 @@ X-RateLimit-Reset: 60
 : keepalive
 
 event: topic
-data: {"topic":"Recursion","index":0,"items_generated":1}
+data: {"topic":"Recursion","index":0,"items_generated":2}
 
 event: plan
-data: {"student_id":"student-42","course_id":"cs101","items":[{"topic":"Functions","priority":1,"prerequisite_chain":[],"explanation":"Reviewing pure functions and call stacks precedes recursion.","resources":[{"title":"Functions Visualized","url":"https://example.com/functions","resource_type":"diagram"}]},{"topic":"Recursion","priority":2,"prerequisite_chain":["Functions"],"explanation":"Mastering base cases and recurrence relations.","resources":[{"title":"Recursive Tracing","url":"https://example.com/recursion","resource_type":"video"}]}],"_meta":{"subgraph_tuples":4,"topics_processed":1,"items_generated":2,"items_after_validation":2,"items_dropped":0,"llm_latency_ms":840,"total_latency_ms":855}}
+data: {"student_id":"student-42","course_id":"cs101","items":[{"topic":"Functions","priority":1,"prerequisite_chain":[],"explanation":"Reviewing pure functions and call stacks precedes recursion.","resources":[{"title":"Functions Visualized","url":"https://example.com/functions","resource_type":"diagram"}]},{"topic":"Recursion","priority":2,"prerequisite_chain":["Functions"],"explanation":"Mastering base cases and recurrence relations.","resources":[{"title":"Recursive Tracing","url":"https://example.com/recursion","resource_type":"video"}]}],"_meta":{"subgraph_tuples":3,"topics_processed":1,"items_generated":2,"items_after_validation":2,"items_dropped":0,"llm_latency_ms":840,"total_latency_ms":855}}
 
 ```
 

@@ -20,8 +20,14 @@ type prerequisiteWalk struct {
 	stack []prerequisiteFrame
 }
 
+// The two relation types a curriculum may use.
+const (
+	relationDependsOn = "depends_on"
+	relationIsA       = "is_a"
+)
+
 func prerequisiteRelation(relation string) bool {
-	return relation == "depends_on" || relation == "is_a"
+	return relation == relationDependsOn || relation == relationIsA
 }
 
 // visit calls finish in post-order and returns the first cycle, if any.

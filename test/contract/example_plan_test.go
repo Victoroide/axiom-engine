@@ -3,10 +3,13 @@ package contract_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"net/http"
 	"os"
 	"reflect"
+	"regexp"
+	"slices"
 	"strings"
 	"testing"
 
@@ -53,5 +56,40 @@ func TestDocumentedPlanExample(t *testing.T) {
 				t.Errorf("service returns %s, documented is %+v", resp.Body, want)
 			}
 		})
+	}
+}
+
+// Each documented plan stream must be what the service sends when the model
+// answers with the documented items and the last item is the failed topic.
+// A documented stream may leave out frames that come before the plan.
+func TestDocumentedStreamExamples(t *testing.T) {
+	data, err := fs.ReadFile(os.DirFS("../.."), "docs/api.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	frames := regexp.MustCompile(`(?m)^event: (?:plan|topic)\ndata: .+$`)
+	latency := regexp.MustCompile(`"llm_latency_ms":\d+,"total_latency_ms":\d+`)
+	examples := 0
+	for _, block := range strings.Split(string(data), "```") {
+		want := frames.FindAllString(latency.ReplaceAllString(block, ""), -1)
+		if !strings.Contains(block, "\nevent: plan\n") {
+			continue
+		}
+		examples++
+		_, payload, _ := strings.Cut(frames.FindAllString(block, -1)[len(want)-1], "data: ")
+		var plan domain.PlanResponse
+		if err := json.Unmarshal([]byte(payload), &plan); err != nil {
+			t.Fatal(err)
+		}
+		app := newApp(t, nil, func(context.Context, service.TopicRequest) ([]domain.PlanItem, error) { return plan.Items, nil })
+		body := fmt.Sprintf(`{"student_id":"student-42","course_id":"cs101","failed_topics":[%q],"vark_profile":"visual"}`, plan.Items[len(plan.Items)-1].Topic)
+		resp := call(t, app, request(http.MethodPost, planPath+"/stream", body), http.StatusOK, "")
+		got := frames.FindAllString(latency.ReplaceAllString(string(resp.Body), ""), -1)
+		if len(got) < len(want) || !slices.Equal(got[len(got)-len(want):], want) {
+			t.Errorf("service sends %q, documented is %q", got, want)
+		}
+	}
+	if examples != 2 {
+		t.Errorf("found %d documented plan streams, want 2", examples)
 	}
 }

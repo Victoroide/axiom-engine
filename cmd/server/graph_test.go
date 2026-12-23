@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -143,7 +144,7 @@ func testGraphLoadParity(t *testing.T) {
 					t.Fatalf("CLI error=%v stderr=%q, startup error=%v logs=%s", cliErr, &stderr, startupErr, logs)
 				}
 				var summary struct{ Relations map[string]int }
-				if err := json.Unmarshal(stdout.Bytes(), &summary); err != nil || len(summary.Relations) != 1 || summary.Relations["depends_on"] != 1 {
+				if err := json.Unmarshal(stdout.Bytes(), &summary); err != nil || !reflect.DeepEqual(summary.Relations, map[string]int{"depends_on": 1, "is_a": 0}) {
 					t.Fatalf("CLI summary=%s, startup logs=%s", &stdout, logs)
 				}
 				if err := checkStartupGraph(logs, summary.Relations["depends_on"]); err != nil {
