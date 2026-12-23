@@ -1,11 +1,12 @@
 package api
 
 import (
+	"context"
 	"errors"
 
 	"github.com/gofiber/fiber/v3"
 
-	"github.com/Victoroide/axiom-engine/internal/domain"
+	"github.com/Victoroide/axiom-engine/internal/graph"
 	"github.com/Victoroide/axiom-engine/internal/service"
 )
 
@@ -40,15 +41,21 @@ import (
 // @Header 429 {integer} Retry-After "Seconds to wait before retrying"
 // @Router /api/v1/topics/next [post]
 func (h *Handler) handleNextTopics(c fiber.Ctx) error {
+	return answerTopics(h, c, service.NextTopicsContext)
+}
+
+// answerTopics reads a request with lists of topics and answers it from the
+// current curriculum.
+func answerTopics[Request, Response any](h *Handler, c fiber.Ctx, answer func(ctx context.Context, req Request, maxTargets, maxMastered int, g *graph.InMemoryGraph) (Response, error)) error {
 	ctx := c.Context()
 	if ctx.Err() != nil {
 		return WriteRequestCancellation(c, ctx)
 	}
-	req, accepted, err := readJSONRequest[domain.NextTopicsRequest](c)
+	req, accepted, err := readJSONRequest[Request](c)
 	if !accepted {
 		return err
 	}
-	result, err := service.NextTopicsContext(ctx, req, h.maxTopics, h.maxMastered, h.curriculum.Current().Graph())
+	result, err := answer(ctx, req, h.maxTopics, h.maxMastered, h.curriculum.Current().Graph())
 	if err != nil {
 		if ctx.Err() != nil {
 			return WriteRequestCancellation(c, ctx)

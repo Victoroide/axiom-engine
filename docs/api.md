@@ -1,6 +1,6 @@
 # API Reference
 
-AxiomEngine provides HTTP endpoints for adaptive study plans, student cognitive states, the topics a learner can study next, API schemas, and process health.
+AxiomEngine provides HTTP endpoints for adaptive study plans, student cognitive states, the topics a learner can study next, the study order for several topics, API schemas, and process health.
 
 When `SWAGGER_ENABLED=true`, interactive documentation is available at `/swagger/index.html` and the specification is served at `/swagger/doc.json` (see [Configuration](configuration.md#environment-variables)). Machine-readable operation schemas are maintained in [docs/swagger.yaml](swagger.yaml).
 
@@ -35,7 +35,7 @@ Send exactly one `Authorization: Bearer <access-token>` header. Missing, invalid
 
 | Required scope | Operations |
 |---|---|
-| `graph:read` | `GET` and `HEAD` for `/api/v1/topics`, `/api/v1/topics/{topic}/path`, and `/api/v1/tutor/student/{student_id}/cognitive-graph`, and `POST /api/v1/topics/next` |
+| `graph:read` | `GET` and `HEAD` for `/api/v1/topics`, `/api/v1/topics/{topic}/path`, and `/api/v1/tutor/student/{student_id}/cognitive-graph`, and `POST /api/v1/topics/next` and `/api/v1/topics/order` |
 | `plan:generate` | `POST /api/v1/adaptive-plan` and `POST /api/v1/adaptive-plan/stream` |
 
 Scope matching is exact and case-sensitive. A valid token lacking the required scope receives HTTP 403 `insufficient_scope`, details `access token lacks the required scope`, and a Bearer challenge naming that scope. The server rejects credentials or scopes before charging the IP budget, checking replay, or opening an event stream. The calling platform authorizes access to each learner.
@@ -77,7 +77,7 @@ Only admitted requests count, whatever their status. Requests that this limit re
 Responses passing IP admission carry `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset`. Public health probes, Swagger documentation, enabled Prometheus metrics, and CORS preflight bypass IP and tenant budgets.
 
 With [shared tenant quotas](configuration.md#shared-tenant-quotas) enabled:
-- Each admitted graph read, next-topics request, JSON plan attempt (including replay), or SSE plan request consumes one tenant unit. Each stream or multi-topic plan consumes a single unit.
+- Each admitted graph read, next-topics or study-order request, JSON plan attempt (including replay), or SSE plan request consumes one tenant unit. Each stream or multi-topic plan consumes a single unit.
 - An IP rejection consumes zero tenant units. A tenant rejection retains the IP charge and IP headers and returns the same HTTP 429 envelope with `Retry-After`.
 - Once admitted, client errors, cancellation, and provider failures retain their charges.
 - A tenant storage failure returns HTTP 503 `service_unavailable` with details `rate limit storage temporarily unavailable`, `Retry-After: 1`, and the admitted IP headers.
@@ -186,7 +186,7 @@ All HTTP endpoints (`/livez`, `/readyz`, `/health`, `/swagger/*`, and all `/api/
 
 Protected `/api/v1/*` routes also share these responses (probes `/livez`, `/readyz`, `/health` and `/swagger/*` bypass authentication and rate limiting and never return 401, 403, or 429):
 - **401 Unauthorized**: Missing or invalid credentials for the configured mode (`unauthorized`, no `Retry-After`).
-- **403 Forbidden**: Verified access token lacks the route's required scope (`insufficient_scope`, no `Retry-After`: `plan:generate` for adaptive-plan routes; `graph:read` for topic, next-topics, and cognitive-graph routes).
+- **403 Forbidden**: Verified access token lacks the route's required scope (`insufficient_scope`, no `Retry-After`: `plan:generate` for adaptive-plan routes; `graph:read` for topic, next-topics, study-order, and cognitive-graph routes).
 - **408 Request Timeout** (additional cause): Client canceled the request, which the service detects with `HTTP_LISTENER=net-http` (`request_timeout`, details `request canceled`, no `Retry-After`).
 - **429 Too Many Requests**: IP budget or enabled tenant budget exceeded (`rate_limit_exceeded`, details `too many requests`, `Retry-After` in whole seconds).
 - **500 Internal Server Error**: Unexpected internal failure or recovered panic (`internal_error`, no `Retry-After`; details `Internal Server Error` for route errors, or `reasoning failed` for pipeline errors on adaptive-plan routes).
@@ -804,6 +804,99 @@ X-RateLimit-Reset: 60
     }
   ],
   "total": 2
+}
+```
+
+---
+
+### POST /api/v1/topics/order
+
+Lists everything a learner still has to study to reach the target topics, in study order. Send the failed topics as targets to get the order of a study plan without its explanations. Makes no model provider calls and stores nothing about the learner.
+
+- **Method**: `POST`
+- **Path**: `/api/v1/topics/order`
+- **Headers**: As for [`POST /api/v1/topics/next`](#post-apiv1topicsnext). An `Idempotency-Key` header has no effect here either.
+- **Request Body**: JSON object with the fields below. Unknown, duplicate, and case-mismatched fields return 400 `invalid_request_body`.
+
+| Field | Type | Rule |
+|---|---|---|
+| `target_topics` | array of strings, required | 1 to `MAX_FAILED_TOPICS` unique topics. An unknown topic returns 422 |
+| `mastered_topics` | array of strings | At most `MAX_MASTERED_TOPICS` unique topics; the body limit of 64 KiB applies. Absent, `null`, and `[]` mean none. An unknown topic returns 422 |
+
+A list with only blank entries returns 400 `validation_error`. Names use [canonical matching](knowledge-graph.md#node-naming), so another spelling or a repeated topic counts once.
+
+#### Order of the topics
+
+- The targets keep the order of the request. Each comes after its prerequisites, which have the order of [`GET /api/v1/topics/{topic}/path`](#get-apiv1topicstopicpath). A topic appears once, at its first place.
+- Mastered topics are left out, but their unmastered prerequisites stay.
+- A target that is also mastered adds nothing, not even its unmastered prerequisites, as in `POST /api/v1/topics/next`. An adaptive plan refuses a topic in both lists with 400.
+
+For the same topics, an adaptive plan has the same order. A plan can have fewer topics, because the model can leave out prerequisites. The [prompt budget](configuration.md#curriculum-prompt-budget) of a plan does not apply here.
+
+Each entry in `topics` has the shape of `GET /api/v1/topics`: its direct prerequisites and dependents in the whole curriculum, sorted. Every list in the response is `[]` when empty, never `null`.
+
+#### Responses
+
+Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-responses) (400 malformed request, 401, 403 for `graph:read`, 408, 413, 429, 431, 500). The route consumes one tenant unit per request and never returns 409, 502, 504, or `curriculum_context_too_large`.
+
+- **200 OK**: `topics`, which is empty when nothing is left to study.
+- **400 Bad Request**: `invalid_request_body` for malformed JSON, a non-object body, unknown or duplicate fields, a wrong type, or a null element. `validation_error` for a missing or empty `target_topics`, too many topics, or a list of only blank entries.
+- **415**, **422** and **503**: As for `POST /api/v1/topics/next`.
+
+A canceled request returns its cancellation response even when the request also has a validation error.
+
+#### Example
+
+With `Variables` and `Objects` mastered and `Interfaces` as the target:
+
+```sh
+curl -i http://localhost:8080/api/v1/topics/order \
+  -H "X-Internal-Token: $AXIOM_INTERNAL_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"target_topics":["Interfaces"],"mastered_topics":["Variables","Objects"]}'
+```
+
+Response:
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+X-Request-ID: R4qqBN_hsQIEXFyYtH0wDTd4-5EV1c2AQ3SHqheA9so
+X-RateLimit-Limit: 50
+X-RateLimit-Remaining: 49
+X-RateLimit-Reset: 60
+
+{
+  "topics": [
+    {
+      "name": "Classes",
+      "prerequisites": [
+        "Objects"
+      ],
+      "dependents": [
+        "Abstract Classes",
+        "Inheritance"
+      ]
+    },
+    {
+      "name": "Abstract Classes",
+      "prerequisites": [
+        "Classes"
+      ],
+      "dependents": [
+        "Interfaces"
+      ]
+    },
+    {
+      "name": "Interfaces",
+      "prerequisites": [
+        "Abstract Classes"
+      ],
+      "dependents": [
+        "Design Patterns"
+      ]
+    }
+  ]
 }
 ```
 

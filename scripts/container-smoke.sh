@@ -306,6 +306,16 @@ assert result['total'] == len(roots), (result['total'], len(roots))
 assert len(result['topics']) == min(2, len(roots)), result
 assert all(topic['name'] in roots and topic['prerequisites'] == [] for topic in result['topics']), result
 PYTHON
+curl --fail --silent --show-error --max-time 5 --header "X-Internal-Token: $token" \
+  --header 'Content-Type: application/json' \
+  --data '{"target_topics":["Transactions"],"mastered_topics":["Variables","Data Types","Sets","Relational Databases"]}' \
+  "$base/api/v1/topics/order" > "$smoke_dir/study-order.json"
+python3 -I - "$smoke_dir/study-order.json" <<'PYTHON'
+import json
+import sys
+order = [topic['name'] for topic in json.load(open(sys.argv[1]))['topics']]
+assert order == ['Expressions', 'Boolean Logic', 'Relational Algebra', 'SQL', 'Transactions'], order
+PYTHON
 request_plan 200
 stop_image
 printf 'Bundled computer science curriculum starts and serves topics and plans\n'

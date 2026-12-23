@@ -47,6 +47,7 @@ func (h *Handler) RegisterRoutes(app *fiber.App, replay fiber.Handler) {
 	v1.Get("/topics", h.handleTopics).Name("graph:read/topics")
 	v1.Get("/topics/:topic/path", h.handleTopicPath).Name("graph:read/path")
 	v1.Post("/topics/next", h.handleNextTopics).Name("graph:read/next-topics")
+	v1.Post("/topics/order", h.handleStudyOrder).Name("graph:read/study-order")
 	v1.Post("/adaptive-plan/stream", h.handlePlanStream).Name("plan:generate/stream")
 	v1.Get("/tutor/student/:student_id/cognitive-graph", h.handleCognitiveGraph).Name("graph:read/cognitive-graph")
 }

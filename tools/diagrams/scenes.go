@@ -104,7 +104,7 @@ func requestPath() diagram {
 	addNode(&d, "api", "API middleware", "Token · per-IP limit", "Local or Redis · /api/v1")
 	addNode(&d, "handlers", "Plan handlers", "Base /api/v1", "POST /adaptive-plan", "POST /adaptive-plan/stream", "SSE progress")
 	addNode(&d, "replay", "Idempotency-Key", "JSON replay only", "Memory or Redis")
-	addNode(&d, "topics", "Topic handlers", "Base /api/v1", "GET /topics", "GET /topics/:topic/path", "POST /topics/next", "GET /tutor/student/", ":student_id/cognitive-graph")
+	addNode(&d, "topics", "Topic handlers", "Base /api/v1", "GET /topics", "GET /topics/:topic/path", "POST /topics/next", "POST /topics/order", "GET /tutor/student/", ":student_id/cognitive-graph")
 	addNode(&d, "mcp", "MCP over stdio", "axiom-server mcp", "Direct service access")
 	addNode(&d, "reasoning", "ReasoningService", "Validate · subgraph · fan-out", "Merge · validate output")
 	addNode(&d, "graph", "Knowledge graph", "In memory · embedded seed", "Override with GRAPH_FILE")
@@ -115,7 +115,7 @@ func requestPath() diagram {
 	routes := map[string][]string{
 		"probes":   {"GET /health", "GET /livez", "GET /readyz", "GET /metrics", "GET /swagger/doc.json", "GET /swagger/*"},
 		"handlers": {"POST /api/v1/adaptive-plan", "POST /api/v1/adaptive-plan/stream"},
-		"topics":   {"GET /api/v1/topics", "GET /api/v1/topics/:topic/path", "POST /api/v1/topics/next", "GET /api/v1/tutor/student/:student_id/cognitive-graph"},
+		"topics":   {"GET /api/v1/topics", "GET /api/v1/topics/:topic/path", "POST /api/v1/topics/next", "POST /api/v1/topics/order", "GET /api/v1/tutor/student/:student_id/cognitive-graph"},
 	}
 	for i := range d.Nodes {
 		d.Nodes[i].Routes = routes[d.Nodes[i].ID]

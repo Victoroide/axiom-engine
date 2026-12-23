@@ -318,8 +318,8 @@ func TestWireVerifiedTokenWithoutScopes(t *testing.T) {
 					}
 				}
 			}
-			if operations < 6 {
-				t.Errorf("%d operations checked, want at least 6", operations)
+			if operations < 7 {
+				t.Errorf("%d operations checked, want at least 7", operations)
 			}
 		})
 	}
