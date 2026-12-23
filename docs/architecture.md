@@ -127,7 +127,7 @@ sequenceDiagram
 2. **Topic existence verification**: The service checks every topic in `failed_topics` and `mastered_topics` against the in-memory graph (`internal/service/validation.go`). If a topic is absent, execution stops and the response is HTTP 422 `validation_error` with the list of unknown topics.
 3. **Curriculum preparation**: The service extracts one depth-two bidirectional neighborhood for all failed topics, including edges that touch depth-two nodes. It computes each topic's full prerequisite chain in post-order and removes mastered entries from the order sent upstream. Before it starts any call, it checks the [curriculum prompt budget](configuration.md#curriculum-prompt-budget) across all prepared topic inputs.
 4. **Parallel topic fan-out**: An `errgroup.Group` starts one goroutine for each failed topic, at most `LLM_MAX_CONCURRENCY` at once (`internal/service/reasoning.go`). Until the [circuit breaker](#circuit-breaker-settings) is closed, the topics run one after the other instead. Each topic runs these steps in order:
-   1. Acquire a permit from the process-wide weighted semaphore (`LLM_MAX_CONCURRENCY`) within `LLM_QUEUE_TIMEOUT`. If the wait expires, the JSON plan route returns HTTP 503 `service_unavailable` with `Retry-After: 1`, and a started SSE stream sends an `error` event with status 503.
+   1. Acquire a permit from the process-wide weighted semaphore (`LLM_MAX_CONCURRENCY`) within `LLM_QUEUE_TIMEOUT`. If the wait expires, the topic fails. See [Queue Saturation](operations.md#queue-saturation).
    2. Check the shared circuit breaker before dispatch.
    3. Invoke the configured model provider through the BAML adapter (`internal/llm/baml.go`) with a `TopicRequest` (see [Prompt Inputs](#prompt-inputs)). The generated BAML function returns study items. `LLM_TIMEOUT` bounds the wait for the planner result (see [Timeouts](#timeouts)).
    4. If the model output has no usable item for the topic, the service logs a `stage.validation` warning and returns `ErrInvalidOutput`. The breaker does not count it as a failure.
@@ -189,7 +189,7 @@ Defaults and bounds of each setting are in [Configuration](configuration.md#envi
 |---|---|---|
 | Circuit breaker | fixed | Wraps every model call with `sony/gobreaker/v2` to protect the model provider during failures. See [Circuit Breaker Settings](#circuit-breaker-settings). |
 | Healthcheck timeout | fixed, `3s` | Deadline of the HTTP client in the local CLI health check probe. |
-| Idempotency storage | `IDEMPOTENCY_TTL`, `IDEMPOTENCY_MAX_ENTRIES`, `REDIS_URL` | Caches successful plan responses per authentication namespace, in bounded memory or shared Redis. See the notes below. |
+| Idempotency storage | `IDEMPOTENCY_TTL`, `IDEMPOTENCY_MAX_ENTRIES`, `REDIS_URL` | Caches successful plan responses per authentication namespace, in bounded memory or shared Redis. See [Idempotency](api.md#idempotency). |
 | LLM concurrency bound | `LLM_MAX_CONCURRENCY` | Process-local weighted semaphore that bounds in-flight planner calls across HTTP requests or MCP tool calls in that process. |
 | LLM queue timeout | `LLM_QUEUE_TIMEOUT` | Maximum wait for a concurrency permit before the breaker check. See [Queue Saturation](operations.md#queue-saturation). |
 | LLM timeout | `LLM_TIMEOUT` | Bounds the wait for an individual planner result. Must fit within `REQUEST_TIMEOUT`. See [Timeouts](#timeouts). |
@@ -201,17 +201,11 @@ Defaults and bounds of each setting are in [Configuration](configuration.md#envi
 | Resource link check | `RESOURCE_LINK_CHECK` | Enables outbound HTTP reachability checks in HTTP, stdio MCP and `mcp-http` plan generation. |
 | Resource link timeout | `RESOURCE_LINK_TIMEOUT` | Per-link budget for queue wait and outbound checks, which end at the latest 500 ms before `REQUEST_TIMEOUT`. |
 | Shutdown timeout | `SHUTDOWN_TIMEOUT` | Maximum time to drain connections on SIGINT, SIGTERM or, without curriculum reloads, SIGHUP. See [Shutdown timing](configuration.md#shutdown-timing). |
-| Tenant admission | [Tenant quota settings](configuration.md#shared-tenant-quotas) | After scope and IP admission, charges one unit per protected action before dispatch or replay. See the notes below. |
+| Tenant admission | [Tenant quota settings](configuration.md#shared-tenant-quotas) | After scope and IP admission, charges one unit per protected action before dispatch or replay. |
 | Transport idle timeout | fixed, `1m` | Bounds the idle time of a keep-alive connection. |
 | Transport read timeout | fixed, `10s` | Bounds the time to read inbound request headers and body. |
 | Transport write timeout | `REQUEST_TIMEOUT + 10s` | Bounds the time to send HTTP responses. Startup rejects a `REQUEST_TIMEOUT` that overflows the derived duration. See [Timeouts](#timeouts). |
 | Upstream retries | `AWS_MAX_ATTEMPTS`, `AWS_RETRY_MODE` | For `aws-bedrock` only: one retry layer, managed by the AWS SDK. Startup validates both settings. See [Upstream Retries](#upstream-retries). |
-
-Notes:
-
-- **Idempotency storage**: Redis leases pending reservations for `REQUEST_TIMEOUT + 3s`. A request whose `Idempotency-Key` is still in progress returns HTTP 409, and one that reuses the key with a different body returns HTTP 422.
-- **Shutdown timeout**: In HTTP mode, the minimum is `11s`, and the service cancels in-flight work 1 s before the deadline (1.8 s with `HTTP_LISTENER=net-http`) and answers it with 503 `server shutting down`.
-- **Tenant admission**: All replicas that use the same Redis database share a budget keyed by verified issuer and tenant.
 
 ### Timeouts
 
@@ -344,19 +338,13 @@ AxiomEngine instruments distributed tracing with OpenTelemetry (`internal/teleme
 - **Dynamic BAML client registry**: At startup, `internal/llm/baml.go` builds one immutable primary `baml.ClientRegistry` with the Boundary ML language client registry API. It uses the chosen provider (`LLM_PROVIDER`), the model (`LLM_MODEL`), generation options, and endpoint credentials. All topic planning invocations reuse this registry through `baml.WithClientRegistry`, so provider and model selection happen at runtime without changes to BAML schema files or regenerated code.
   - The generation options are the output cap `LLM_MAX_OUTPUT_TOKENS` (2048 tokens by default), temperature 0.1 for [providers and models that accept it](configuration.md#model-provider-settings), and a list of finish reasons. For `aws-bedrock`, `anthropic`, `google-ai` and `openai` it names the normal ends, and any other is refused. For `ollama` and `openai-generic`, whose servers use many names, it names the ends that are refused. A reply without a finish reason is accepted, except with `aws-bedrock`.
 - **Indexed slot assignment during fan-out**: Parallel goroutines write directly to pre-allocated slice indices (`plans[i] = items`). This prevents race conditions, and curriculum item priorities depend only on the request topic order, not on goroutine completion speed.
-- **Planner panic recovery**: The reasoning service recovers a planner panic inside the goroutine that invokes the planner.
-  - If a dispatched topic's call context ends before the service accepts the planner result, the context error determines that topic's result and breaker outcome.
-  - The first error that any topic returns determines the plan response and cancels the sibling topic contexts.
-  - A late panic from a canceled planner still produces a correlated `planner.panic` record and releases its permit as the call unwinds.
-  - If `ErrPlannerPanic` determines the plan failure, the JSON route returns HTTP 500 `internal_error`. A connected SSE stream sends a terminal `error` event with `internal_error` and the equivalent status `500`, and the MCP tool returns an `internal_error` tool error.
+- **Planner panic recovery**: The reasoning service recovers a planner panic inside the goroutine that invokes the planner. The process keeps serving, and only that plan fails. [Planner Panics](operations.md#planner-panics) has the answers, the records and the order of errors.
   - The rest of a topic's work and its link checks recover separately and log `panic.recovered`. A panic there releases the permit and the breaker's probe slot, and the breaker does not count it.
-  - The process keeps serving after recovery. See [Planner Panics](operations.md#planner-panics) and the [deployment logging](deployment.md#log-format).
 - **Native library load failure**: A BAML native library load or version failure during package initialization aborts the process before `main`, with a panic on stderr. See [Native Library Failures](operations.md#native-library-failures).
 - **Server-enforced prerequisite ordering**: Included study prerequisites come before their dependents in knowledge graph topological order, regardless of request or planner order. Independent topics keep the order of the curriculum and the request, not of the planner. `prerequisite_chain` comes from `graph.GetPrerequisiteChain`, not from the planner.
 - **Post-generation hallucination filtering**: LLM responses can invent topic names that the curriculum does not contain. The `validateAgainstGraph` stage filters out non-existent topics before it assigns priorities, which maintains graph integrity.
 - **Private Swagger specification copy**: `swag.Spec.ReadDoc()` mutates its receiver during template evaluation. AxiomEngine clones the private specification structure at startup and serves the evaluated JSON statically, which eliminates data races during concurrent documentation requests.
-- **Shared limits across replicas**: Each HTTP replica keeps its rate-limit counters in memory when `REDIS_URL` is unset. Replicas that set `REDIS_URL` to the same Redis database share the IP buckets and, when enabled, the idempotency records. See [Replicas and shared storage](deployment.md#replicas-and-shared-storage).
-  - A failed rate-limit decision returns HTTP 503 `service_unavailable` with `Retry-After: 1` before the handler runs.
+- **Shared limits across replicas**: Replicas that set `REDIS_URL` to the same Redis database share the IP buckets and, when enabled, the idempotency records. See [Replicas and shared storage](deployment.md#replicas-and-shared-storage).
   - On graceful shutdown, the shared Redis client closes after the HTTP listener drains.
   - The stdio MCP process bypasses this HTTP middleware and keeps its own planner limits and breaker.
   - The remote MCP command (`axiom-server mcp-http`) is a separate process with its own listener. Its gate in `internal/server/mcp_gate.go` verifies the token for the MCP resource audience, requires the operation's scope, and charges the same Redis IP bucket as the HTTP API if both use the same `RATE_LIMIT_WINDOW`. For tool invocations it also charges the same issuer-and-tenant bucket, so replicas of both share one quota.

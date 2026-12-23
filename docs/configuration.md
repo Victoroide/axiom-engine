@@ -31,7 +31,7 @@ The service reads its settings once at startup in `internal/config`. The AWS SDK
 - During `SHUTDOWN_DRAIN_DELAY`, `/readyz` returns HTTP 503 while the listener continues accepting traffic. Negative, malformed, or overflowing durations fail startup.
 - `SHUTDOWN_TIMEOUT` is the maximum time to drain in-flight HTTP connections during graceful shutdown on `SIGINT`, `SIGTERM` or, without curriculum reloads, `SIGHUP`. The drain delay precedes this window, and trace shutdown flushes within the remaining post-drain deadline.
 - In HTTP mode the minimum is `11s`, so a client that holds an incomplete request until the 10-second read timeout cannot push shutdown past its budget. With `HTTP_LISTENER=net-http`, set at least `12s` if clients use HTTP/2: closing the connection of such a request, if it began before the listener closed, takes up to 1.55 seconds more, and shutdown can otherwise end with an error.
-- In HTTP mode, in-flight request work is cancelled 1s before this deadline to reserve time for responses, or 1.8s before it with `HTTP_LISTENER=net-http`. With the minimum of `11s`, a running request therefore has 10s or 9.2s to finish.
+- In-flight request work is cancelled shortly before this deadline (see [Graceful shutdown](deployment.md#graceful-shutdown)). With the minimum of `11s`, a running request therefore has 10s to finish, or 9.2s with `HTTP_LISTENER=net-http`.
 - `SHUTDOWN_TIMEOUT` also bounds MCP shutdown. See [MCP Mode Configuration](#mcp-mode-configuration).
 
 ### Authentication settings
@@ -63,12 +63,11 @@ The `IDEMPOTENCY_TTL` period starts when a response completes successfully. It d
 
 - `RATE_LIMIT_MAX` counts authenticated `/api/v1` requests, or every request when `AXIOM_AUTH_DISABLED=true`. Requests beyond it receive HTTP 429 `rate_limit_exceeded` and do not count.
 - IPv6 addresses in the same `/64` subnet share a single bucket. See [Rate Limiting](api.md#rate-limiting).
-- When `REDIS_URL` is unset, budgets and idempotency records are held in memory per process replica and are never shared across instances. An in-memory sliding window is evaluated per process replica.
-- When `REDIS_URL` is configured, sliding-window rate limit counters and adaptive plan idempotency records are stored in Redis under the `axiom:` prefix. Replicas share quotas and responses, and Redis whole-second sliding windows enforce `RATE_LIMIT_WINDOW` across all of them.
+- Without `REDIS_URL`, each process keeps budgets and idempotency records in its own memory. With it, replicas share both in Redis under the `axiom:` prefix, and whole-second sliding windows enforce `RATE_LIMIT_WINDOW` across all of them.
 - Startup checks Redis for at most 3 seconds, a fixed limit. If an answer takes too long, the service asks again within that time. When the 3 seconds are over, or on any other failure, startup ends with exit code 1.
 - After startup the Redis client does not repeat a command. It tries to open a connection up to 5 times by default, 100 ms apart. The parameters `dialer_retries` and `dialer_retry_timeout` in `REDIS_URL` change the count and the pause.
 - Each connection attempt takes at most 1 second, and each read and each write at most 500 ms, also during the startup check. No setting changes these three limits. A request fails with HTTP 503 `service_unavailable` when a read or write exceeds its limit or no connection attempt succeeds.
-- With Redis, pending idempotency reservations are leased for `REQUEST_TIMEOUT + 3s`. In memory they last until the request ends. Successful responses are retained for `IDEMPOTENCY_TTL`.
+- With Redis, pending idempotency reservations are leased for `REQUEST_TIMEOUT + 3s`. In memory they last until the request ends.
 - Connection error logs omit credentials and URLs.
 
 ### Model provider settings
@@ -193,7 +192,7 @@ These settings apply when `LLM_PROVIDER=aws-bedrock` and are ignored for other p
 
 #### Native logging
 
-- `BAML_LOG` controls native BAML logging independently of trace content capture. The launcher accepts `off`, `error`, `warn` and `warning` (case-insensitive). The binary also accepts `info`, `debug` and `trace`.
+- `BAML_LOG` controls native BAML logging independently of trace content capture. The launcher accepts an unset `BAML_LOG`, `off`, `error`, `warn` and `warning` (case-insensitive). The binary also accepts `info`, `debug` and `trace`.
 - The archive launcher starts the binary with `off` for all accepted values and rejects other values before startup with exit status 1.
 - On direct launches, the pinned native library uses INFO when `BAML_LOG` is unset or set to `warning`. Failed calls can expose prompts and responses even at `warn`.
 - The binary emits a JSON `server.failed` record and exits 1 for an empty, whitespace-padded, or unrecognized `BAML_LOG`. BAML may emit a native warning before the binary validates configuration.
@@ -312,7 +311,12 @@ When `TRACING_ENABLED=true`, traces are exported over OTLP/HTTP protobuf to an e
 
 - When neither endpoint variable is set, the exporter explicitly selects HTTP.
 - `OTEL_TRACES_SAMPLER` supports the standard sampler types: `always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off` and `parentbased_traceidratio`.
-- With tracing on, startup stops with an error that names the variable for another `OTEL_TRACES_SAMPLER`, for an `OTEL_TRACES_SAMPLER_ARG` that is not a number from 0 to 1 when the sampler is one of the two ratio samplers, for an endpoint without `http://` or `https://`, without a host or with an invalid port, and for an `OTEL_RESOURCE_ATTRIBUTES` entry that is not `name=value`. The error never repeats an endpoint. The general endpoint is checked only when `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is unset. With only LangSmith on, the sampler, its argument and the resource attributes are checked. With both off, nothing is checked.
+- With tracing on, startup stops with an error that names the variable, but never repeats an endpoint, for:
+  - another `OTEL_TRACES_SAMPLER`,
+  - an `OTEL_TRACES_SAMPLER_ARG` that is not a number from 0 to 1 when the sampler is one of the two ratio samplers,
+  - an endpoint without `http://` or `https://`, without a host or with an invalid port. The general endpoint is checked only when `OTEL_EXPORTER_OTLP_TRACES_ENDPOINT` is unset,
+  - an `OTEL_RESOURCE_ATTRIBUTES` entry that is not `name=value`.
+- With only LangSmith on, the sampler, its argument and the resource attributes are checked. With both off, nothing is checked.
 
 Standard OpenTelemetry exporter timeout, TLS (`OTEL_EXPORTER_OTLP_INSECURE`, `OTEL_EXPORTER_OTLP_CERTIFICATE`), and compression (`OTEL_EXPORTER_OTLP_COMPRESSION`) settings are evaluated directly by the underlying OTel SDK. Refer to the [OpenTelemetry Specification](https://opentelemetry.io/docs/specs/otel/configuration/sdk-environment-variables/) for additional standard parameters.
 
@@ -496,12 +500,12 @@ When started with `axiom-server mcp`, the server runs in Model Context Protocol 
 
 In MCP mode, runtime settings are loaded via `internal/config/mcp.go`:
 - **Shared configuration**: `GRAPH_FILE`, `GRAPH_RELOAD_ENABLED`, `LOG_LEVEL`, `REQUEST_TIMEOUT`, `LLM_TIMEOUT`, `LLM_QUEUE_TIMEOUT`, `LLM_MAX_CONCURRENCY`, `LLM_MAX_CONTEXT_EDGES`, `LLM_MAX_OUTPUT_TOKENS`, `LLM_MAX_PREREQUISITES`, `LLM_MAX_TOPIC_INPUT_BYTES`, `LLM_MAX_REQUEST_INPUT_BYTES`, `LLM_OLLAMA_CONTEXT_TOKENS`, `MAX_FAILED_TOPICS`, `MAX_MASTERED_TOPICS`, `PRESERVE_DISPLAY_JOINS`, `RESOURCE_LINK_CHECK`, and `RESOURCE_LINK_TIMEOUT` retain their standard default values and bounds.
-- **Shutdown timeout**: `SHUTDOWN_TIMEOUT` also bounds MCP shutdown, defaulting to `max(REQUEST_TIMEOUT + 5s, 11s)` (`25s`). Admitted tool calls drain within this timeout before remaining work is canceled and the transport is closed. If explicitly configured, it must be a positive Go duration; unlike HTTP mode, the `11s` HTTP minimum is not enforced because there is no HTTP listener or connection draining.
+- **Shutdown timeout**: `SHUTDOWN_TIMEOUT` also bounds MCP shutdown, with the same default. It must be a positive Go duration; the `11s` minimum of HTTP mode is not enforced, because there is no HTTP listener. See [Shutdown Lifecycle](mcp.md#shutdown-lifecycle).
 - **HTTP-only settings**: MCP ignores them even when their values would fail HTTP startup validation. These include [HTTP authentication settings](#verified-http-authentication), [tenant quota settings](#shared-tenant-quotas), `HTTP_LISTENER`, `REDIS_URL`, `IDEMPOTENCY_TTL`, `IDEMPOTENCY_MAX_ENTRIES`, `PORT`, `CORS_ALLOWED_ORIGINS`, `TRUSTED_PROXIES`, `RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW`, `METRICS_ENABLED`, `SWAGGER_ENABLED`, and `SHUTDOWN_DRAIN_DELAY`.
-- **Provider selection**: `LLM_PROVIDER`, `LLM_MODEL`, `LLM_BASE_URL` and provider API keys have the same validation and defaults as HTTP; the selected client registry is shared by all plan tools. Startup records on stderr include `llm_provider` and `llm_model`.
+- **Provider selection**: `LLM_PROVIDER`, `LLM_MODEL`, `LLM_BASE_URL` and provider API keys have the same validation and defaults as HTTP; the selected client registry is shared by all plan tools.
 - **Validation**. Bedrock uses the same explicit region setting and AWS retry validation as HTTP. BAML logging (`BAML_LOG`) is always validated.
-- **Tracing**: `TRACING_ENABLED` and standard `OTEL_*` settings apply to MCP tool-call spans. EOF and signal shutdown flush the provider; signal shutdown uses the remaining `SHUTDOWN_TIMEOUT` after tool draining and transport closure.
-- **LangSmith and content**: `LANGSMITH_TRACING`, endpoint, project, key, `TRACING_CAPTURE_CONTENT` and `TRACING_CONTENT_DESTINATIONS` settings apply to MCP just as HTTP. Model-bearing tool traces receive run attributes; captured plan input/output omits learner identifiers. `axiom-server mcp` has no settings of its own.
+- **Tracing**: `TRACING_ENABLED` and standard `OTEL_*` settings apply to MCP tool-call spans. See [Tool Tracing](mcp.md#tool-tracing).
+- **LangSmith and content**: `LANGSMITH_TRACING`, endpoint, project, key, `TRACING_CAPTURE_CONTENT` and `TRACING_CONTENT_DESTINATIONS` settings apply to MCP just as HTTP. `axiom-server mcp` has no settings of its own.
 
 ## Remote MCP Endpoint
 

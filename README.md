@@ -41,7 +41,7 @@ The service exposes HTTP endpoints for study plan generation, real-time Server-S
 
 ## Installation
 
-The examples use version 0.7.0. Replace it with the release you install. In the `cosign` identity expression, write each dot of the version as `[.]`.
+The examples use version 0.7.0. Replace it with the release you install.
 
 ### Container Image
 
@@ -57,7 +57,7 @@ Pull an image:
 docker pull ghcr.io/victoroide/axiom-engine:v0.7.0
 ```
 
-Create a token and run the image. If you verify images, do the two checks below first:
+Create a token and run the image. To verify the image first, use the two checks in [Verifying images](docs/deployment.md#verifying-images):
 
 ```sh
 export AXIOM_INTERNAL_TOKEN="$(openssl rand -hex 32)"
@@ -65,20 +65,6 @@ docker run -d --name axiom-engine -p 127.0.0.1:8080:8080 -e AXIOM_INTERNAL_TOKEN
 ```
 
 In the same terminal, the [curriculum topic](#curriculum-topics) and [cognitive shadow graph](#cognitive-shadow-graph) requests now work without a model account. For plans, add each setting of your [model provider](docs/configuration.md#model-provider-settings) with `-e`. To stop the service and free the port for another start, run `docker rm -f axiom-engine`.
-
-Verify the SLSA build provenance with the GitHub CLI:
-
-```sh
-gh attestation verify oci://ghcr.io/victoroide/axiom-engine:v0.7.0 --repo Victoroide/axiom-engine
-```
-
-Verify the Cosign signature against the release workflow identity. [Verifying images](docs/deployment.md#verifying-images) names the cosign version to use:
-
-```sh
-cosign verify ghcr.io/victoroide/axiom-engine:v0.7.0 \
-  --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity-regexp '^https://github[.]com/Victoroide/axiom-engine/[.]github/workflows/release[.]yml@refs/tags/v0[.]7[.]0$'
-```
 
 ### Release Archives
 
@@ -103,13 +89,13 @@ export BAML_LIBRARY_PATH="$PWD/$library"
 export BAML_LIBRARY_DISABLE_DOWNLOAD=true
 ```
 
-Set up authentication. For shared-mode HTTP, set `AXIOM_INTERNAL_TOKEN` to a secret of at least 32 visible ASCII characters. For verified HTTP, configure the issuer, the API audience and the key set URL. See [Verified HTTP authentication](docs/configuration.md#verified-http-authentication).
+Set up authentication. For shared-mode HTTP, set `AXIOM_INTERNAL_TOKEN` to a secret of at least 32 visible ASCII characters, for example from `openssl rand -hex 32`. For verified HTTP, configure the issuer, the API audience and the key set URL. See [Verified HTTP authentication](docs/configuration.md#verified-http-authentication).
 
 **Warning:** On the raw `axiom-server` binary with the bundled native library, an unset `BAML_LOG` or `warning` activates INFO logging, and native logging can expose full prompts and responses on failed calls even at `warn`. Start the server through the launcher.
 
-The launcher accepts an unset `BAML_LOG` or `off`, `error`, `warn` or `warning`, in any case, and fails startup for other values. Before native initialization it starts with `BAML_LOG=off` and `BAML_INTERNAL_LOG=off` and clears `BAML_TRACE_FILE`, `BOUNDARY_API_KEY` and `BOUNDARY_SECRET`. See [Native logging](docs/configuration.md#native-logging).
+The launcher switches native logging and native tracing off. You can leave `BAML_LOG` unset; a value other than `off`, `error`, `warn` or `warning` fails startup. See [Native logging](docs/configuration.md#native-logging).
 
-Configure your provider and start the server:
+Configure your [model provider](docs/configuration.md#model-provider-settings) and start the server:
 
 ```sh
 ./axiom-server-launch
@@ -412,34 +398,11 @@ From an extracted archive, load the bundled library using the [archive setup](#r
 ./axiom-server-launch mcp
 ```
 
-For a source build, copy `scripts/axiom-server-launch` beside the built `axiom-server` in `bin/`. Set `BAML_LIBRARY_PATH` to the full path of the library that `make native-baml` writes there (`libbaml_cffi.dylib` on macOS, `libbaml_cffi.so` on Linux) and `BAML_LIBRARY_DISABLE_DOWNLOAD=true`. Then run the launcher from that directory.
+For a source build, see [Server Execution](docs/mcp.md#server-execution).
 
 The server exposes the tools `generate_study_plan`, `get_cognitive_graph`, `get_next_topics`, `get_study_order`, `list_topics` and `get_topic_path` over JSON-RPC.
 
-To enable OpenTelemetry tracing in MCP mode, set `TRACING_ENABLED=true` and configure the exporter endpoint:
-
-```sh
-export TRACING_ENABLED=true
-export OTEL_EXPORTER_OTLP_ENDPOINT="http://localhost:4318"
-```
-
-To enable LangSmith trace export, set `LANGSMITH_TRACING=true` and provide an API key:
-
-```sh
-export LANGSMITH_TRACING=true
-export LANGSMITH_API_KEY="your-langsmith-key"
-export LANGSMITH_PROJECT="your-project" # optional
-```
-
-Both exporters send structure only by default. To keep prompt, completion and input/output content in LangSmith while the generic collector gets structure only, name LangSmith in `TRACING_CONTENT_DESTINATIONS`:
-
-```sh
-export TRACING_ENABLED=true
-export LANGSMITH_TRACING=true
-export TRACING_CONTENT_DESTINATIONS=langsmith
-```
-
-`TRACING_CAPTURE_CONTENT=false` removes content from every receiver. Releases before 0.2.0 captured content whenever LangSmith was enabled, unless `TRACING_CAPTURE_CONTENT=false`, so set `TRACING_CONTENT_DESTINATIONS` before you upgrade to keep it. See [Content Capture](docs/configuration.md#content-capture).
+Tracing works as in the HTTP API. See [Tool Tracing](docs/mcp.md#tool-tracing) and [Content Capture](docs/configuration.md#content-capture).
 
 For client configuration examples and tool schemas, see [docs/mcp.md](docs/mcp.md). To run it in a container, see [Running in Docker](docs/mcp.md#running-in-docker).
 

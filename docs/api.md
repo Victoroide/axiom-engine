@@ -52,7 +52,7 @@ In Swagger UI, use `InternalToken` with the shared-token header or enter the ful
 
 API routes enforce a sliding-window budget per client IP configured by `RATE_LIMIT_MAX` and `RATE_LIMIT_WINDOW` (see [Configuration](configuration.md#environment-variables)). The server checks credentials and required scopes before the limiter, so HTTP 401, HTTP 403 and the HTTP 503 for unavailable access token keys return before admission. Limit unauthenticated traffic at a reverse proxy or WAF if needed.
 
-When `REDIS_URL` is configured, Redis tracks whole-second windows atomically using server time under key prefix `axiom:rate:` and shares buckets across all replicas (see [Replicas and shared storage](deployment.md#replicas-and-shared-storage)). When `REDIS_URL` is unset, each process replica tracks its own in-memory window and budgets are never shared across instances. If Redis becomes unavailable at runtime, the limiter fails closed with HTTP 503 `service_unavailable`, details `rate limit storage temporarily unavailable`, and `Retry-After: 1`.
+With `REDIS_URL`, all replicas share the buckets (see [Replicas and shared storage](deployment.md#replicas-and-shared-storage)). Without it, each process has its own. If Redis becomes unavailable at runtime, the limiter fails closed with HTTP 503 `service_unavailable`, details `rate limit storage temporarily unavailable`, and `Retry-After: 1`.
 
 The budget belongs to an address, not to a caller: a caller with several addresses has several budgets. Optional [shared tenant quotas](configuration.md#shared-tenant-quotas) limit a tenant across all its addresses.
 
@@ -102,7 +102,7 @@ With `CORS_ALLOWED_ORIGINS`, a page of an allowed origin can read `X-Request-ID`
 
 ## Error Envelope
 
-Error responses written by the application use the standard `domain.ErrorResponse` envelope, except `/readyz` while draining, which returns `{"status":"draining"}`. The `net-http` listener can reject a request before the application runs.
+Error responses written by the application use the standard `domain.ErrorResponse` envelope, except `/readyz` while draining, which returns `{"status":"draining"}`. The `net-http` listener can reject a request [before the application runs](configuration.md#responses-sent-before-the-application-runs), without this envelope.
 
 ```json
 {
@@ -172,8 +172,6 @@ Unknown topic values echoed in validation error details follow bounded quoting r
 
 404, 405, and 501 can occur on any path. Swagger 2.0 attaches responses only to declared operations, so these three appear here and not in `docs/swagger.yaml`.
 
-The opt-in HTTP/1 listener can reject headers before the application runs. Native outcomes include plain-text 400 and 431, an empty 417 for an unsupported `Expect` value, and a connection close when incomplete headers reach the read deadline. Body read errors use the application JSON envelope. See [HTTP Listener](configuration.md#http-listener).
-
 ### Common Responses
 
 Every endpoint below inherits the matching common responses and lists only its own status codes.
@@ -190,8 +188,9 @@ Protected `/api/v1/*` routes also share these responses (probes `/livez`, `/read
 - **408 Request Timeout** (additional cause): Client canceled the request, which the service detects with `HTTP_LISTENER=net-http` (`request_timeout`, details `request canceled`, no `Retry-After`).
 - **429 Too Many Requests**: IP budget or enabled tenant budget exceeded (`rate_limit_exceeded`, details `too many requests`, `Retry-After` in whole seconds).
 - **500 Internal Server Error**: Unexpected internal failure or recovered panic (`internal_error`, no `Retry-After`; details `Internal Server Error` for route errors, or `reasoning failed` for pipeline errors on adaptive-plan routes).
+- **503 Service Unavailable** on the `graph:read` routes: Shared rate-limit storage unavailable or request canceled during graceful shutdown (`service_unavailable`, `Retry-After: 1`), or access token keys unavailable (`service_unavailable`, `Retry-After` from 1 to 30).
 
-503 Service Unavailable varies in body, causes, and `Retry-After` by endpoint, so each endpoint lists its own 503 behaviour. `/livez` and `/health` never return 503.
+`/readyz` and the adaptive-plan routes list their own 503 behaviour. `/livez` and `/health` never return 503.
 
 ---
 
@@ -297,7 +296,7 @@ Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-respo
 
 #### Cancellation and Idempotency Commit
 
-With `HTTP_LISTENER=net-http`, the server cancels reasoning on an HTTP/1 connection close or an HTTP/2 stream reset. On Linux and macOS it also detects an HTTP/1 close with pipelined requests waiting. A caller closing only the TCP write side can still read HTTP 408 `request_timeout` with details `request canceled`.
+With `HTTP_LISTENER=net-http`, the server cancels reasoning when the client disconnects (see [Client disconnects](configuration.md#client-disconnects)).
 
 The commit point for an idempotent success is the final cancellation check after preparing a validated HTTP 200. Cancellation observed before that check releases the pending reservation. After the check, the server attempts publication with a one-second storage context, so a committed response can replay even if the original caller disconnected. Cleanup releases only the pending reservation owned by that request.
 
@@ -545,19 +544,19 @@ Computes a depth-1 concept neighborhood around failed topics for a learner, clas
 - **`mastered`** (query, optional): Comma-separated list and/or repeated query parameters of mastered topic names (for example `mastered=Functions&mastered=Variables`), canonically resolved and deduplicated before validating at most `MAX_MASTERED_TOPICS` unique topics.
   - Unknown topics return HTTP 422 `validation_error` naming `mastered`; exceeding `MAX_MASTERED_TOPICS` returns HTTP 400 `validation_error` naming `mastered`; overlap with `topics` returns HTTP 400 `validation_error` (`a topic must not be both failed and mastered: "TOPIC"`).
   - An explicit empty `mastered=` or `mastered=,` supplies empty history. With `mastered` supplied, precedence is `failed` > `mastered` > `learning` > `unassessed`; without `mastered`, legacy states (`failed`, `learning`, `mastered`) are returned unchanged.
-  - Because `mastered` travels in the URL, it shares the [header size limit](configuration.md#header-size-limits) with the request line and headers: with 25-character ASCII names without spaces, plain commas and a short token, about 300 fit on `fiber` (or `net-http` over HTTP/2) and about 460 on `net-http` over HTTP/1.1. Each letter outside ASCII takes six bytes or more once percent-encoded. Only mastered topics that are in the returned graph change the answer, so you can leave out the others. For longer lists, use `HTTP_LISTENER=net-http` over HTTP/1.1, up to the number above, or the MCP tool `get_cognitive_graph`.
+  - `mastered` travels in the URL, so it shares the [header size limit](configuration.md#header-size-limits) with the request line and headers. With 25-character ASCII names without spaces, plain commas and a short token, about 300 fit on `fiber` (or `net-http` over HTTP/2) and about 460 on `net-http` over HTTP/1.1. Each letter outside ASCII takes six bytes or more once percent-encoded.
+  - Only mastered topics that are in the returned graph change the answer, so you can leave out the others. For longer lists, use `HTTP_LISTENER=net-http` over HTTP/1.1, up to the number above, or the MCP tool `get_cognitive_graph`.
 - **`target_topic`** (query, optional): At most one occurrence is allowed, including empty occurrences; repeated parameters return HTTP 400 `validation_error` (`target_topic must not be repeated`).
   - A single non-empty value centers the depth-1 subgraph on that topic instead of all failed topics; a missing or single empty value centers on all requested topics.
   - Resolves canonically ([Node Naming](knowledge-graph.md#node-naming)) and must belong to the resolved `topics` union. Unknown non-empty values return HTTP 422 with a bounded quoted echo; known values outside `topics` return HTTP 400 `validation_error` (`target_topic must be one of topics`).
 
 #### Responses
 
-Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-responses) (400 malformed request, 401, 403 for `graph:read`, 408, 413, 429, 431, 500).
+Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-responses) (400 malformed request, 401, 403 for `graph:read`, 408, 413, 429, 431, 500, 503).
 
 - **200 OK**: Cognitive shadow graph calculated and pruned of orphan nodes.
 - **400 Bad Request** (additional causes): Invalid `student_id`, no non-empty topics supplied, more than `MAX_FAILED_TOPICS` unique `topics`, more than `MAX_MASTERED_TOPICS` unique `mastered` topics, topic in both `topics` and `mastered`, repeated `target_topic`, or known `target_topic` outside the resolved `topics` union (`target_topic must be one of topics`).
 - **422 Unprocessable Entity**: Unrecognized topic in `topics`, `mastered`, or `target_topic`.
-- **503 Service Unavailable**: Shared rate-limit storage unavailable or request canceled during graceful shutdown (`service_unavailable`, `Retry-After: 1`), or access token keys unavailable (`service_unavailable`, `Retry-After` from 1 to 30).
 
 #### Example
 
@@ -634,10 +633,9 @@ Lists curriculum topics sorted by concept name with direct prerequisites and dir
 
 #### Responses
 
-Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-responses) (400 malformed request, 401, 403 for `graph:read`, 408, 413, 429, 431, 500; no route-specific 400 errors).
+Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-responses) (400 malformed request, 401, 403 for `graph:read`, 408, 413, 429, 431, 500, 503; no route-specific 400 errors).
 
 - **200 OK**: Topics retrieved; direct prerequisites and dependents are distinct and sorted, including both `depends_on` and `is_a` relations.
-- **503 Service Unavailable**: Shared rate-limit storage unavailable or request canceled during graceful shutdown (`service_unavailable`, `Retry-After: 1`), or access token keys unavailable (`service_unavailable`, `Retry-After` from 1 to 30).
 
 #### Example
 
@@ -685,11 +683,10 @@ Returns the full prerequisite chain in topological study order and direct depend
 
 #### Responses
 
-Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-responses) (400 malformed request, 401, 403 for `graph:read`, 408, 413, 429, 431, 500; no route-specific 400 errors).
+Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-responses) (400 malformed request, 401, 403 for `graph:read`, 408, 413, 429, 431, 500, 503; no route-specific 400 errors).
 
 - **200 OK**: `prerequisite_chain` contains all transitive prerequisites in topological study order excluding the target topic; `dependents` lists direct dependents in alphabetical order.
 - **422 Unprocessable Entity**: Topic not found in the knowledge graph (`validation_error` with quoted topic name details).
-- **503 Service Unavailable**: Shared rate-limit storage unavailable or request canceled during graceful shutdown (`service_unavailable`, `Retry-After: 1`), or access token keys unavailable (`service_unavailable`, `Retry-After` from 1 to 30).
 
 #### Example
 
@@ -751,13 +748,12 @@ The result is sorted by the number of unmastered direct dependents inside the se
 
 #### Responses
 
-Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-responses) (400 malformed request, 401, 403 for `graph:read`, 408, 413, 429, 431, 500). The route consumes one tenant unit per request and never returns 409, 502, or 504.
+Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-responses) (400 malformed request, 401, 403 for `graph:read`, 408, 413, 429, 431, 500, 503). The route consumes one tenant unit per request and never returns 409, 502, or 504.
 
 - **200 OK**: `topics` and `total`.
 - **400 Bad Request**: `invalid_request_body` for malformed JSON, a non-object body, unknown or duplicate fields, a wrong type, or a null element. `validation_error` for an invalid `limit`, too many topics, or a list of only blank entries.
 - **415 Unsupported Media Type**: `Content-Type` is missing or is not `application/json`.
 - **422 Unprocessable Entity**: Unknown topic in `mastered_topics` or `target_topics` (`validation_error` with quoted topic names).
-- **503 Service Unavailable**: Shared rate-limit storage unavailable or request canceled during graceful shutdown (`service_unavailable`, `Retry-After: 1`), or access token keys unavailable (`service_unavailable`, `Retry-After` from 1 to 30).
 
 A canceled request returns its cancellation response even when the request also has a validation error.
 
@@ -823,7 +819,7 @@ Lists everything a learner still has to study to reach the target topics, in stu
 | `target_topics` | array of strings, required | 1 to `MAX_FAILED_TOPICS` unique topics. An unknown topic returns 422 |
 | `mastered_topics` | array of strings | At most `MAX_MASTERED_TOPICS` unique topics; the body limit of 64 KiB applies. Absent, `null`, and `[]` mean none. An unknown topic returns 422 |
 
-A list with only blank entries returns 400 `validation_error`. Names use [canonical matching](knowledge-graph.md#node-naming), so another spelling or a repeated topic counts once.
+Blank entries, other spellings and repeated topics follow the rules of [`POST /api/v1/topics/next`](#post-apiv1topicsnext).
 
 #### Order of the topics
 
@@ -833,17 +829,15 @@ A list with only blank entries returns 400 `validation_error`. Names use [canoni
 
 For the same topics, an adaptive plan has the same order. A plan can have fewer topics, because the model can leave out prerequisites. The [prompt budget](configuration.md#curriculum-prompt-budget) of a plan does not apply here.
 
-Each entry in `topics` has the shape of `GET /api/v1/topics`: its direct prerequisites and dependents in the whole curriculum, sorted. Every list in the response is `[]` when empty, never `null`.
+Entries in `topics` and empty lists have the same shape as in `POST /api/v1/topics/next`.
 
 #### Responses
 
-Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-responses) (400 malformed request, 401, 403 for `graph:read`, 408, 413, 429, 431, 500). The route consumes one tenant unit per request and never returns 409, 502, 504, or `curriculum_context_too_large`.
+Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-responses) (400 malformed request, 401, 403 for `graph:read`, 408, 413, 429, 431, 500, 503). The route consumes one tenant unit per request and never returns 409, 502, 504, or `curriculum_context_too_large`.
 
 - **200 OK**: `topics`, which is empty when nothing is left to study.
 - **400 Bad Request**: `invalid_request_body` for malformed JSON, a non-object body, unknown or duplicate fields, a wrong type, or a null element. `validation_error` for a missing or empty `target_topics`, too many topics, or a list of only blank entries.
-- **415**, **422** and **503**: As for `POST /api/v1/topics/next`.
-
-A canceled request returns its cancellation response even when the request also has a validation error.
+- **415**, **422** and a canceled request: As for `POST /api/v1/topics/next`.
 
 #### Example
 

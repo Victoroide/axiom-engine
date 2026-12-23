@@ -11,7 +11,7 @@ Each process has one in-memory circuit breaker (`gobreaker`) for its configured 
 - The breaker stays `Open` for 15 seconds.
 - A topic acquires a concurrency permit before it checks the breaker. If the breaker is still open then, it rejects the topic without dispatching the planner. The JSON plan route returns HTTP 503 `service_unavailable` with `Retry-After: 15`.
 - If `LLM_QUEUE_TIMEOUT` expires first while the request is active, the route returns HTTP 503 `service_unavailable` with `Retry-After: 1` for [queue saturation](#queue-saturation).
-- The breaker excludes five errors from its counts: cancellation (`context.Canceled`), unusable model output (`ErrInvalidOutput`), provider rejection (`ErrUpstreamRejected`), a recovered planner panic received while the call context is active (`ErrPlannerPanic`), and a call that `REQUEST_TIMEOUT` ends before `LLM_TIMEOUT` because its topic started only after others of its plan had finished (`errLateTopicCut`). An excluded outcome in `Half-Open` frees a probe slot without advancing recovery.
+- The breaker does not count cancellation, unusable model output, provider rejection, a planner panic, and a call that `REQUEST_TIMEOUT` cut because its topic started late. [Circuit Breaker Settings](architecture.md#circuit-breaker-settings) has the exact errors.
 - After the 15 seconds, the breaker enters `Half-Open` and allows two probe requests. If both succeed, it returns to `Closed`. If either fails, it trips to `Open` for another 15 seconds. While the breaker is half-open, a plan sends one topic at a time, so the first plan after an outage takes longer. If its topics then do not fit in `REQUEST_TIMEOUT`, the plan ends with HTTP 504, and a later plan recovers.
 - While the breaker is half-open and both probe slots are taken, the JSON plan route returns HTTP 503 `service_unavailable` with `Retry-After: 1`.
 
@@ -46,7 +46,7 @@ Each process has one in-memory circuit breaker (`gobreaker`) for its configured 
 
 ## Planner Panics
 
-The reasoning service recovers a panic in a running planner call and logs `planner.panic` at `ERROR`. The record includes `error_class="internal_error"`, `request_id` capped at 128 bytes, and `trace_id` and `span_id` when available. Standard JSON lines are at most 1024 bytes including the newline. The recovery record omits the recovered value and contains zero stack frames.
+The reasoning service recovers a panic in a running planner call and logs `planner.panic` at `ERROR`. [Log format](deployment.md#log-format) has the fields of the record.
 
 A panic in the code around the planner call of a topic fails the plan in the same way and cancels the other topics, but its record is `panic.recovered`. `planner.panic` always means that the model call itself panicked.
 
@@ -123,7 +123,12 @@ To enforce a lower fleet-wide ceiling, use a shared outbound gateway that limits
 
 ## Study Order Without a Plan
 
-When a plan ends with HTTP 422 `curriculum_context_too_large`, 502, 503 or 504, the caller can still show the learner what to study. Send the `failed_topics` of the plan as `target_topics`, with the same `mastered_topics`, to [`POST /api/v1/topics/order`](api.md#post-apiv1topicsorder), and show the topics without explanations. In MCP, call the tool `get_study_order`. In verified mode both need the scope `graph:read`; a token with only `plan:generate` gets 403. Neither calls a model, so an open breaker, a full queue and the prompt budget do not affect them. A 503 because of rate-limit storage, access token keys or shutdown affects them too.
+When a plan ends with HTTP 422 `curriculum_context_too_large`, 502, 503 or 504, the caller can still show the learner what to study:
+
+1. Send the `failed_topics` of the plan as `target_topics`, with the same `mastered_topics`, to [`POST /api/v1/topics/order`](api.md#post-apiv1topicsorder). In MCP, call the tool `get_study_order`.
+2. Show the topics without explanations.
+
+Neither the route nor the tool calls a model, so an open breaker, a full queue and the prompt budget do not affect them. A 503 because of rate-limit storage, access token keys or shutdown affects them too. In verified mode both need the scope `graph:read`; a token with only `plan:generate` gets 403.
 
 ## HTTP Rate-Limit Storage
 
@@ -213,7 +218,7 @@ The diagnostic verifies file bytes without loading the library. A missing transi
 
 In local development, `make native-baml` downloads the pinned library when `bin/` has none and verifies its SHA-256 against the Dockerfile pin. If verification fails, delete the file and rerun the target. `make baml-check` checks that the generator, Go module and Dockerfile versions agree. `make build-baml-check` builds the standalone diagnostic for a supported release platform.
 
-Use `axiom-server-launch` for extracted archives. It disables the public and internal BAML loggers and clears the native trace file and upload settings. If you enable native diagnostics on a direct binary launch, use synthetic input, because those diagnostics can contain prompts and responses. [Run an archive](deployment.md#run-an-archive).
+Use `axiom-server-launch` for extracted archives, because it [turns native diagnostics off](configuration.md#native-logging). If you enable them on a direct binary launch, use synthetic input, because they can contain prompts and responses.
 
 ## HTTP authentication
 
@@ -412,7 +417,7 @@ Invocations to Amazon Bedrock incur operational costs based on input and output 
 ### Operational Cost Factors
 
 - **Non-Idempotent Inferences**: Requests omitting `Idempotency-Key` or retried after failure trigger fresh model inferences and generate additional token consumption. Callers should supply an `Idempotency-Key` on retryable requests to replay cached responses without incurring model token costs.
-- **Client disconnects**: With `HTTP_LISTENER=net-http`, a peer closing an HTTP/1 connection or resetting an HTTP/2 stream cancels queued and running reasoning and graph reads for that request ([HTTP Listener](configuration.md#http-listener)). With the default Fiber listener, JSON reasoning runs to completion or its deadline after a disconnect, and graph reads run to completion. SSE cancels on a failed write or flush, with keepalives every two seconds.
+- **Client disconnects**: With the default Fiber listener, JSON reasoning runs to completion or its deadline after a disconnect, and graph reads run to completion. `HTTP_LISTENER=net-http` cancels both ([Client disconnects](configuration.md#client-disconnects)). SSE cancels on a failed write or flush, with keepalives every two seconds.
 - **Permits after cancellation**: With either listener, a dispatched call holds its permit until the planner returns or unwinds after a panic. See [Queue Saturation](#queue-saturation).
 - **Concurrency Caps**: Configure `LLM_MAX_CONCURRENCY` to control maximum parallel model invocations and prevent traffic spikes from generating unbounded token usage.
 - `LLM_TIMEOUT` and `REQUEST_TIMEOUT` end the service's wait for a result, which can save the client time. If the provider continues processing the call, its tokens may still be billed. Use provider telemetry and billing records to assess that work and its cost.
@@ -437,16 +442,9 @@ The provider may charge for tokens that the counter misses:
 
 Requests that reach the application produce an `http.access` structured log record. For streaming routes, `http_server_request_duration_seconds` records the full stream duration. `client_disconnected` marks an observed disconnect. It and the other record fields are in [Log format](deployment.md#log-format).
 
-The opt-in HTTP/1 server can reject a request before application logging or request ID assignment. Clients and ingress logs can observe these failures, for example:
-- plain-text 400 or 431 for malformed or oversized headers,
-- plain-text 400 for chunked declarations of `Content-Length`, `Trailer` or `Transfer-Encoding`,
-- an empty 417 for an unsupported `Expect` value,
-- a connection close for an incomplete header at the read deadline.
-
-[HTTP Listener](configuration.md#http-listener) describes these responses. Operating notes:
-- When a prohibited trailer declaration reaches application error handling, the response is JSON 400 with a generated request ID, the access record shows path `unmatched`, and quota remains available for the next valid request.
-- Application body read errors use the JSON envelope. A failed payload read leaves quota available.
-- A rejection in the trailer block after the body retains the request ID, runs the normal quota checks and records the application status in the access log.
+The opt-in HTTP/1 server can reject a request before application logging or request ID assignment. Clients and ingress logs can observe these failures, which [HTTP Listener](configuration.md#responses-sent-before-the-application-runs) lists. Operating notes:
+- When a prohibited trailer declaration reaches application error handling, the access record shows path `unmatched`.
+- A rejection in the trailer block after the body retains the request ID and records the application status in the access log.
 - Check the `listener` field on `server.listening` when comparing responses.
 - To switch back, set `HTTP_LISTENER=fiber` and restart the service.
 - Test disconnect propagation through the deployment's proxy, because buffering can delay or prevent it.
@@ -455,18 +453,14 @@ The opt-in HTTP/1 server can reject a request before application logging or requ
 
 With `METRICS_ENABLED=true`, `/metrics` exposes the series listed in [Observability](architecture.md#observability). The ones these procedures rely on:
 
-- `axiom_circuit_breaker_state` is `2` when open. Topics acquire a concurrency permit before checking the breaker. See [Circuit Breaker Trips](#circuit-breaker-trips).
+- `axiom_circuit_breaker_state` is `2` when open. See [Circuit Breaker Trips](#circuit-breaker-trips).
 - `axiom_llm_calls_total{outcome="throttled"}` and `{outcome="unavailable"}`: upstream throttling and availability failures.
 - `axiom_plan_prompt_budget_rejections_total`: plan requests rejected before dispatch for exceeding the curriculum prompt budget.
 - `axiom_llm_inflight` and `axiom_llm_inflight_after_cancel` show occupied local slots. `axiom_llm_queue_wait_seconds` and `axiom_llm_queue_timeouts_total` show admission pressure.
 - `http_server_requests_total{route="/api/v1/adaptive-plan",status="503"}`: unavailable responses seen by clients.
 - `axiom_trace_export_failed_spans_total{destination="otlp|langsmith"}`: spans in trace export calls that returned an error. See [Exporter Error Handling and Shutdown Flushing](#exporter-error-handling-and-shutdown-flushing).
 - `axiom_auth_previous_token_total`: callers still using the previous token during a rotation.
-- `axiom_resource_links_checked_total{result="ok|status|timeout|refused|invalid"}` counts one outcome per distinct sanitized URL in each plan request when `RESOURCE_LINK_CHECK=true`. The setting also enables checks for the MCP `generate_study_plan` tool, over stdio and in `mcp-http`.
-  - The checker shares eight permits across requests.
-  - `RESOURCE_LINK_TIMEOUT` includes time spent waiting for a permit. Checks end at the latest 500 ms before `REQUEST_TIMEOUT`.
-  - A link without a result by then counts as `timeout`, also if it was not checked, and the plan is returned without it. Many timeouts with a slow model mean that too little of `REQUEST_TIMEOUT` is left for the checks.
-  - Each occurrence of a failed URL increments `_meta.resources_unreachable`.
+- `axiom_resource_links_checked_total{result="ok|status|timeout|refused|invalid"}`: outcomes of the [resource link checks](architecture.md#resource-link-checks). A link without a result 500 ms before `REQUEST_TIMEOUT` counts as `timeout`, also if it was not checked, and the plan is returned without it. Many timeouts with a slow model mean that too little of `REQUEST_TIMEOUT` is left for the checks.
 
 ### Alert rules
 
