@@ -153,6 +153,8 @@ lint: ## Vet build variants and check Go code and workflow files
 	shellcheck scripts/ci-go-cache.sh
 	shellcheck scripts/native-inventory-schema.sh scripts/verify-release-image-inventory.sh
 	shellcheck scripts/test-release-inventory-workflow.sh
+	shellcheck scripts/container-smoke.sh scripts/test-container-smoke.sh
+	shellcheck scripts/toolchain-check.sh scripts/check-display-text-bench.sh scripts/test-release-changelog.sh
 	./scripts/test-release-inventory-workflow.sh
 	./scripts/test-release-provenance.sh
 	go vet ./...
