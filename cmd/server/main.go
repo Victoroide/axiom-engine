@@ -207,7 +207,7 @@ func logStartupRecord(logger *slog.Logger, cfg config.Config, g *graph.InMemoryG
 		[]any{"request_timeout", cfg.RequestTimeout.String(), "llm_timeout", cfg.LLMTimeout.String(),
 			"llm_queue_timeout", cfg.LLMQueueTimeout.String(), "shutdown_timeout", cfg.ShutdownTimeout.String()},
 		httpOnly("shutdown_drain_delay", cfg.ShutdownDrainDelay.String()),
-		[]any{"llm_max_concurrency", cfg.LLMMaxConcurrency, "max_failed_topics", cfg.MaxFailedTopics},
+		[]any{"llm_max_concurrency", cfg.LLMMaxConcurrency, "llm_max_output_tokens", cfg.LLM.OutputTokens(), "max_failed_topics", cfg.MaxFailedTopics},
 		httpOnly("cors_origins_count", len(cfg.CORSAllowedOrigins)), network("trusted_proxies_count", len(cfg.TrustedProxies)),
 		[]any{"graph_source", source, "graph_tuples", len(g.All()), "baml_version", version,
 			"aws_region_source", regionSource})...)

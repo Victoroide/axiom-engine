@@ -64,9 +64,9 @@ func TestPromptBudgetProviderRequests(t *testing.T) {
 			if len(got) != 1 {
 				t.Fatalf("at-cap requests = %d, want 1", len(got))
 			}
-			text := fixturePromptText(t, tc.provider, got[0])
+			text := fixturePromptText(t, tc.provider, got[0], 2048)
 			if tc.provider == "ollama" {
-				checkMistralContext(t, text, "d6a4b4c903fa88973ebfc6213b98dc662321f9d6408883cccbf5c76d3eeec892", 1083)
+				checkMistralContext(t, text, "d6a4b4c903fa88973ebfc6213b98dc662321f9d6408883cccbf5c76d3eeec892", 1083, 2048)
 			}
 			for _, edge := range edges {
 				if !strings.Contains(text, edge.Subject+" -[depends_on]-> Recursion\n") {
@@ -105,31 +105,14 @@ func providerPromptEdges(t *testing.T, capBytes, count int) []domain.GraphTuple 
 	return edges
 }
 
-func fixturePromptText(t *testing.T, provider, body string) string {
+func fixturePromptText(t *testing.T, provider, body string, outputTokens int) string {
 	t.Helper()
 	var fields map[string]json.RawMessage
 	if err := json.Unmarshal([]byte(body), &fields); err != nil {
 		t.Fatal(err)
 	}
-	var outputLimit json.RawMessage
-	switch provider {
-	case "aws-bedrock", "google-ai":
-		configKey, limitKey := "inferenceConfig", "maxTokens"
-		if provider == "google-ai" {
-			configKey, limitKey = "generationConfig", "maxOutputTokens"
-		}
-		var generation map[string]json.RawMessage
-		if err := json.Unmarshal(fields[configKey], &generation); err != nil {
-			t.Fatal(err)
-		}
-		outputLimit = generation[limitKey]
-	case "openai":
-		outputLimit = fields["max_completion_tokens"]
-	default:
-		outputLimit = fields["max_tokens"]
-	}
-	if string(outputLimit) != "2048" {
-		t.Fatalf("output limit = %s, want 2048", outputLimit)
+	if limit := requestedReplyLimit(t, provider, body); limit != strconv.Itoa(outputTokens) {
+		t.Fatalf("output limit = %s, want %d", limit, outputTokens)
 	}
 	if provider == "ollama" {
 		var messages []struct {

@@ -51,23 +51,29 @@ func TestPromptBudgetOllamaContextConfiguration(t *testing.T) {
 	for name, load := range map[string]func(func(string) string) (Config, error){"HTTP": Load, "MCP": LoadMCP} {
 		t.Run(name, func(t *testing.T) {
 			for _, tc := range []struct {
-				name, context, cap, wantError string
-				wantBytes                     int
+				name, context, cap, output, wantError string
+				wantBytes                             int
 			}{
 				{name: "default", wantBytes: 4480},
 				{name: "exact ceiling", cap: "4480", wantBytes: 4480},
 				{name: "over ceiling", cap: "4481", wantError: "LLM_MAX_TOPIC_INPUT_BYTES must be at most 4480"},
-				{name: "context too small", context: "2709", wantError: "LLM_OLLAMA_CONTEXT_TOKENS must be at least 2710"},
+				{name: "context too small", context: "2709", wantError: "LLM_OLLAMA_CONTEXT_TOKENS must be at least 2710 tokens for LLM_MAX_OUTPUT_TOKENS=2048"},
 				{name: "minimum context", context: "2710", wantBytes: 3094},
 				{name: "malformed context", context: "4K", wantError: "LLM_OLLAMA_CONTEXT_TOKENS must be an integer"},
 				{name: "larger context", context: "8192", wantBytes: 8576},
 				{name: "larger context and override", context: "8192", cap: "8576", wantBytes: 8576},
+				{name: "longer replies", output: "3000", wantBytes: 3528},
+				{name: "longer replies over ceiling", output: "3000", cap: "3529", wantError: "LLM_MAX_TOPIC_INPUT_BYTES must be at most 3528"},
+				{name: "shorter replies", output: "256", wantBytes: 6272},
+				{name: "context too small for replies", context: "3000", output: "3000", wantError: "LLM_OLLAMA_CONTEXT_TOKENS must be at least 3662 tokens for LLM_MAX_OUTPUT_TOKENS=3000"},
+				{name: "minimum context for replies", context: "3662", output: "3000", wantBytes: 3094},
+				{name: "largest replies", context: "131072", output: "65536", wantBytes: 16384},
 				{name: "maximum integer context", context: "9223372036854775807", wantBytes: 16384},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					env := map[string]string{
 						"AXIOM_AUTH_DISABLED": "true", "LLM_PROVIDER": "ollama", "LLM_MODEL": "mistral:v0.3",
-						"LLM_OLLAMA_CONTEXT_TOKENS": tc.context, "LLM_MAX_TOPIC_INPUT_BYTES": tc.cap,
+						"LLM_OLLAMA_CONTEXT_TOKENS": tc.context, "LLM_MAX_TOPIC_INPUT_BYTES": tc.cap, "LLM_MAX_OUTPUT_TOKENS": tc.output,
 					}
 					cfg, err := load(func(key string) string { return env[key] })
 					if tc.wantError != "" {

@@ -46,38 +46,52 @@ func TestPromptBudgetMaximumRender(t *testing.T) {
 	topic := strings.Repeat("𐌰", 128)
 	baseURL, bodies := promptFixtureEndpoint(t, "openai", topic)
 	planner := New(config.LLM{Provider: "openai", Model: "gpt-4.1-mini", BaseURL: baseURL, APIKey: "fixture-key"})
-	checkMaximumRender(t, planner, config.DefaultPromptBudget(), bodies, "openai", topic, 16_384, 15_466, 13)
+	checkMaximumRender(t, planner, config.DefaultPromptBudget(), bodies, "openai", topic, 2048, 16_384, 15_466, 13)
 }
 
 func TestPromptBudgetOllamaContext(t *testing.T) {
-	topic := strings.Repeat("𐌰", 128)
-	baseURL, bodies := promptFixtureEndpoint(t, "ollama", topic)
-	env := map[string]string{"AXIOM_AUTH_DISABLED": "true", "LLM_PROVIDER": "ollama", "LLM_MODEL": "mistral:v0.3", "LLM_BASE_URL": baseURL}
-	cfg, err := config.Load(func(key string) string { return env[key] })
-	if err != nil {
-		t.Fatal(err)
+	for _, tc := range []struct {
+		name, setting         string
+		topicRunes            int
+		outputTokens          int
+		capBytes, renderBytes int
+		digest                string
+		inputTokens           int
+	}{
+		{"default reply limit", "", 128, 2048, 4480, 3574, "44f2decaee6cc88e1ea099f3de74f26315c64f0f729f9c25074e2415af1acc43", 1997},
+		{"longer replies", "3000", 32, 3000, 3528, 2622, "dfa6884f868559bdea7c9f40968220be1f0eaefe8d5a00d994804433a227ebde", 1045},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			topic := strings.Repeat("𐌰", tc.topicRunes)
+			baseURL, bodies := promptFixtureEndpoint(t, "ollama", topic)
+			env := map[string]string{"AXIOM_AUTH_DISABLED": "true", "LLM_PROVIDER": "ollama", "LLM_MODEL": "mistral:v0.3", "LLM_BASE_URL": baseURL, "LLM_MAX_OUTPUT_TOKENS": tc.setting}
+			cfg, err := config.Load(func(key string) string { return env[key] })
+			if err != nil {
+				t.Fatal(err)
+			}
+			text := checkMaximumRender(t, New(cfg.LLM), cfg.PromptBudget, bodies, "ollama", topic, tc.outputTokens, tc.capBytes, tc.renderBytes, 1)
+			checkMistralContext(t, text, tc.digest, tc.inputTokens, tc.outputTokens)
+		})
 	}
-	text := checkMaximumRender(t, New(cfg.LLM), cfg.PromptBudget, bodies, "ollama", topic, 4480, 3574, 1)
-	checkMistralContext(t, text, "44f2decaee6cc88e1ea099f3de74f26315c64f0f729f9c25074e2415af1acc43", 1997)
 }
 
 // Counts include the leading special token and Ollama's single-message framing.
 // The digest pins the complete input measured with the v0.3 tokenizer at c170c70.
-func checkMistralContext(t *testing.T, text, wantDigest string, inputTokens int) {
+func checkMistralContext(t *testing.T, text, wantDigest string, inputTokens, outputTokens int) {
 	t.Helper()
 	framed := "[INST] " + text + "[/INST]"
 	if digest := fmt.Sprintf("%x", sha256.Sum256([]byte(framed))); digest != wantDigest {
 		t.Fatalf("framed prompt digest = %s, want %s", digest, wantDigest)
 	}
 	const contextTokens = 4096
-	total := inputTokens + config.PlannerOutputTokens
+	total := inputTokens + outputTokens
 	if total > contextTokens {
 		t.Fatalf("input plus completion = %d tokens, context = %d", total, contextTokens)
 	}
-	t.Logf("Ollama input %d tokens plus %d completion tokens = %d of %d", inputTokens, config.PlannerOutputTokens, total, contextTokens)
+	t.Logf("Ollama input %d tokens plus %d completion tokens = %d of %d", inputTokens, outputTokens, total, contextTokens)
 }
 
-func checkMaximumRender(t *testing.T, planner *BAML, budget config.PromptBudget, bodies func() []string, provider, topic string, capBytes, renderBytes, edgeCount int) string {
+func checkMaximumRender(t *testing.T, planner *BAML, budget config.PromptBudget, bodies func() []string, provider, topic string, outputTokens, capBytes, renderBytes, edgeCount int) string {
 	t.Helper()
 	// Multi-byte names fill the budget without requiring JSON escapes. The only
 	// difference between the accounted and rendered curriculum is the line break.
@@ -101,7 +115,7 @@ func checkMaximumRender(t *testing.T, planner *BAML, budget config.PromptBudget,
 	if len(got) != 1 {
 		t.Fatalf("requests = %d, want 1", len(got))
 	}
-	text := fixturePromptText(t, provider, got[0])
+	text := fixturePromptText(t, provider, got[0], outputTokens)
 	if len(text) != renderBytes {
 		t.Fatalf("rendered UTF-8 bytes = %d, want %d", len(text), renderBytes)
 	}

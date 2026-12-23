@@ -4,8 +4,15 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"strconv"
 	"strings"
 	"unicode"
+)
+
+// Bounds of LLM_MAX_OUTPUT_TOKENS.
+const (
+	minOutputTokens = 256
+	maxOutputTokens = 65_536
 )
 
 // LLM selects the provider and generation model used by the planner.
@@ -15,10 +22,22 @@ type LLM struct {
 	BaseURL       string
 	APIKey        string `json:"-"`
 	BedrockRegion string `json:",omitempty"`
+	// MaxOutputTokens limits one reply. Zero means PlannerOutputTokens.
+	MaxOutputTokens int
 }
 
 // DefaultLLM returns the planner settings used when no selection is provided.
-func DefaultLLM() LLM { return LLM{Provider: "aws-bedrock", Model: "amazon.nova-micro-v1:0"} }
+func DefaultLLM() LLM {
+	return LLM{Provider: "aws-bedrock", Model: "amazon.nova-micro-v1:0", MaxOutputTokens: PlannerOutputTokens}
+}
+
+// OutputTokens returns the reply limit in use.
+func (l LLM) OutputTokens() int {
+	if l.MaxOutputTokens == 0 {
+		return PlannerOutputTokens
+	}
+	return l.MaxOutputTokens
+}
 
 func loadLLM(getenv func(string) string, c *Config) error {
 	defaults := DefaultLLM()
@@ -26,7 +45,14 @@ func loadLLM(getenv func(string) string, c *Config) error {
 	if p == "" {
 		p = defaults.Provider
 	}
-	l := LLM{Provider: p, Model: getenv("LLM_MODEL"), BaseURL: getenv("LLM_BASE_URL")}
+	l := LLM{Provider: p, Model: getenv("LLM_MODEL"), BaseURL: getenv("LLM_BASE_URL"), MaxOutputTokens: defaults.MaxOutputTokens}
+	if value := getenv("LLM_MAX_OUTPUT_TOKENS"); value != "" {
+		n, err := strconv.Atoi(value)
+		if err != nil || n < minOutputTokens || n > maxOutputTokens {
+			return fmt.Errorf("LLM_MAX_OUTPUT_TOKENS must be an integer from %d to %d", minOutputTokens, maxOutputTokens)
+		}
+		l.MaxOutputTokens = n
+	}
 	key := ""
 	switch p {
 	case "aws-bedrock":
