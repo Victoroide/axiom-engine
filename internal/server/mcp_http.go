@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -114,13 +115,19 @@ func (m *MCPHTTP) Close() error { return m.admission.Close() }
 
 type mcpResponse struct {
 	http.ResponseWriter
+	ctx    context.Context
 	status int
+	// undelivered is set when a write or a flush failed, or when the client had
+	// left before a write was made. A client that leaves once a write succeeded
+	// can have the complete answer, so that alone does not count.
+	undelivered atomic.Bool
 }
 
 func (w *mcpResponse) WriteHeader(status int) {
 	if w.status == 0 {
 		w.status = status
 	}
+	w.noteDeparture()
 	w.ResponseWriter.WriteHeader(status)
 }
 
@@ -128,10 +135,33 @@ func (w *mcpResponse) Write(p []byte) (int, error) {
 	if w.status == 0 {
 		w.status = http.StatusOK
 	}
-	return w.ResponseWriter.Write(p)
+	w.noteDeparture()
+	n, err := w.ResponseWriter.Write(p)
+	if err != nil {
+		w.undelivered.Store(true)
+	}
+	return n, err
 }
 
-func (w *mcpResponse) Flush() { _ = http.NewResponseController(w.ResponseWriter).Flush() }
+func (w *mcpResponse) Flush() {
+	if err := http.NewResponseController(w.ResponseWriter).Flush(); err != nil && !errors.Is(err, http.ErrNotSupported) {
+		w.undelivered.Store(true)
+	}
+}
+
+// noteDeparture runs before a write, which cannot reach a client that has left.
+func (w *mcpResponse) noteDeparture() {
+	if api.ClientDisconnected(w.ctx) {
+		w.undelivered.Store(true)
+	}
+}
+
+// clientDisconnected tells that the answer did not reach the client. A drain or
+// a deadline that ends the request is not the client leaving, unless a write
+// failed. Without a written status, a client that left is all there is to see.
+func (w *mcpResponse) clientDisconnected() bool {
+	return w.undelivered.Load() || (w.status == 0 && api.ClientDisconnected(w.ctx))
+}
 
 // Unwrap lets the handler set deadlines on the underlying connection.
 func (w *mcpResponse) Unwrap() http.ResponseWriter { return w.ResponseWriter }
@@ -154,10 +184,10 @@ func (w *mcpResponse) finalStatus(ctx context.Context) int {
 func (m *MCPHTTP) serveHTTP(rw http.ResponseWriter, r *http.Request) {
 	start := time.Now()
 	id := uuid.NewString()
-	w := &mcpResponse{ResponseWriter: rw}
 	info := &mcpRequest{}
 	route := unmatchedRoute
 	ctx, method, ip := r.Context(), r.Method, m.proxies.clientIP(r.RemoteAddr, r.Header.Values("X-Forwarded-For"))
+	w := &mcpResponse{ResponseWriter: rw, ctx: ctx}
 	defer func() {
 		if recovered := recover(); recovered != nil {
 			if err, ok := recovered.(error); ok && errors.Is(err, http.ErrAbortHandler) {
@@ -170,7 +200,7 @@ func (m *MCPHTTP) serveHTTP(rw http.ResponseWriter, r *http.Request) {
 		}
 		elapsed, status := time.Since(start), w.finalStatus(ctx)
 		m.observe(route, method, status, elapsed)
-		m.logger.InfoContext(ctx, "mcp.access", mcpAccess(id, method, route, status, elapsed, ip, info)...)
+		m.logger.InfoContext(ctx, "mcp.access", mcpAccess(id, method, route, status, elapsed, ip, info, w.clientDisconnected())...)
 	}()
 	h := w.Header()
 	h.Set("X-Request-ID", id)
@@ -250,13 +280,16 @@ func (m *MCPHTTP) observe(route, method string, status int, elapsed time.Duratio
 	m.metrics.ObserveHTTP(route, label, status, elapsed)
 }
 
-func mcpAccess(id, method, route string, status int, elapsed time.Duration, ip string, info *mcpRequest) []any {
+func mcpAccess(id, method, route string, status int, elapsed time.Duration, ip string, info *mcpRequest, disconnected bool) []any {
 	attrs := []any{"request_id", id, "method", traceMethod(method), "path", route, "status", status, "duration_ms", float64(elapsed.Microseconds()) / 1000, "ip", ip}
 	if info.method != "" {
 		attrs = append(attrs, "rpc_method", info.method)
 	}
 	if info.tool != "" {
 		attrs = append(attrs, "tool", info.tool)
+	}
+	if disconnected {
+		attrs = append(attrs, "client_disconnected", true)
 	}
 	return attrs
 }

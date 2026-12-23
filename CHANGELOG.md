@@ -40,6 +40,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Name `GRAPH_FILE` in the startup error for a curriculum file that is missing or cannot be read, and say in the guides that diagnosing a failed plan and rotating a shared token need `LOG_LEVEL` at `warn` or lower. List `hangup` among the signal names of `server.shutdown_started`. See [Token rotation](docs/deployment.md#token-rotation).
 - A page in a browser can now read `Retry-After`, `WWW-Authenticate` and the three `X-RateLimit-*` headers of the HTTP API when its origin is in `CORS_ALLOWED_ORIGINS`. With `axiom-server mcp-http` it can now also read `X-Request-ID` and the `X-RateLimit-*` headers. Before, the headers were sent, but the browser hid them. See [Common Headers](docs/api.md#common-headers).
 - With `axiom-server mcp-http`, the `X-Request-ID` of an answer now also stands in the records and spans that belong to the tool call, for example `planner.failed`, `stage.validation` and `mcp.tool`. Before, it was only in `mcp.access`, and the others had an ID of their own. See [Remote MCP endpoint](docs/operations.md#remote-mcp-endpoint).
+- The access record `mcp.access` of `axiom-server mcp-http` now has `client_disconnected: true` when an answer did not reach the client, because a write failed, for example at the write timeout, or because the client left while the answer was written. Before, it could show `status` 200 and nothing else. A deadline and a client that closes the connection after the complete answer do not set it.
 
 ## [0.5.0] - 2026-12-22
 
