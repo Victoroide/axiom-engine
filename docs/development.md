@@ -627,9 +627,9 @@ CI disables the automatic `actions/setup-go` cache and restores/saves caches exp
 
 | Cache | Key prefix | Restored / saved by | Holds |
 | --- | --- | --- | --- |
-| Modules | `go-modules-v1-` | all six jobs / `lint` | Go module cache |
-| Race and coverage build | `go-build-v1-test-` | `test` / `test` | Go build cache |
-| Vet and lint build | `go-build-v1-lint-` | `lint` / `lint` | Go build cache and `golangci-lint` cache (`$RUNNER_TEMP/golangci-lint` via `GOLANGCI_LINT_CACHE`) |
+| Modules | `go-modules-v1-` | all six jobs and `verify` of `release.yml` / `lint` | Go module cache |
+| Race and coverage build | `go-build-v1-test-` | `test` and `verify` of `release.yml` / `test` | Go build cache |
+| Vet and lint build | `go-build-v1-lint-` | `lint` and `verify` of `release.yml` / `lint` | Go build cache and `golangci-lint` cache (`$RUNNER_TEMP/golangci-lint` via `GOLANGCI_LINT_CACHE`) |
 
 - **Who writes**: every run restores; only a succeeding push to `refs/heads/main` saves on an exact-key miss. Pull requests (including forks) and failing jobs never write caches, though PRs read entries saved on `main` ([cache scope rules](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching)). GitHub caches are immutable, so a new key writes a new entry.
 - **Cold and evicted caches**: misses only slow runs; every check still runs, and only public module sources, compiled packages, and lint analysis results are cached (never workspace files, `bin/`, or credentials).
@@ -668,8 +668,8 @@ Dry runs verify images from the OCI export; publishing jobs run in the `release`
 
 A release commit updates `CHANGELOG.md`, `CITATION.cff`, and the install examples in `README.md` and `docs/deployment.md` together, checked by `test/docs/install_version_test.go`.
 
-- **`verify`** (`Verify release`): checks publishing runs use a `v*` tag on `main`, checks `CHANGELOG.md` via `scripts/release-notes.sh` (using `CITATION.cff` on non-tag dry runs), stops via `scripts/release-state.sh` if a publishing tag is already published, and runs `make lint test` with the same Redis service container in every mode; publishing and inventory-enabled dry runs also build and smoke-test the default amd64 image.
-- **`archives`**: builds and smoke-tests native archives on `ubuntu-24.04` (`linux/amd64`), `ubuntu-24.04-arm` (`linux/arm64`), and `macos-15` (`darwin/arm64`), running `release-archive-runtime-test` by default or `release-archive-test` with inventory enabled.
+- **`verify`** (`Verify release`): checks publishing runs use a `v*` tag on `main`, checks `CHANGELOG.md` via `scripts/release-notes.sh` (using `CITATION.cff` on non-tag dry runs), stops via `scripts/release-state.sh` if a publishing tag is already published, and runs `make lint test` with the same Redis service container in every mode. It restores the module, race and lint caches that `ci.yml` saved on `main` (see [Go caches](#go-caches)). No job of a release saves a cache, because no other branch or tag could read it. Runs with inventories also build and smoke-test the default amd64 image; without them, `build` or `dry-run` tests that image.
+- **`archives`**: builds and smoke-tests native archives on `ubuntu-24.04` (`linux/amd64`), `ubuntu-24.04-arm` (`linux/arm64`), and `macos-15` (`darwin/arm64`, whose image has GNU tar), running `release-archive-runtime-test` by default or `release-archive-test` with inventory enabled.
 - **`checksums`**: hashes all three archives into `checksums.txt` and verifies SHA-256 digests.
 - **`dry-run`** (when not publishing): installs Docker CE pinned in `.github/workflows/release.yml`, builds natively on `ubuntu-latest` (amd64) and `ubuntu-24.04-arm` (arm64) into a containerd image store for `make container-smoke`, and exports an OCI archive with SBOM and provenance. With inventories off, amd64 uses `make docker-build-release` (which runs the `docker-build` recipe with both exports) and smoke-tests the default image once; archive and checksum artifacts stay for one day and nothing is pushed or signed.
 - **`build`** (publishing): installs Docker CE pinned in `.github/workflows/release.yml`, builds and loads each native image, runs `make container-smoke`, logs in, pushes `ghcr.io/victoroide/axiom-engine:<commit SHA>-<arch>`, confirms pushed digest equals built digest, and uploads the digest artifact.

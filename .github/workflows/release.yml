@@ -124,12 +124,38 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache-dependency-path: |
-            go.sum
-            tools/go.sum
+          cache: false
+      # Restore what the jobs lint and test of ci.yml saved on main. A release saves nothing,
+      # because no other branch or tag can read a cache of this run.
+      - name: Keep the golangci-lint analysis cache in one known directory
+        run: echo "GOLANGCI_LINT_CACHE=$RUNNER_TEMP/golangci-lint" >> "$GITHUB_ENV"
+      - name: Derive Go cache keys of the lint job
+        id: go-cache-lint
+        run: ./scripts/ci-go-cache.sh lint >> "$GITHUB_OUTPUT"
+      - name: Derive Go cache keys of the test job
+        id: go-cache-test
+        run: ./scripts/ci-go-cache.sh test >> "$GITHUB_OUTPUT"
+      - name: Restore Go module cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go-cache-lint.outputs.modules-path }}
+          key: ${{ steps.go-cache-lint.outputs.modules-key }}
+      - name: Restore Go build cache of the lint job
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go-cache-lint.outputs.build-paths }}
+          key: ${{ steps.go-cache-lint.outputs.build-key }}
+          restore-keys: ${{ steps.go-cache-lint.outputs.build-restore-keys }}
+      - name: Restore Go build cache of the test job
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ steps.go-cache-test.outputs.build-paths }}
+          key: ${{ steps.go-cache-test.outputs.build-key }}
+          restore-keys: ${{ steps.go-cache-test.outputs.build-restore-keys }}
       - run: make lint test
-      - name: Smoke the default runtime image before native builds
-        if: steps.release.outputs.publish != 'false' || steps.release.outputs.native-inventory != 'false'
+      # Without inventories the platform builds make and test this same image.
+      - name: Smoke the default runtime image before inventory builds
+        if: steps.release.outputs.native-inventory != 'false'
         run: make docker-build container-smoke
 
   archives:
@@ -157,9 +183,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache-dependency-path: |
-            go.sum
-            tools/go.sum
+          cache: false
       - name: Verify native platform
         env:
           RELEASE_OS: ${{ matrix.os }}
@@ -167,9 +191,6 @@ jobs:
         run: |
           test "$(go env GOHOSTOS)" = "$RELEASE_OS"
           test "$(go env GOHOSTARCH)" = "$RELEASE_ARCH"
-      - name: Install GNU tar
-        if: runner.os == 'macOS'
-        run: brew install gnu-tar
       - name: Package and exercise native archive
         env:
           RELEASE_VERSION: ${{ needs.verify.outputs.archive-version }}
@@ -217,7 +238,7 @@ jobs:
         if: needs.verify.outputs.native-inventory == 'true'
         with:
           go-version-file: tools/go.mod
-          cache-dependency-path: tools/go.sum
+          cache: false
       - name: Verify inventories in the checksummed archives
         if: needs.verify.outputs.native-inventory == 'true'
         env:
@@ -269,9 +290,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache-dependency-path: |
-            go.sum
-            tools/go.sum
+          cache: false
       - uses: docker/setup-docker-action@73d4724fbf5a35e09681793722cf06186c27f833 # v5.8.0
         with:
           version: v29.9.2
@@ -362,9 +381,7 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache-dependency-path: |
-            go.sum
-            tools/go.sum
+          cache: false
       - uses: docker/setup-docker-action@73d4724fbf5a35e09681793722cf06186c27f833 # v5.8.0
         with:
           version: v29.9.2

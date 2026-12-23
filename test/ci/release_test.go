@@ -21,8 +21,9 @@ func TestReleaseDryRunBuildSelection(t *testing.T) {
 	if lint < 0 || verify.Steps[lint].If != "" || earlySmoke <= lint {
 		t.Fatal("release verification must run lint and tests before the conditional image smoke")
 	}
-	if got := verify.Steps[earlySmoke].If; got != "steps.release.outputs.publish != 'false' || steps.release.outputs.native-inventory != 'false'" {
-		t.Errorf("early smoke must only skip when both release mode outputs are explicitly false: %q", got)
+	// Without inventories the platform builds make and test the same image.
+	if got := verify.Steps[earlySmoke].If; got != "steps.release.outputs.native-inventory != 'false'" {
+		t.Errorf("early smoke must only skip when the inventory output is explicitly false: %q", got)
 	}
 
 	dryRun := release.Jobs["dry-run"]
@@ -37,6 +38,59 @@ func TestReleaseDryRunBuildSelection(t *testing.T) {
 	}
 	if got := dryRun.Steps[actionBuild].If; got != "matrix.arch != 'amd64' || needs.verify.outputs.native-inventory != 'false'" {
 		t.Errorf("pinned build action must cover the other native dry-run images: %q", got)
+	}
+}
+
+// A cache that a release saves is readable only by its own branch or tag, so the
+// release restores the caches of ci.yml and saves none.
+func TestReleaseRestoresTheCachesOfCI(t *testing.T) {
+	release, ci := loadWorkflow(t, "release.yml"), loadWorkflow(t, "ci.yml")
+	for id, j := range release.Jobs {
+		for _, s := range j.Steps {
+			if strings.HasPrefix(s.Uses, "actions/setup-go@") && s.with("cache") != "false" {
+				t.Errorf("%s: setup-go cache = %q, want false", id, s.with("cache"))
+			}
+			if strings.HasPrefix(s.Uses, cacheSave) || strings.HasPrefix(s.Uses, "actions/cache@") {
+				t.Errorf("%s: %q saves a cache", id, s.Name)
+			}
+		}
+	}
+
+	verify := release.Jobs["verify"]
+	for _, id := range []string{"lint", "test"} {
+		if verify.RunsOn != ci.Jobs[id].RunsOn {
+			t.Errorf("verify runs on %q and %s of ci.yml on %q; the keys name the runner image", verify.RunsOn, id, ci.Jobs[id].RunsOn)
+		}
+	}
+	setup := verify.indexWhere(usesAction("actions/setup-go@"))
+	place := verify.indexWhere(func(s step) bool {
+		return s.runs(`echo "GOLANGCI_LINT_CACHE=$RUNNER_TEMP/golangci-lint" >> "$GITHUB_ENV"`)
+	})
+	lint := verify.indexWhere(func(s step) bool { return s.ID == "go-cache-lint" })
+	test := verify.indexWhere(func(s step) bool { return s.ID == "go-cache-test" })
+	work := verify.indexWhere(func(s step) bool { return s.runs("make lint test") })
+	if setup < 0 || place < setup || lint < place || test < place ||
+		!verify.Steps[lint].runs(`./scripts/ci-go-cache.sh lint >> "$GITHUB_OUTPUT"`) ||
+		!verify.Steps[test].runs(`./scripts/ci-go-cache.sh test >> "$GITHUB_OUTPUT"`) {
+		t.Fatalf("verify must set up Go (%d), place the analysis cache (%d) and derive both keys (%d, %d)", setup, place, lint, test)
+	}
+	value := func(id, name string) string { return "${{ steps." + id + ".outputs." + name + " }}" }
+	want := []map[string]any{
+		{"path": value("go-cache-lint", "modules-path"), "key": value("go-cache-lint", "modules-key")},
+		{"path": value("go-cache-lint", "build-paths"), "key": value("go-cache-lint", "build-key"), "restore-keys": value("go-cache-lint", "build-restore-keys")},
+		{"path": value("go-cache-test", "build-paths"), "key": value("go-cache-test", "build-key"), "restore-keys": value("go-cache-test", "build-restore-keys")},
+	}
+	var got []map[string]any
+	for i, s := range verify.Steps {
+		if strings.HasPrefix(s.Uses, cacheRestore) {
+			got = append(got, s.With)
+			if i < max(lint, test) || i > work || s.If != "" {
+				t.Errorf("verify: %q must run in every mode between the keys and make lint test", s.Name)
+			}
+		}
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("verify restores %v, want %v", got, want)
 	}
 }
 
