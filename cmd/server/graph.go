@@ -22,5 +22,8 @@ func runValidateGraph(args []string, stdout io.Writer) (err error) {
 	if err != nil {
 		return err
 	}
-	return json.NewEncoder(stdout).Encode(g.Summary())
+	return json.NewEncoder(stdout).Encode(struct {
+		graph.Summary
+		Warnings []graph.Warning `json:"warnings"`
+	}{g.Summary(), g.SimilarNames()})
 }

@@ -23,6 +23,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Add `LLM_MAX_OUTPUT_TOKENS`, from `256` to `65536` with the default `2048`, to raise the limit of a model reply for topics with many prerequisites and for models that reason, whose reasoning counts toward the limit. For Ollama, it also changes the part of the context that is reserved for the reply. `server.started` shows the value as `llm_max_output_tokens`. See [Planner and request limit settings](docs/configuration.md#planner-and-request-limit-settings).
 - Add the counter `axiom_trace_export_failed_spans_total{destination}` for the spans in trace export calls that returned an error. `destination` is `otlp` or `langsmith`, and both series start at 0 wherever the drop counter exists. The example alert rule `AxiomEngineTraceExportFailing` uses it. See [Exporter Error Handling and Shutdown Flushing](docs/operations.md#exporter-error-handling-and-shutdown-flushing).
+- Add `warnings` to the output of `axiom-server validate-graph`, `[]` when there are none. A `similar_names` warning names two concepts that are one character apart, such as `Loop` and `Loops`, because one wrong letter splits a topic in two. The exit code stays 0, and [Similar Names](docs/knowledge-graph.md#similar-names) has the rules.
 
 ### Fixed
 
