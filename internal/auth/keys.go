@@ -12,6 +12,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"slices"
 	"sync"
 	"time"
 
@@ -32,6 +33,7 @@ type keyCache struct {
 	url                          string
 	timeout, minInterval, maxAge time.Duration
 	client                       *http.Client
+	algorithms                   []jose.SignatureAlgorithm
 
 	mu                              sync.Mutex
 	keys                            map[string]verificationKey
@@ -122,13 +124,17 @@ func (c *keyCache) startRefresh(start time.Time, now func() time.Time) *keyRefre
 		c.mu.Lock()
 		finished := now()
 		if ctx.Err() != nil {
-			failure = &RefreshFailure{Class: "timeout"}
+			keys, failure = nil, &RefreshFailure{Class: "timeout"}
 		}
 		if failure == nil {
 			c.keys = keys
 			c.renewAt = finished.Add(c.maxAge / 2)
 			c.expiresAt = finished.Add(c.maxAge)
 		} else {
+			if keys != nil {
+				// The issuer withdrew its usable keys, so the cached ones end now.
+				c.keys, c.expiresAt = nil, time.Time{}
+			}
 			failure.KeysValid = max(0, c.expiresAt.Sub(finished))
 		}
 		c.inFlight = nil
@@ -143,6 +149,8 @@ func (c *keyCache) startRefresh(start time.Time, now func() time.Time) *keyRefre
 	return refresh
 }
 
+// fetch returns the published keys. A set that was read but has no usable key
+// comes with a failure as well.
 func (c *keyCache) fetch(ctx context.Context) (map[string]verificationKey, *RefreshFailure) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.url, nil)
 	if err != nil {
@@ -162,9 +170,13 @@ func (c *keyCache) fetch(ctx context.Context) (map[string]verificationKey, *Refr
 		return nil, requestFailure(err)
 	}
 	if len(data) <= maxJWKSBytes {
-		if keys := parseKeySet(data); keys != nil {
-			return keys, nil
+		keys := parseKeySet(data)
+		for _, key := range keys {
+			if slices.Contains(c.algorithms, key.algorithm) {
+				return keys, nil
+			}
 		}
+		return keys, &RefreshFailure{Class: "key_set"}
 	}
 	return nil, &RefreshFailure{Class: "key_set"}
 }
@@ -179,6 +191,7 @@ func requestFailure(err error) *RefreshFailure {
 	return &RefreshFailure{Class: "connection"}
 }
 
+// parseKeySet returns nil for a set that cannot be read.
 func parseKeySet(data []byte) map[string]verificationKey {
 	var set struct {
 		Keys []jsontext.Value `json:"keys"`

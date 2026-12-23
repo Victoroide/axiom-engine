@@ -127,17 +127,21 @@ func TestRefreshRejectsInvalidKeySetsAndRedirects(t *testing.T) {
 	invalidUse.Use = "enc"
 	invalidAlgorithm := key.jwk
 	invalidAlgorithm.Algorithm = "RS256"
+	withoutID := key.jwk
+	withoutID.KeyID = ""
 
 	for _, tc := range []struct {
 		name     string
 		response []byte
 		redirect bool
-		loaded   bool // The set is valid but contains no usable key.
 	}{
 		{name: "duplicate key id", response: jwks(t, key.jwk, key.jwk)},
-		{name: "private key", response: jwks(t, key.private), loaded: true},
-		{name: "key marked for encryption", response: jwks(t, invalidUse), loaded: true},
-		{name: "key algorithm mismatch", response: jwks(t, invalidAlgorithm), loaded: true},
+		{name: "private key", response: jwks(t, key.private)},
+		{name: "key marked for encryption", response: jwks(t, invalidUse)},
+		{name: "key algorithm mismatch", response: jwks(t, invalidAlgorithm)},
+		{name: "key without an id", response: jwks(t, withoutID)},
+		{name: "only a key for another algorithm", response: jwks(t, newSigningKey(t, "known", jose.RS256).jwk)},
+		{name: "no keys", response: jwks(t)},
 		{name: "oversized set", response: append([]byte(strings.Repeat(" ", 64*1024)), material...)},
 		{name: "too many keys", response: []byte(strings.TrimSuffix(string(material), "]}") + strings.Repeat(",null", 64) + "]}")},
 		{name: "redirect", redirect: true},
@@ -157,12 +161,9 @@ func TestRefreshRejectsInvalidKeySetsAndRedirects(t *testing.T) {
 			}))
 			t.Cleanup(server.Close)
 			config := fixtureConfig(server)
+			config.Algorithms = []string{"ES256"}
 			verifier, _ := fixtureVerifier(t, config)
-			want := error(KeysUnavailableError{RetryAfter: 30 * time.Second})
-			if tc.loaded {
-				want = ErrInvalidToken
-			}
-			assertRejected(t, verifier, sign(t, key, claimsFor(config.Issuer)), want)
+			assertRejected(t, verifier, sign(t, key, claimsFor(config.Issuer)), KeysUnavailableError{RetryAfter: 30 * time.Second})
 			assertRequests(t, &requests, 1)
 		})
 	}
@@ -414,6 +415,113 @@ func TestOutageServesCachedKeysUntilTheyExpire(t *testing.T) {
 			t.Errorf("reported failures %v, want %v", failures, reported)
 		}
 	})
+}
+
+func TestWithdrawnKeyEndsWithTheNextRefresh(t *testing.T) {
+	const published = time.Minute // When the issuer withdraws its only usable key.
+	otherAlgorithm := string(jwks(t, newSigningKey(t, "key", jose.RS256).jwk))
+	for name, withdrawn := range map[string]string{"empty set": `{"keys":[]}`, "only a key for another algorithm": otherAlgorithm} {
+		for _, tc := range []struct {
+			name     string
+			quiet    time.Duration // Without requests after the withdrawal, then one each second.
+			accepted time.Duration // When the last request with the withdrawn key succeeds.
+		}{
+			{"steady requests", 0, 5 * time.Minute},
+			{"quiet until the set is due for renewal", 6 * time.Minute, 7 * time.Minute},
+			{"quiet until the set expires", 9 * time.Minute, 0},
+		} {
+			t.Run(name+"/"+tc.name, func(t *testing.T) {
+				synctest.Test(t, func(t *testing.T) {
+					start := time.Now()
+					var restored atomic.Bool
+					issuer := &fakeIssuer{answer: func(_ int, material string) (*http.Response, error) {
+						if time.Since(start) >= published && !restored.Load() {
+							material = withdrawn
+						}
+						return keyResponse(http.StatusOK, material), nil
+					}}
+					verifier, token := issuer.verifier(t)
+					var failures []RefreshFailure
+					verifier.ObserveRefreshFailures(func(failure RefreshFailure) { failures = append(failures, failure) })
+					verify := func() error {
+						_, err := verifier.Verify(t.Context(), token)
+						synctest.Wait()
+						return err
+					}
+					if err := verify(); err != nil {
+						t.Fatal(err)
+					}
+					time.Sleep(published + tc.quiet)
+					var last time.Duration
+					err := verify()
+					for ; err == nil && time.Since(start) < 15*time.Minute; err = verify() {
+						last = time.Since(start)
+						time.Sleep(time.Second)
+					}
+					if last != tc.accepted {
+						t.Errorf("last accepted after %s, want %s", last, tc.accepted)
+					}
+					// The refusal does not call the token invalid, and one refresh in
+					// each interval looks for a new key.
+					refresh := time.Since(start)
+					if tc.accepted != 0 {
+						refresh = tc.accepted
+					}
+					for wait := 30*time.Second - (time.Since(start) - refresh); wait > 0; wait -= time.Second {
+						if want := (KeysUnavailableError{RetryAfter: wait}); !errors.Is(err, want) {
+							t.Fatalf("%s before the next refresh: %v, want %v", wait, err, want)
+						}
+						time.Sleep(time.Second)
+						if wait > time.Second {
+							err = verify()
+						}
+					}
+					if want := []RefreshFailure{{Class: "key_set"}}; !slices.Equal(failures, want) {
+						t.Errorf("reported failures %v, want %v", failures, want)
+					}
+					restored.Store(true)
+					if err := verify(); err != nil {
+						t.Errorf("after the set has a usable key again: %v", err)
+					}
+				})
+			})
+		}
+	}
+}
+
+func TestUnreadableKeySetKeepsCachedKeys(t *testing.T) {
+	key := newSigningKey(t, "key", jose.ES256)
+	for name, published := range map[string]string{
+		"not JSON": "<html>", "no list": `{}`, "null list": `{"keys":null}`, "duplicate key id": string(jwks(t, key.jwk, key.jwk)),
+		"oversized": strings.Repeat(" ", maxJWKSBytes) + `{"keys":[]}`, "too many keys": `{"keys":[null` + strings.Repeat(",null", maxKeys) + `]}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			synctest.Test(t, func(t *testing.T) {
+				issuer := &fakeIssuer{answer: func(request int, material string) (*http.Response, error) {
+					if request != 1 {
+						material = published
+					}
+					return keyResponse(http.StatusOK, material), nil
+				}}
+				verifier, token := issuer.verifier(t)
+				var failures []RefreshFailure
+				verifier.ObserveRefreshFailures(func(failure RefreshFailure) { failures = append(failures, failure) })
+				for _, step := range []struct {
+					wait time.Duration
+					want error
+				}{{0, nil}, {5 * time.Minute, nil}, {5*time.Minute - time.Second, nil}, {time.Second, KeysUnavailableError{RetryAfter: 29 * time.Second}}} {
+					time.Sleep(step.wait)
+					if _, err := verifier.Verify(t.Context(), token); !errors.Is(err, step.want) {
+						t.Errorf("after another %s: %v, want %v", step.wait, err, step.want)
+					}
+					synctest.Wait()
+				}
+				if want := []RefreshFailure{{Class: "key_set", KeysValid: 5 * time.Minute}, {Class: "key_set", KeysValid: time.Second}}; !slices.Equal(failures, want) {
+					t.Errorf("reported failures %v, want %v", failures, want)
+				}
+			})
+		})
+	}
 }
 
 func TestRefreshLimitsHoldForMixedCallers(t *testing.T) {

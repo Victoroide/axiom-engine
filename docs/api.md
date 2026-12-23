@@ -40,7 +40,7 @@ Send exactly one `Authorization: Bearer <access-token>` header. Missing, invalid
 
 Scope matching is exact and case-sensitive. A valid token lacking the required scope receives HTTP 403 `insufficient_scope`, details `access token lacks the required scope`, and a Bearer challenge naming that scope. The server rejects credentials or scopes before charging the IP budget, checking replay, or opening an event stream. The calling platform authorizes access to each learner.
 
-If the server has no unexpired key set and cannot load one, it cannot check any token. It then returns HTTP 503 `service_unavailable` with details `access token keys temporarily unavailable`, `Retry-After` from 1 to 30 seconds and no `WWW-Authenticate` header. The token can still be valid, so retry with the same one. [Key set handling](deployment.md#verified-access-tokens)
+If the server has no unexpired key set with a usable key and cannot load one, it cannot check any token. It then returns HTTP 503 `service_unavailable` with details `access token keys temporarily unavailable`, `Retry-After` from 1 to 30 seconds and no `WWW-Authenticate` header. The token can still be valid, so retry with the same one. [Key set handling](deployment.md#verified-access-tokens)
 
 If verification ends because the client disconnects, the server returns HTTP 408 `request_timeout` with details `request canceled`. If shutdown cancels verification, the server returns HTTP 503 `service_unavailable` with details `server shutting down` and `Retry-After: 1`.
 
