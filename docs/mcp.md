@@ -18,7 +18,7 @@ For a source build, copy `scripts/axiom-server-launch` beside the built `axiom-s
 
 - **Transport**: Standard I/O (`mcp.StdioTransport`) using the official Go SDK (`github.com/modelcontextprotocol/go-sdk`).
 - **Standard Output (`stdout`)**: Dedicated exclusively to JSON-RPC protocol frames.
-- **Standard Error (`stderr`)**: Dedicated to structured JSON logging via `log/slog`.
+- **Standard Error (`stderr`)**: Dedicated to structured JSON logging via `log/slog`. An error of the MCP library appears at `ERROR` with its text as `msg` and no other field, for example `method invalid during initialization`. An error that ends the session appears as `server.failed`, with the first 128 characters of its text in `error`. The library writes no other records.
 - **Implementation Identification**: Server name `axiom-engine`. Version is the release version that the image build receives as `VERSION`, otherwise the one in the runtime build information (`debug.ReadBuildInfo()`), defaulting to `dev` for local unversioned builds.
 - **Trust boundary**. The process launching `axiom-server mcp` serves as the trust boundary. Stdio ignores HTTP authentication settings and the [remote endpoint settings](#remote-endpoint).
 - **Backend Services**: Tool calls use the bounded reasoning pipeline and curriculum graph implementation shared with the HTTP API. The MCP process shares its own concurrency limits and circuit breaker across tool calls. With `GRAPH_RELOAD_ENABLED=true`, a `SIGHUP` to that process activates a validated replacement for subsequent tool calls. Reload records go to stderr. [Curriculum rollout](operations.md#curriculum-rollout)
@@ -29,7 +29,7 @@ The server implements a bounded shutdown lifecycle over standard I/O:
 - On receipt of a first `SIGINT`, `SIGTERM` or, without curriculum reloads, `SIGHUP`, the default behavior of `SIGINT` and `SIGTERM` is restored, new tool calls are rejected (`service_unavailable`, `"server shutting down"`), and in-flight calls drain within `SHUTDOWN_TIMEOUT` (logging `server.shutdown_started`).
 - A drain that completes within the budget closes the transport, logs `server.shutdown_completed` and exits 0.
 - When the budget expires, remaining tool work is canceled, pending output is abandoned, and the process logs `server.failed` with `"shutdown: context deadline exceeded"` and exits 1, as the HTTP server does. A client that stopped reading may see an incomplete final frame.
-- Stdin `EOF` exits 0 at once, also during a drain. A call that is still running is canceled.
+- Stdin `EOF` exits 0 at once and without a log record, also during a drain. A call that is still running is canceled.
 - A second `SIGINT` or `SIGTERM` terminates immediately. A later `SIGHUP` is ignored.
 
 ### Remote endpoint

@@ -73,7 +73,7 @@ func NewWithCurriculum(cfg config.Config, curriculum *graph.Curriculum, planner 
 }
 
 func newServer(cfg config.Config, curriculum *graph.Curriculum, planner service.Planner, logger *slog.Logger, version string, options mcp.ServerOptions, policy service.ResourceLinkPolicy, recorder *metrics.Metrics) *mcp.Server {
-	options.Logger = logger
+	options.Logger = libraryLogger(logger)
 	options.Instructions = instructions
 	s := mcp.NewServer(&mcp.Implementation{Name: "axiom-engine", Version: version}, &options)
 	var resourceLinks *service.ResourceLinkChecker

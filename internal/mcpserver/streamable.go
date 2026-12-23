@@ -196,7 +196,7 @@ func sdkHandler(s *mcp.Server, logger *slog.Logger, opts streamableOptions, json
 	var handler http.Handler = mcp.NewStreamableHTTPHandler(func(*http.Request) *mcp.Server { return s }, &mcp.StreamableHTTPOptions{
 		Stateless:                    true,
 		JSONResponse:                 jsonResponse,
-		Logger:                       logger,
+		Logger:                       libraryLogger(logger),
 		PropagateRequestCancellation: true,
 		DisableLocalhostProtection:   opts.origins != nil,
 	})
