@@ -63,15 +63,7 @@ func TestRequestBodyWithoutLearningStyle(t *testing.T) {
 	for _, provider := range nativeProviders {
 		t.Run(provider, func(t *testing.T) {
 			body := planRequestBody(t, provider, "")
-			var text strings.Builder
-			for _, message := range promptMessages(provider, body) {
-				text.WriteString(message.content)
-			}
-			_, instructions, _ := strings.Cut(text.String(), "TARGET FAILED TOPIC:")
-			instructions, _, _ = strings.Cut(instructions, "Answer in JSON")
-			if !strings.Contains(instructions, "VARK LEARNING STYLE: none given\n") || !strings.Contains(instructions, "ignore the VARK notes in the schema below") || !strings.Contains(instructions, "Choose what fits the topic") || strings.Contains(instructions, "- If ") {
-				t.Errorf("instructions = %s", instructions)
-			}
+			instructions := checkRuleWithoutStyle(t, provider, body)
 			for _, style := range []string{"visual", "auditory", "read_write", "kinesthetic"} {
 				if strings.Contains(instructions, style) {
 					t.Errorf("instructions name the style %s: %s", style, instructions)
@@ -87,4 +79,20 @@ func TestRequestBodyWithoutLearningStyle(t *testing.T) {
 			}
 		})
 	}
+}
+
+// checkRuleWithoutStyle checks the rule for links of a request without a learning
+// style and returns the instructions of its prompt.
+func checkRuleWithoutStyle(t *testing.T, provider, body string) string {
+	t.Helper()
+	var text strings.Builder
+	for _, message := range promptMessages(provider, body) {
+		text.WriteString(message.content)
+	}
+	_, instructions, _ := strings.Cut(text.String(), "TARGET FAILED TOPIC:")
+	instructions, _, _ = strings.Cut(instructions, "Answer in JSON")
+	if !strings.Contains(instructions, "VARK LEARNING STYLE: none given\n") || !strings.Contains(instructions, "ignore the VARK notes in the schema below") || !strings.Contains(instructions, "Choose what fits the topic") || strings.Contains(instructions, "- If ") {
+		t.Errorf("instructions = %s", instructions)
+	}
+	return instructions
 }

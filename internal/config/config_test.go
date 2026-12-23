@@ -510,3 +510,23 @@ func loadSetting(key, value string) (Config, error) {
 		return ""
 	})
 }
+
+func TestLoadTopicRetries(t *testing.T) {
+	for value, want := range map[string]int{"": 1, "0": 0, "1": 1, "100": 100, "-1": -1, "101": -1, "one": -1, "1.5": -1} {
+		c, err := loadWithoutAuth(func(k string) string {
+			if k == "LLM_MAX_RETRIES_PER_PLAN" {
+				return value
+			}
+			return ""
+		})
+		if want < 0 {
+			if err == nil || !strings.Contains(err.Error(), "LLM_MAX_RETRIES_PER_PLAN must be an integer between 0 and 100") {
+				t.Errorf("%q: error %v", value, err)
+			}
+			continue
+		}
+		if err != nil || c.LLMRetriesPerPlan != want {
+			t.Errorf("%q: %d, %v; want %d", value, c.LLMRetriesPerPlan, err, want)
+		}
+	}
+}

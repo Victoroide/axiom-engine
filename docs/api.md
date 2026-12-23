@@ -476,7 +476,7 @@ Every event frame terminates with an empty line (`\n\n`) and flushes immediately
 
 ##### `event: topic`
 
-Emitted as each topic completes downstream generation. Completion order reflects asynchronous execution and can differ from request order. Duplicate topics produce one call and one event.
+Emitted as each topic completes downstream generation. Completion order reflects asynchronous execution and can differ from request order. Duplicate topics count as one topic. A topic has one event, also when it needed a [second model call](architecture.md#second-try-of-a-topic).
 
 `data` is a JSON object with these fields:
 

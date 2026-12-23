@@ -91,6 +91,7 @@ func TestWireStreamFailureAfterFirstByte(t *testing.T) {
 
 func wireStreamFailureCases(t *testing.T, cfg config.Config) {
 	t.Helper()
+	cfg.LLMRetriesPerPlan = 0 // the planner answers once
 	for _, tc := range []struct {
 		name    string
 		failure error

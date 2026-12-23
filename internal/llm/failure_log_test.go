@@ -130,6 +130,7 @@ func TestPlannerFailureLogAcceptance(t *testing.T) {
 					t.Fatal(err)
 				}
 				cfg.Tracing.Enabled = true
+				cfg.LLMRetriesPerPlan = 0 // one record for each plan
 				g, planner := graph.NewInMemoryGraph(), New(llmCfg)
 				var env domain.ErrorResponse
 				var metricsText string

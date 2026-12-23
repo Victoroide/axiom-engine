@@ -250,6 +250,7 @@ func TestAdapterRequestFailuresKeepCircuitAvailable(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
+			cfg.LLMRetriesPerPlan = 0 // one call for each plan
 			app := server.New(cfg, server.Dependencies{Graph: graph.NewInMemoryGraph(), Planner: New(), Logger: slog.New(slog.NewJSONHandler(io.Discard, nil))})
 			call := func() int {
 				t.Helper()

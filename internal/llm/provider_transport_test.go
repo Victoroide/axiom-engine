@@ -197,6 +197,7 @@ func publicProviderCaller(t *testing.T, transport string, planner service.Planne
 		t.Fatal(err)
 	}
 	cfg.Tracing.Enabled, cfg.Tracing.Content.OTLP = true, true
+	cfg.LLMRetriesPerPlan = 0 // one call for each plan
 	g := graph.NewInMemoryGraph()
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	if transport == "HTTP" {
