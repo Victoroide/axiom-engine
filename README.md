@@ -84,7 +84,7 @@ cosign verify ghcr.io/victoroide/axiom-engine:v0.6.0 \
 
 Each GitHub release attaches standalone native executable archives for `linux/amd64`, `linux/arm64` and `darwin/arm64`. An archive contains the `axiom-server-launch` launcher, the stripped `axiom-server` binary, the verified native BAML CFFI shared library, `LICENSE` and `README.md`.
 
-The Linux archives need glibc 2.34 or later, for example Debian 12, Ubuntu 22.04 or RHEL 9. On other systems, such as Debian 11, Ubuntu 20.04 or Alpine, use the image.
+The Linux archives need glibc 2.34 or later, for example Debian 12, Ubuntu 22.04 or RHEL 9. On other systems, such as Debian 11, Ubuntu 20.04 or Alpine, use the image. The macOS archive declares macOS 13 as its minimum, the oldest version that the Go release of this project supports.
 
 [Verify a release](docs/deployment.md#verify-a-release) lists the attached assets and the checksum, signature and provenance checks. Run them before you extract an archive. An archive does not contain the `docs/` directory. If you read this file from an extracted archive, open its links in the GitHub repository, at the tag of your release.
 

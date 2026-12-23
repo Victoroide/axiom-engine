@@ -22,7 +22,7 @@ FROM golang:1.27.4 AS builder
 ARG BAML_LIB_VERSION
 RUN go build ./...
 `
-	makefile = "GOLANGCI_LINT_VERSION := v2.15.0\nIMAGE ?= axiom-engine:local\n"
+	makefile = "GOLANGCI_LINT_VERSION := v2.16.0\nIMAGE ?= axiom-engine:local\n"
 
 	fakeGo = `#!/bin/sh
 [ "$1" = env ] || exit 2
@@ -270,7 +270,7 @@ func TestKeysFollowTheirInputs(t *testing.T) {
 		{"tools go.mod", appendTo("tools/go.mod", "require example.com/y v1.0.0\n", "module example.com/axiom/tools\n\ngo 1.27.4\n"), true, true, true, newManifests},
 		{"tools go.sum", appendTo("tools/go.sum", "example.com/y v1.0.0 h1:dddd\n", "example.com/tool v1.0.0 h1:bbbb\n"), true, true, true, newManifests},
 		{"golangci-lint version", func(f *fixture) {
-			f.write("Makefile", strings.Replace(makefile, "v2.15.0", "v2.16.0", 1))
+			f.write("Makefile", strings.Replace(makefile, "v2.16.0", "v2.17.0", 1))
 		}, true, false, true, otherToolchain},
 		{"Makefile outside the lint version", appendTo("Makefile", "build:\n\tgo build ./...\n", makefile), false, false, false, otherToolchain},
 		{"golangci-lint configuration", func(f *fixture) { f.write(".golangci.yml", "version: \"2\"\nlinters:\n  default: none\n") }, false, false, true, otherToolchain},

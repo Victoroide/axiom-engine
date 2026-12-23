@@ -1,6 +1,8 @@
 .DEFAULT_GOAL := help
 
-GOLANGCI_LINT_VERSION := v2.15.0
+GOLANGCI_LINT_VERSION := v2.16.0
+# Lowest macOS version that the pinned Go supports; the archive declares it.
+MACOS_MINIMUM := 13.0
 BAML_VERSION := $(shell sed -n 's/^[[:space:]]*version[[:space:]]*"\([^"]*\)".*/\1/p' baml_src/generators.baml)
 BIN_DIR := $(CURDIR)/bin
 BAML_CLI := bin/baml-cli-$(BAML_VERSION)
@@ -91,7 +93,7 @@ swagger: ## Regenerate the Swagger specification and embedded docs
 
 build: $(BAML_CHECK_TARGET) ## Build the stripped service binary with CGO
 	@mkdir -p "$(BIN_DIR)"
-	CGO_ENABLED=1 go build -trimpath -ldflags='-s -w' -o "$(BIN_DIR)/axiom-server" ./cmd/server
+	MACOSX_DEPLOYMENT_TARGET=$(MACOS_MINIMUM) CGO_ENABLED=1 go build -trimpath -ldflags='-s -w' -o "$(BIN_DIR)/axiom-server" ./cmd/server
 
 build-baml-check: baml-check ## Build the standalone diagnostic for this release platform
 	@mkdir -p "$(BIN_DIR)"
