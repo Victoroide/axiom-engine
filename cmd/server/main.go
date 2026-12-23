@@ -145,18 +145,30 @@ func runHTTP(args []string, stdout io.Writer) (err error) {
 }
 
 func logStartup(logger *slog.Logger, cfg config.Config, g *graph.InMemoryGraph, getenv func(string) string, readFile func(string) ([]byte, error)) {
-	logStartupRecord(logger, cfg, g, getenv, readFile, true)
+	logStartupRecord(logger, cfg, g, getenv, readFile, startupHTTP)
 }
 
-// logStartupRecord writes the startup record. Without http it leaves out the
-// settings that only the HTTP API reads, which the stdio command ignores.
-func logStartupRecord(logger *slog.Logger, cfg config.Config, g *graph.InMemoryGraph, getenv func(string) string, readFile func(string) ([]byte, error), http bool) {
-	httpOnly := func(attrs ...any) []any {
-		if http {
+// startupCommand is the command that writes the startup record.
+type startupCommand int
+
+const (
+	startupHTTP startupCommand = iota
+	startupStdio
+	startupRemote
+)
+
+// logStartupRecord writes the startup record with the settings that the command
+// uses. The stdio command ignores those of callers over a network. The remote
+// MCP command ignores the ones that only the HTTP API reads.
+func logStartupRecord(logger *slog.Logger, cfg config.Config, g *graph.InMemoryGraph, getenv func(string) string, readFile func(string) ([]byte, error), command startupCommand) {
+	only := func(show bool, attrs []any) []any {
+		if show {
 			return attrs
 		}
 		return nil
 	}
+	httpOnly := func(attrs ...any) []any { return only(command == startupHTTP, attrs) }
+	network := func(attrs ...any) []any { return only(command != startupStdio, attrs) }
 	auth := "token"
 	switch {
 	case cfg.AuthDisabled:
@@ -188,15 +200,15 @@ func logStartupRecord(logger *slog.Logger, cfg config.Config, g *graph.InMemoryG
 		}
 	}
 	logger.Info("server.started", slices.Concat(
-		httpOnly("port", cfg.Port, "auth", auth),
+		httpOnly("port", cfg.Port), network("auth", auth),
 		[]any{"llm_provider", cfg.LLM.Provider, "llm_model", cfg.LLM.Model},
-		httpOnly("swagger_enabled", cfg.SwaggerEnabled, "metrics_enabled", cfg.MetricsEnabled,
-			"rate_limit_max", cfg.RateLimitMax, "rate_limit_window", cfg.RateLimitWindow.String()),
+		httpOnly("swagger_enabled", cfg.SwaggerEnabled),
+		network("metrics_enabled", cfg.MetricsEnabled, "rate_limit_max", cfg.RateLimitMax, "rate_limit_window", cfg.RateLimitWindow.String()),
 		[]any{"request_timeout", cfg.RequestTimeout.String(), "llm_timeout", cfg.LLMTimeout.String(),
 			"llm_queue_timeout", cfg.LLMQueueTimeout.String(), "shutdown_timeout", cfg.ShutdownTimeout.String()},
 		httpOnly("shutdown_drain_delay", cfg.ShutdownDrainDelay.String()),
 		[]any{"llm_max_concurrency", cfg.LLMMaxConcurrency, "max_failed_topics", cfg.MaxFailedTopics},
-		httpOnly("cors_origins_count", len(cfg.CORSAllowedOrigins), "trusted_proxies_count", len(cfg.TrustedProxies)),
+		httpOnly("cors_origins_count", len(cfg.CORSAllowedOrigins)), network("trusted_proxies_count", len(cfg.TrustedProxies)),
 		[]any{"graph_source", source, "graph_tuples", len(g.All()), "baml_version", version,
 			"aws_region_source", regionSource})...)
 	if cfg.LLM.Provider == "aws-bedrock" && regionSource == "" {

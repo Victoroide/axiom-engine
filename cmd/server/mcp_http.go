@@ -67,7 +67,9 @@ func runMCPHTTP(args []string, stdout io.Writer) (err error) {
 		return err
 	}
 	defer func() { _ = app.Close() }()
-	warnPlaintextAPIKey(logger, cfg.LLM)
+	// The setting only turns metrics on together with their own address.
+	cfg.MetricsEnabled = remote.MetricsAddr != ""
+	logStartupRecord(logger, cfg, curriculum.Current().Graph(), os.Getenv, os.ReadFile, startupRemote)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	signals := make(chan os.Signal, 3) // Two hangups leave room for a SIGTERM.

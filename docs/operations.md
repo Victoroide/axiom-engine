@@ -223,6 +223,7 @@ At `WARN`, requests still succeed with the cached keys for `keys_valid_seconds`.
 ## Remote MCP endpoint
 
 `axiom-server mcp-http` writes JSON records to standard output:
+- `server.started` reports the settings in use, and `llm.region.unresolved` warns when Bedrock finds no static AWS region. [Log format](deployment.md#log-format)
 - `mcp.listening` confirms the bound address.
 - `mcp.access` records each request.
 - `auth.key_refresh_failed` reports a failed key refresh. [HTTP authentication](#http-authentication)
