@@ -4,7 +4,6 @@ package ci_test
 import (
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -48,6 +47,7 @@ type job struct {
 	Needs       any                `yaml:"needs"`
 	RunsOn      string             `yaml:"runs-on"`
 	If          string             `yaml:"if"`
+	Uses        string             `yaml:"uses"`
 	Environment string             `yaml:"environment"`
 	Concurrency concurrency        `yaml:"concurrency"`
 	Permissions map[string]any     `yaml:"permissions"`
@@ -115,7 +115,7 @@ func loadWorkflow(t *testing.T, name string) workflow {
 	t.Helper()
 	var w workflow
 	if err := yaml.Unmarshal([]byte(readRepoFile(t, ".github", "workflows", name)), &w); err != nil {
-		t.Fatalf("%s: %v", name, err)
+		t.Fatalf("%s: %v; these tests need a mapping for on and concurrency, and plain text for environment and runs-on", name, err)
 	}
 	return w
 }
@@ -647,12 +647,8 @@ func TestCacheScriptIsExecutable(t *testing.T) {
 // shellScripts returns the shell scripts that are tracked or new, but not ignored.
 func shellScripts(t *testing.T) []string {
 	t.Helper()
-	files, err := exec.CommandContext(t.Context(), "git", "-C", repoPath(), "ls-files", "-co", "--exclude-standard", "-z").Output() //nolint:gosec // The arguments are fixed.
-	if err != nil {
-		t.Fatalf("git ls-files: %v", err)
-	}
 	var scripts []string
-	for name := range strings.SplitSeq(strings.TrimRight(string(files), "\x00"), "\x00") {
+	for _, name := range repoFiles(t) {
 		data, err := os.ReadFile(repoPath(name))
 		if err != nil {
 			continue // A deleted file is still tracked until the commit.
