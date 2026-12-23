@@ -57,6 +57,15 @@ Pull an image:
 docker pull ghcr.io/victoroide/axiom-engine:v0.4.0
 ```
 
+Create a token and run the image. If you verify images, do the two checks below first:
+
+```sh
+export AXIOM_INTERNAL_TOKEN="$(openssl rand -hex 32)"
+docker run -d --name axiom-engine -p 127.0.0.1:8080:8080 -e AXIOM_INTERNAL_TOKEN ghcr.io/victoroide/axiom-engine:v0.4.0
+```
+
+In the same terminal, the [curriculum topic](#curriculum-topics) and [cognitive shadow graph](#cognitive-shadow-graph) requests now work without a model account. For plans, add each setting of your [model provider](docs/configuration.md#model-provider-settings) with `-e`. To stop the service and free the port for another start, run `docker rm -f axiom-engine`.
+
 Verify the SLSA build provenance with the GitHub CLI:
 
 ```sh
@@ -79,7 +88,7 @@ Each GitHub release attaches standalone native executable archives for `linux/am
 
 #### Run an extracted archive
 
-Verify the archive, extract it and change to the extracted directory. Then select the bundled native library and disable runtime library downloads:
+Verify the archive, extract it and change to the extracted directory. On macOS, an archive that a browser downloaded needs [one more step](docs/deployment.md#run-an-archive). Then select the bundled native library and disable runtime library downloads:
 
 ```sh
 case "$(uname -s)/$(uname -m)" in
@@ -122,7 +131,7 @@ Build requirements: the Go version in `go.mod` and a C compiler (`gcc` or `clang
    make native-baml
    ```
 
-3. Compile the service binary. The binary is written to `bin/axiom-server`:
+3. Compile the service binary. The binary is written to `bin/axiom-server`. Running it directly requires `BAML_LIBRARY_PATH` and `BAML_LIBRARY_DISABLE_DOWNLOAD=true`, so prefer [`make run`](#local-development):
 
    ```sh
    make build
@@ -130,11 +139,17 @@ Build requirements: the Go version in `go.mod` and a C compiler (`gcc` or `clang
 
 ## Quick Start
 
+### Without a Model Account
+
+The topic, path, next-topics and cognitive graph routes read only the in-memory graph, so they work without a model account. In the steps below, set only `AXIOM_INTERNAL_TOKEN` and leave out the provider credentials. Then call the [curriculum topic](#curriculum-topics) and [cognitive shadow graph](#cognitive-shadow-graph) routes. The plan routes call the model provider and need its credentials.
+
 ### Docker Compose
 
-1. Copy the example environment file:
+1. Clone the repository and create `.env` from the example:
 
    ```sh
+   git clone https://github.com/Victoroide/axiom-engine.git
+   cd axiom-engine
    cp .env.example .env
    ```
 
@@ -156,7 +171,7 @@ The container runs as non-root UID/GID `65532:65532` with a read-only filesystem
 
 ### Local Development
 
-Prerequisites: Go 1.27.5, a C compiler, `curl`, `shasum`, `openssl` and provider credentials. The first `make run` downloads the native library.
+Prerequisites: Go 1.27.5, a C compiler, `curl`, `shasum`, `openssl`, provider credentials and a clone of the repository, as in step 1 of [Docker Compose](#docker-compose). The first `make run` downloads the native library.
 
 1. Set the provider credentials and the service token:
 
@@ -165,7 +180,10 @@ Prerequisites: Go 1.27.5, a C compiler, `curl`, `shasum`, `openssl` and provider
    export AWS_REGION=us-east-1
    export AWS_ACCESS_KEY_ID="your-access-key-id"
    export AWS_SECRET_ACCESS_KEY="your-secret-access-key"
+   echo "$AXIOM_INTERNAL_TOKEN"
    ```
+
+   The last line shows the token. Copy it, because the service keeps this terminal busy and requests from another one [need it](#usage).
 
 2. Start the service:
 
@@ -173,13 +191,7 @@ Prerequisites: Go 1.27.5, a C compiler, `curl`, `shasum`, `openssl` and provider
    make run
    ```
 
-Running `./bin/axiom-server` directly requires `BAML_LIBRARY_PATH` and `BAML_LIBRARY_DISABLE_DOWNLOAD=true`. Prefer `make run`.
-
 The server listens on `:8080` on all interfaces (`http://0.0.0.0:8080`). With `SWAGGER_ENABLED=true` (the default), interactive documentation is at `http://127.0.0.1:8080/swagger/index.html`.
-
-### Without a Model Account
-
-The topic, path, next-topics and cognitive graph routes read only the in-memory graph, so they work without a model account. Set only `AXIOM_INTERNAL_TOKEN`, start the service, and call the [curriculum topic](#curriculum-topics) and [cognitive shadow graph](#cognitive-shadow-graph) routes. The plan routes call the model provider and need its credentials.
 
 ## Configuration Summary
 
