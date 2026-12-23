@@ -282,7 +282,7 @@ The service exposes these Prometheus metrics:
   - Requests that match no route (404, 405, 501) are counted under the fixed labels `route="unmatched"` and `method="unmatched"`. Raw paths never become labels.
   - With `mcp-http`, `route` is `/mcp`, `metadata` or `unmatched`. For the first two, `method` is a standard HTTP method, or `_OTHER` for any other name.
   - With `mcp-http`, a request with a refused `Host` or `Origin` counts as `unmatched` with status 403, even when its path is `/mcp`. If browser clients are missing under `/mcp`, check `MCP_ALLOWED_ORIGINS`.
-  - With `mcp-http`, a request can end before a status is written, usually because the client left, and its access record then shows 0. The counter uses 408 for a client that left, 503 for a drain that reached its deadline, and 200 otherwise.
+  - With `mcp-http`, a request can end before a status is written, usually because the client left. The access record and the counter then both use 408 for a client that left, 503 for a drain that reached its deadline, and 200 otherwise.
   - With `mcp-http`, a failed tool call is an HTTP 200 response, also when it reached `REQUEST_TIMEOUT` or shutdown cut it off. `axiom_llm_calls_total` shows the failed model calls.
 - `http_server_request_duration_seconds{route}`: Histogram of HTTP request latency in seconds by route template. Its sample count gives the per-route request volume, and requests that match no registered route use `route="unmatched"`. Buckets are `0.05, 0.1, 0.25, 0.5, 1, 2, 4, 8, 12, 16, 20, 30` seconds.
 - `axiom_auth_previous_token_total`: Counter of `/api/v1` requests authenticated with `AXIOM_INTERNAL_TOKEN_PREVIOUS`. It stays at 0 when no previous token is configured.
