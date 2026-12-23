@@ -115,7 +115,7 @@ The key of the selected provider may contain only visible ASCII characters (`0x2
 | `LLM_QUEUE_TIMEOUT` | `min(2s, LLM_TIMEOUT / 2)` (`2s` with the default `LLM_TIMEOUT`) | Positive duration less than `LLM_TIMEOUT` when set. Maximum wait for a topic's concurrency permit. See the notes below. |
 | `LLM_TIMEOUT` | `15s` | Positive duration. Maximum wait for an individual planner result after dispatch. Must fit within `REQUEST_TIMEOUT`. |
 | `MAX_FAILED_TOPICS` | `10` | Positive integer. Maximum unique failed topics accepted in a single adaptive plan or cognitive graph request, and unique `target_topics` in a next-topics or study-order request. |
-| `MAX_MASTERED_TOPICS` | `500` | Positive integer. Maximum unique mastered topics accepted in a single adaptive plan, cognitive graph, next-topics or study-order request. |
+| `MAX_MASTERED_TOPICS` | `500` | Positive integer. Maximum unique mastered topics accepted in a single adaptive plan, cognitive graph, next-topics or study-order request. With `MAX_FAILED_TOPICS`, it also sets the [body limit of `mcp-http`](mcp.md#limits). |
 
 - On a queue timeout the JSON plan route returns HTTP 503 `service_unavailable` with `Retry-After: 1`. See [Queue Saturation](operations.md#queue-saturation).
 - A plan runs at most `LLM_MAX_CONCURRENCY` topics at once. With a limit below the number of topics, the remaining topics start as earlier ones finish. The plan takes longer, and if it does not fit in `REQUEST_TIMEOUT` it ends with HTTP 504. While it runs, other plans can reach `LLM_QUEUE_TIMEOUT`, and so can its own remaining topics. [Queue Saturation](operations.md#queue-saturation) says how to choose the limit.

@@ -315,6 +315,10 @@ func TestStreamableHTTPRequestIDs(t *testing.T) {
 				{"fraction near integer", "9007199254740993.1", "", "tools/list", "tools/list", 400, -32600, false},
 				{"negative exponent fraction", "1200.00E-3", "", "tools/list", "tools/list", 400, -32600, false},
 				{"fraction with exponent beyond int64", "1e-99999999999999999999", "", "tools/list", "tools/list", 400, -32600, false},
+				{"longest text", `"` + strings.Repeat("a", 254) + `"`, `"` + strings.Repeat("a", 254) + `"`, "tools/list", "tools/list", 200, 0, false},
+				{"text beyond the limit", `"` + strings.Repeat("a", 255) + `"`, "", "tools/list", "tools/list", 400, -32600, false},
+				{"longest integer", strings.Repeat("9", 256), strings.Repeat("9", 256), "tools/list", "tools/list", 200, 0, false},
+				{"integer beyond the limit", strings.Repeat("9", 257), "", "tools/list", "tools/list", 400, -32600, false},
 			} {
 				t.Run(tc.name, func(t *testing.T) {
 					name, args := "", `{}`

@@ -8,6 +8,7 @@ import (
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -31,7 +32,24 @@ const (
 	nameHeader                = "Mcp-Name"
 	streamableIntegerID       = "_"
 	streamableEncodedID       = `"` + streamableIntegerID + `"`
+
+	// maxRequestIDBytes limits a request ID as the body writes it, with quotes.
+	// Known clients send counters and UUIDs.
+	maxRequestIDBytes = 256
+	// maxTopicBytes is the longest name in JSON: up to 12 bytes for each escaped
+	// character, two quotes and a comma.
+	maxTopicBytes = 12*graph.MaxNameRunes + 3
+	// maxOtherBodyBytes is for the metadata, the other arguments and white space.
+	maxOtherBodyBytes = 64 << 10
 )
+
+// requestBodyLimit fits every request with as many topics as the settings allow.
+// It stays within the limit of the SDK, which reads the body again.
+func requestBodyLimit(cfg config.Config) int64 {
+	const most = mcp.DefaultMaxRequestBodyBytes
+	topics := min(cfg.MaxFailedTopics, most/maxTopicBytes) + min(cfg.Mastery.MaxTopics, most/maxTopicBytes)
+	return int64(min(maxOtherBodyBytes+topics*maxTopicBytes, most))
+}
 
 // NewStreamableHTTPHandler constructs a stateless July 2026 MCP handler. Reuse
 // the handler across requests so they share the tool registry and reasoning limits.
@@ -47,16 +65,17 @@ func NewStreamableHTTPHandlerWithCurriculum(cfg config.Config, curriculum *graph
 		SupportedProtocolVersions: []string{streamableProtocolVersion},
 		Capabilities:              &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
 	}, nil, nil)
-	return streamableHTTPHandler(s, logger, cfg.WriteTimeout, jsonResponse)
+	return streamableHTTPHandler(s, logger, cfg, jsonResponse)
 }
 
-func streamableHTTPHandler(s *mcp.Server, logger *slog.Logger, writeTimeout time.Duration, jsonResponse bool) http.Handler {
-	return newStreamableHandler(s, logger, streamableOptions{writeTimeout: writeTimeout, jsonResponse: jsonResponse})
+func streamableHTTPHandler(s *mcp.Server, logger *slog.Logger, cfg config.Config, jsonResponse bool) http.Handler {
+	return newStreamableHandler(s, logger, streamableOptions{bodyLimit: requestBodyLimit(cfg), writeTimeout: cfg.WriteTimeout, jsonResponse: jsonResponse})
 }
 
 // streamableOptions selects the unexposed same-origin handler by default. With
 // an origin policy and a gate it serves a protected remote endpoint.
 type streamableOptions struct {
+	bodyLimit      int64
 	writeTimeout   time.Duration
 	readTimeout    time.Duration
 	requestTimeout time.Duration
@@ -106,7 +125,7 @@ func newStreamableHandler(s *mcp.Server, logger *slog.Logger, opts streamableOpt
 				return
 			}
 		}
-		body := readStreamableBody(w, r)
+		body := readStreamableBody(w, r, opts.bodyLimit)
 		if body == nil {
 			return
 		}
@@ -117,7 +136,7 @@ func newStreamableHandler(s *mcp.Server, logger *slog.Logger, opts streamableOpt
 		}
 		rewriteID, validID := streamableID(request.ID)
 		if !validID {
-			writeStreamableError(w, nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: "request ID must be a string or integer"})
+			writeStreamableError(w, http.StatusBadRequest, nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: fmt.Sprintf("request ID must be a string or integer of at most %d bytes", maxRequestIDBytes)})
 			return
 		}
 		name, failure := validateStreamableHeaders(r.Header, request)
@@ -125,13 +144,13 @@ func newStreamableHandler(s *mcp.Server, logger *slog.Logger, opts streamableOpt
 			if request.Method == "initialize" {
 				failure = initializeFailure(request.Params, failure)
 			}
-			writeStreamableError(w, request.ID, failure)
+			writeStreamableError(w, http.StatusBadRequest, request.ID, failure)
 			return
 		}
 		if opts.gate != nil {
 			operation, failure := classify(request.Method, name)
 			if failure != nil {
-				writeStreamableError(w, request.ID, failure)
+				writeStreamableError(w, http.StatusBadRequest, request.ID, failure)
 				return
 			}
 			if !opts.gate.Authorize(w, r, operation) {
@@ -205,17 +224,19 @@ func validStreamableOrigin(r *http.Request) bool {
 	return len(origins) == 1 && strings.EqualFold(origins[0], scheme+"://"+strings.TrimSuffix(r.Host, defaultPort))
 }
 
-func readStreamableBody(w http.ResponseWriter, r *http.Request) []byte {
+func readStreamableBody(w http.ResponseWriter, r *http.Request, limit int64) []byte {
 	if r.Body == nil {
 		http.Error(w, "POST requires a body", http.StatusBadRequest)
 		return nil
 	}
-	reader := http.MaxBytesReader(w, r.Body, mcp.DefaultMaxRequestBodyBytes)
+	reader := http.MaxBytesReader(w, r.Body, limit)
 	body, err := io.ReadAll(reader)
 	if err != nil {
 		var sizeErr *http.MaxBytesError
 		if errors.As(err, &sizeErr) {
-			http.Error(w, "request body exceeds the MCP size limit", http.StatusRequestEntityTooLarge)
+			// Some clients read the answer only after they have sent the whole body.
+			_, _ = io.CopyN(io.Discard, r.Body, mcp.DefaultMaxRequestBodyBytes)
+			writeStreamableError(w, http.StatusRequestEntityTooLarge, nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: fmt.Sprintf("request body exceeds the limit of %d bytes", limit)})
 			return nil
 		}
 		var timeout net.Error
@@ -300,23 +321,24 @@ func validateStreamableHeaders(header http.Header, request streamableEnvelope) (
 	return name, nil
 }
 
+// unsupportedVersion repeats the requested version only if it is short, because
+// the caller chooses it.
 func unsupportedVersion(requested, message string) *jsonrpc.Error {
+	if len(requested) > 64 {
+		requested = ""
+	}
 	data, _ := json.Marshal(mcp.UnsupportedProtocolVersionData{Supported: []string{streamableProtocolVersion}, Requested: requested})
 	return &jsonrpc.Error{Code: mcp.CodeUnsupportedProtocolVersion, Message: message, Data: data}
 }
 
 // initializeFailure answers a client of an earlier revision. Such a client shows
-// its user only the message, so the message names the revision. The version it
-// asks for is repeated only if it is short, because the caller chooses it. A
-// client that asks for the supported revision keeps its own failure.
+// its user only the message, so the message names the revision. A client that
+// asks for the supported revision keeps its own failure.
 func initializeFailure(raw json.RawMessage, failure *jsonrpc.Error) *jsonrpc.Error {
 	var params struct{ ProtocolVersion string }
 	_ = json.Unmarshal(raw, &params)
 	if params.ProtocolVersion == streamableProtocolVersion {
 		return failure
-	}
-	if len(params.ProtocolVersion) > 64 {
-		params.ProtocolVersion = ""
 	}
 	return unsupportedVersion(params.ProtocolVersion, "unsupported protocol version: this endpoint requires MCP protocol revision "+streamableProtocolVersion)
 }
@@ -335,9 +357,9 @@ func streamableHeaderMismatch(header string) *jsonrpc.Error {
 	return &jsonrpc.Error{Code: mcp.CodeHeaderMismatch, Message: header + " must appear once and match the request body"}
 }
 
-func writeStreamableError(w http.ResponseWriter, id json.RawMessage, failure *jsonrpc.Error) {
+func writeStreamableError(w http.ResponseWriter, status int, id json.RawMessage, failure *jsonrpc.Error) {
 	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusBadRequest)
+	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(struct {
 		JSONRPC string          `json:"jsonrpc"`
 		ID      json.RawMessage `json:"id,omitempty"`
@@ -346,6 +368,9 @@ func writeStreamableError(w http.ResponseWriter, id json.RawMessage, failure *js
 }
 
 func streamableID(id json.RawMessage) (rewrite, valid bool) {
+	if len(id) > maxRequestIDBytes {
+		return false, false
+	}
 	if len(id) == 0 || id[0] == '"' {
 		return false, true
 	}
