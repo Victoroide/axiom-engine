@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- `axiom-server mcp-http` now writes `mcp.access` for the requests that are still open when `SHUTDOWN_TIMEOUT` ends, for example of a client that reads a large answer slowly. Before, the process could end first, and the record was missing. For this it waits up to one second after it closed their connections. `HTTP_LISTENER=net-http` does the same for a plan stream whose client stopped reading. `SHUTDOWN_TIMEOUT + 5` seconds as the stop timeout of the container is still enough. See [Remote MCP endpoint](docs/deployment.md#remote-mcp-endpoint).
+
 ## [0.6.0] - 2026-12-23
 
 **Upgrade considerations:**

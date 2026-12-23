@@ -27,6 +27,33 @@ const listenerSettingsKey = "listenerSettings"
 // whether all connections are closed. The rest is for a busy host.
 const requestMargin = 1800 * time.Millisecond
 
+// handlerGrace is how long a net/http server waits for its handlers after it
+// closed their connections. It is part of the five seconds that the guides add
+// to SHUTDOWN_TIMEOUT.
+const handlerGrace = time.Second
+
+// trackedHandler counts the requests that are being handled.
+type trackedHandler struct {
+	http.Handler
+	running atomic.Int64
+}
+
+func (h *trackedHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	h.running.Add(1)
+	defer h.running.Add(-1)
+	h.Handler.ServeHTTP(w, r)
+}
+
+// closeServer closes every connection of srv and lets the handlers record the
+// requests that this cuts off: http.Server.Close does not wait for them, and the
+// process ends soon after. A handler that does not return is left behind.
+func (h *trackedHandler) closeServer(srv *http.Server) {
+	_ = srv.Close()
+	for end := time.Now().Add(handlerGrace); h.running.Load() > 0 && time.Now().Before(end); {
+		time.Sleep(time.Millisecond)
+	}
+}
+
 type listenerSettings struct {
 	mode   config.HTTPListener
 	logger *slog.Logger
@@ -69,6 +96,8 @@ func serveListener(ctx context.Context, app *fiber.App, ln net.Listener, shutdow
 		if settings.mode == config.HTTPListenerNetHTTP {
 			mode = settings.mode
 			srv := newHTTPServer(app, base)
+			handler := &trackedHandler{Handler: srv.Handler}
+			srv.Handler = handler
 			serve = func() error { return srv.Serve(httpReadListener{ln}) }
 			// Shutdown asks only the HTTP/2 connections to close that exist when it
 			// is called. Ask again for those whose preface ended later.
@@ -76,7 +105,7 @@ func serveListener(ctx context.Context, app *fiber.App, ln net.Listener, shutdow
 			shutdown = func(ctx context.Context) error {
 				err := srv.Shutdown(ctx)
 				if err != nil {
-					_ = srv.Close()
+					handler.closeServer(srv)
 				}
 				// Run the application's shutdown hooks after the listener drains.
 				return errors.Join(err, app.ShutdownWithContext(ctx))

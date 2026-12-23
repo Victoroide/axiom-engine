@@ -10,6 +10,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/gofiber/fiber/v3"
+
 	"github.com/Victoroide/axiom-engine/internal/domain"
 	"github.com/Victoroide/axiom-engine/internal/service"
 )
@@ -94,6 +96,54 @@ func TestShutdownClosesKeptHTTP2Connections(t *testing.T) {
 			}
 			wg.Wait()
 		})
+	}
+}
+
+// slowClosingStream never ends and takes a while to close, as on a busy host.
+type slowClosingStream struct{ closed chan struct{} }
+
+func (slowClosingStream) Read(p []byte) (int, error) { return len(p), nil }
+
+func (s slowClosingStream) Close() error {
+	time.Sleep(100 * time.Millisecond)
+	close(s.closed)
+	return nil
+}
+
+// The process ends right after the shutdown, so a stream that it cuts off has to
+// end before that. The client reads no answer.
+func TestShutdownWaitsForStreamsThatItCutsOff(t *testing.T) {
+	t.Parallel()
+	cfg := netHTTPWireConfig(t)
+	cfg.ShutdownTimeout = 300 * time.Millisecond
+	app := newTestApp(t, cfg, nil, nil)
+	closed := make(chan struct{})
+	app.Get("/endless", func(c fiber.Ctx) error { return c.SendStream(slowClosingStream{closed}) })
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, stop := context.WithCancel(t.Context())
+	done := make(chan error, 1)
+	go func() { done <- serveListener(ctx, app, ln, cfg.ShutdownTimeout) }()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+ln.Addr().String()+"/endless", nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	client := keptCleartextHTTP2Client(t, dialKept(t, wireAddress(ln.Addr().String())))
+	resp, err := client.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	stop()
+	if err := receiveWire(t, done, "the shutdown"); err == nil {
+		t.Fatal("the shutdown ended without an error although it cut off a stream")
+	}
+	select {
+	case <-closed:
+	default:
+		t.Fatal("the shutdown did not wait for the stream")
 	}
 }
 

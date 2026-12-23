@@ -552,7 +552,7 @@ The service captures `SIGINT` and `SIGTERM` signals. With `GRAPH_RELOAD_ENABLED=
 3. The TCP listener stays open and keeps serving requests for `SHUTDOWN_DRAIN_DELAY`. `/livez` keeps returning HTTP 200.
 4. After `SHUTDOWN_DRAIN_DELAY` elapses, the server closes the TCP listener to reject new connections.
 5. Active requests drain within `SHUTDOWN_TIMEOUT` (see [configuration](configuration.md)). One second before the shutdown deadline, the server cancels in-flight request contexts to reserve time for sending responses. With `HTTP_LISTENER=net-http` it does so 1.8 seconds before the deadline, because closing HTTP/2 connections takes longer. Requests that complete before cancellation keep their normal response. Requests interrupted by cancellation return HTTP 503 `service_unavailable` with `Retry-After: 1`. An open SSE stream keeps HTTP 200 and ends with an `error` event with `status` 503.
-6. The process exits with code 0 once all in-flight requests finish cleanly. If the shutdown deadline expires first, it exits with code 1.
+6. The process exits with code 0 once all in-flight requests finish cleanly. If the shutdown deadline expires first, it exits with code 1. With `HTTP_LISTENER=net-http` it first closes the connections that are still open and waits up to one second for their requests to end, so that streams it cuts off are still recorded in `http.access`.
 
 A second `SIGINT` or `SIGTERM` after shutdown begins terminates the process immediately. This includes a second signal that was queued before the default dispositions were restored, for example `SIGTERM` followed immediately by `SIGINT`. The server re-delivers it after restoration, and the process terminates without waiting for graceful shutdown. A `SIGHUP` after shutdown begins is ignored. A `SIGINT` or `SIGTERM` that arrives together with a first `SIGHUP` does not cut the drain.
 
@@ -611,7 +611,7 @@ Run `axiom-server mcp-http` as its own process or container to serve the MCP too
 
 Replicas serve the same public URL and share quota through Redis. The key set rotation steps for verified access tokens apply unchanged. Restart the command to rotate the certificate.
 
-On `SIGTERM` or, without curriculum reloads, `SIGHUP`, the listener closes and admitted tool calls drain. The server cancels the calls still running 2.1 seconds before `SHUTDOWN_TIMEOUT` ends. `mcp-http` does not use `SHUTDOWN_DRAIN_DELAY`. For metrics, see [Remote MCP metrics](#remote-mcp-metrics). [Remote endpoint](mcp.md#remote-endpoint) · [Configuration](configuration.md#remote-mcp-endpoint)
+On `SIGTERM` or, without curriculum reloads, `SIGHUP`, the listener closes and admitted tool calls drain. The server cancels the calls still running 2.1 seconds before `SHUTDOWN_TIMEOUT` ends. When the timeout ends, it closes the connections that are still open, for example of a client that reads a large answer slowly, waits up to one second until these requests are recorded in `mcp.access`, and exits with code 1. `mcp-http` does not use `SHUTDOWN_DRAIN_DELAY`. For metrics, see [Remote MCP metrics](#remote-mcp-metrics). [Remote endpoint](mcp.md#remote-endpoint) · [Configuration](configuration.md#remote-mcp-endpoint)
 
 ### Metrics
 
