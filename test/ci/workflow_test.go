@@ -46,6 +46,7 @@ type concurrency struct {
 type job struct {
 	Name        string             `yaml:"name"`
 	Needs       any                `yaml:"needs"`
+	RunsOn      string             `yaml:"runs-on"`
 	If          string             `yaml:"if"`
 	Environment string             `yaml:"environment"`
 	Concurrency concurrency        `yaml:"concurrency"`
