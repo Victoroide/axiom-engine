@@ -114,6 +114,9 @@ jobs:
             tag="v$version"
           fi
           ./scripts/release-notes.sh "$tag" > /dev/null
+          for published in $(git tag --list 'v*'); do
+            ./scripts/test-release-changelog.sh "$published"
+          done
           if [[ "$PUBLISH" == true ]]; then
             state=$(./scripts/release-state.sh "$tag")
             if [[ "$state" == published ]]; then

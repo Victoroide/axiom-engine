@@ -3,7 +3,7 @@
 GOLANGCI_LINT_VERSION := v2.15.0
 BAML_VERSION := $(shell sed -n 's/^[[:space:]]*version[[:space:]]*"\([^"]*\)".*/\1/p' baml_src/generators.baml)
 BIN_DIR := $(CURDIR)/bin
-BAML_CLI := $(BIN_DIR)/baml-cli-$(BAML_VERSION)
+BAML_CLI := bin/baml-cli-$(BAML_VERSION)
 BAML_LIB_VERSION := $(shell sed -n 's/^ARG BAML_LIB_VERSION=//p' Dockerfile)
 BAML_HOST_OS := $(shell go env GOHOSTOS)
 BAML_HOST_ARCH := $(shell go env GOHOSTARCH)

@@ -17,6 +17,7 @@ for pin in "${pins[@]}"; do
   file="$directory/$name"
   if [[ ! -f "$file" ]]; then
     curl --fail --silent --show-error --location --retry 3 --connect-timeout 10 \
+      --speed-limit 1024 --speed-time 30 \
       "https://raw.githubusercontent.com/CycloneDX/specification/1.7.2/schema/$name" --output "$scratch"
     printf '%s  %s\n' "$digest" "$scratch" | shasum -a 256 -c --status -
     mv "$scratch" "$file"
