@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/signal"
 	"runtime/debug"
+	"strings"
 	"time"
 
 	"github.com/Victoroide/axiom-engine/internal/config"
@@ -37,21 +38,40 @@ func main() {
 	}
 }
 
+const usage = `usage: axiom-server [command]
+
+Without a command, axiom-server serves the HTTP API.
+
+commands:
+  healthcheck     probe the HTTP API on this host and exit
+  mcp             serve the MCP tools over stdio
+  mcp-http        serve the MCP tools over protected HTTP
+  validate-graph  check the graph file given as argument
+  help            print this text
+`
+
 func run(args []string, stdout io.Writer) error {
-	if len(args) > 0 {
-		switch args[0] {
-		case "validate-graph":
-			return runValidateGraph(args[1:], stdout)
-		case "mcp":
-			return runMCP(args[1:])
-		case "mcp-http":
-			return runMCPHTTP(args[1:], stdout)
-		case "healthcheck":
+	if len(args) == 0 {
+		return runHTTP(args, stdout)
+	}
+	switch args[0] {
+	case "help", "-h", "--help":
+		_, err := io.WriteString(stdout, usage)
+		return err
+	case "validate-graph":
+		return runValidateGraph(args[1:], stdout)
+	case "mcp":
+		return runMCP(args[1:])
+	case "mcp-http":
+		return runMCPHTTP(args[1:], stdout)
+	case "healthcheck":
+		if len(args) == 1 {
 			return runHTTP(args, stdout)
 		}
 	}
-
-	return runHTTP(args, stdout)
+	err := fmt.Errorf("unknown command %q", strings.Join(args, " "))
+	_, _ = fmt.Fprintf(os.Stderr, "axiom-server: %v\n\n%s", err, usage)
+	return err
 }
 
 func runHTTP(args []string, stdout io.Writer) (err error) {
@@ -77,10 +97,7 @@ func runHTTP(args []string, stdout io.Writer) (err error) {
 	}
 	level.Set(cfg.LogLevel)
 	if len(args) > 0 {
-		if len(args) == 1 && args[0] == "healthcheck" {
-			return server.Healthcheck(context.Background(), cfg.Port)
-		}
-		return fmt.Errorf("usage: axiom-server [healthcheck]")
+		return server.Healthcheck(context.Background(), cfg.Port)
 	}
 	traces, err := prepareTracing(cfg, logger)
 	if err != nil {

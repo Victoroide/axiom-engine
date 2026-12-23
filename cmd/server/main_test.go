@@ -55,6 +55,7 @@ func TestRunLogsAuthModeConflictAsJSON(t *testing.T) {
 func testRunLogsErrorAsJSON(t *testing.T, key, value, want string) {
 	t.Helper()
 	if os.Getenv("AXIOM_ERROR_TEST") == "1" {
+		os.Args = os.Args[:1] // The test flags are not commands.
 		main()
 		return
 	}
@@ -118,7 +119,7 @@ func TestRunRejectsInvalidRetrySettings(t *testing.T) {
 			t.Setenv("AWS_MAX_ATTEMPTS", "3")
 			t.Setenv("AWS_RETRY_MODE", "standard")
 			t.Setenv(tc.key, tc.value)
-			if err := run([]string{"unexpected"}, io.Discard); err == nil || !strings.Contains(err.Error(), tc.key+" must be") {
+			if err := run([]string{"healthcheck"}, io.Discard); err == nil || !strings.Contains(err.Error(), tc.key+" must be") {
 				t.Fatalf("expected retry configuration error before startup, got %v", err)
 			}
 		})
@@ -140,8 +141,9 @@ func TestRunAcceptsRetrySettings(t *testing.T) {
 					}
 				}
 			}
-			if err := run([]string{"unexpected"}, io.Discard); err == nil || err.Error() != "usage: axiom-server [healthcheck]" {
-				t.Fatalf("expected argument validation after configuration, got %v", err)
+			t.Setenv("PORT", freePort(t))
+			if err := run([]string{"healthcheck"}, io.Discard); err == nil || !strings.HasPrefix(err.Error(), "healthcheck:") {
+				t.Fatalf("expected the probe to run after configuration, got %v", err)
 			}
 		})
 	}
@@ -472,7 +474,7 @@ func TestRunRejectsInvalidBAMLLog(t *testing.T) {
 			t.Setenv("AWS_RETRY_MODE", "standard")
 			t.Setenv("BAML_LOG", value)
 			var output bytes.Buffer
-			err := run([]string{"unexpected"}, &output)
+			err := run([]string{"healthcheck"}, &output)
 			const want = "BAML_LOG must be off, error, warn, warning, info, debug or trace"
 			if err == nil || err.Error() != want {
 				t.Fatalf("expected logging configuration error before startup, got %v", err)
@@ -495,7 +497,8 @@ func TestOtherProvidersIgnoreAWSSettings(t *testing.T) {
 	t.Setenv("LLM_PROVIDER", "ollama")
 	t.Setenv("LLM_MODEL", "local-planner")
 	t.Setenv("AWS_MAX_ATTEMPTS", "invalid")
-	if err := run([]string{"unexpected"}, io.Discard); err == nil || err.Error() != "usage: axiom-server [healthcheck]" {
+	t.Setenv("PORT", freePort(t))
+	if err := run([]string{"healthcheck"}, io.Discard); err == nil || !strings.HasPrefix(err.Error(), "healthcheck:") {
 		t.Fatalf("startup error=%v", err)
 	}
 	cfg, err := config.Load(os.Getenv)
@@ -516,7 +519,7 @@ func TestLangSmithStartupDoesNotLogKey(t *testing.T) {
 	t.Setenv("LANGSMITH_API_KEY", "private-observability-key")
 	t.Setenv("LANGSMITH_ENDPOINT", "http://remote.example.com")
 	var output bytes.Buffer
-	err := run([]string{"unexpected"}, &output)
+	err := run([]string{"healthcheck"}, &output)
 	if err == nil || !strings.Contains(err.Error(), "LANGSMITH_ENDPOINT") {
 		t.Fatalf("error=%v", err)
 	}
