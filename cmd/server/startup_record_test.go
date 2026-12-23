@@ -56,7 +56,7 @@ func TestStdioStartupRecordHasOnlyStdioSettings(t *testing.T) {
 	}
 	line, _, _ := strings.Cut(stderr.String(), "\n")
 	want := []string{
-		"time", "level", "msg", "llm_provider", "llm_model", "request_timeout", "llm_timeout",
+		"time", "level", "msg", "version", "llm_provider", "llm_model", "request_timeout", "llm_timeout",
 		"llm_queue_timeout", "shutdown_timeout", "llm_max_concurrency", "llm_max_output_tokens", "max_failed_topics",
 		"graph_source", "graph_tuples", "baml_version", "aws_region_source",
 	}
@@ -70,13 +70,36 @@ func TestHTTPStartupRecordKeepsItsFields(t *testing.T) {
 	var output bytes.Buffer
 	logStartup(slog.New(slog.NewJSONHandler(&output, nil)), cfg, graph.NewInMemoryGraph(), os.Getenv, os.ReadFile)
 	want := []string{
-		"time", "level", "msg", "port", "auth", "llm_provider", "llm_model", "swagger_enabled", "metrics_enabled",
+		"time", "level", "msg", "version", "port", "auth", "llm_provider", "llm_model", "swagger_enabled", "metrics_enabled",
 		"rate_limit_max", "rate_limit_window", "request_timeout", "llm_timeout", "llm_queue_timeout",
 		"shutdown_timeout", "shutdown_drain_delay", "llm_max_concurrency", "llm_max_output_tokens", "max_failed_topics",
 		"cors_origins_count", "trusted_proxies_count", "graph_source", "graph_tuples", "baml_version", "aws_region_source",
 	}
 	if got := recordKeys(t, strings.TrimSpace(output.String())); !slices.Equal(got, want) {
 		t.Fatalf("startup record fields\n got %v\nwant %v", got, want)
+	}
+}
+
+// Every command that writes the startup record names the version that runs.
+func TestStartupRecordsNameTheVersion(t *testing.T) {
+	old := releaseVersion
+	t.Cleanup(func() { releaseVersion = old })
+	for _, tc := range []struct {
+		name, release, want string
+	}{{"release", "v9.9.9", "v9.9.9"}, {"build without a release version", "", buildVersion()}} {
+		releaseVersion = tc.release
+		for name, command := range map[string]startupCommand{"http": startupHTTP, "mcp": startupStdio, "mcp-http": startupRemote} {
+			var output bytes.Buffer
+			cfg := config.Config{LLM: config.LLM{Provider: "ollama", Model: "local"}, RateLimitWindow: time.Second}
+			logStartupRecord(slog.New(slog.NewJSONHandler(&output, nil)), cfg, graph.NewInMemoryGraph(), os.Getenv, os.ReadFile, command)
+			var record map[string]any
+			if err := json.Unmarshal(bytes.TrimSpace(output.Bytes()), &record); err != nil {
+				t.Fatal(err)
+			}
+			if record["version"] != tc.want || tc.want == "" {
+				t.Errorf("%s, %s: version = %v, want %q", tc.name, name, record["version"], tc.want)
+			}
+		}
 	}
 }
 
@@ -131,7 +154,7 @@ func TestMCPHTTPStartupRecordHasOnlyItsSettings(t *testing.T) {
 	want := []string{
 		"auth", "aws_region_source", "baml_version", "graph_source", "graph_tuples", "level", "llm_max_concurrency", "llm_max_output_tokens", "llm_model",
 		"llm_provider", "llm_queue_timeout", "llm_timeout", "max_failed_topics", "metrics_enabled", "msg", "rate_limit_max",
-		"rate_limit_window", "request_timeout", "shutdown_timeout", "time", "trusted_proxies_count",
+		"rate_limit_window", "request_timeout", "shutdown_timeout", "time", "trusted_proxies_count", "version",
 	}
 	if !slices.Equal(got, want) {
 		t.Fatalf("startup record fields\n got %v\nwant %v", got, want)

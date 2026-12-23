@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- `axiom-server version` prints the version of the build on one line and exits with 0, and so does `axiom-server --version`. It reads no `AXIOM_` or provider setting, but like every command it loads the native BAML library first, so from an archive set the two `BAML_LIBRARY_*` variables before. The record `server.started` of `axiom-server`, `axiom-server mcp` and `axiom-server mcp-http` has the same value in the new field `version`. It is the version that MCP clients already see: the release, a version with the commit for a build from an untagged commit, or `dev` without version data, as in an image that Docker Compose builds from the source. See [Log format](docs/deployment.md#log-format).
+
 ### Fixed
 
 - `axiom-server mcp-http` now writes `mcp.access` for the requests that are still open when `SHUTDOWN_TIMEOUT` ends, for example of a client that reads a large answer slowly. Before, the process could end first, and the record was missing. For this it waits up to one second after it closed their connections. `HTTP_LISTENER=net-http` does the same for a plan stream whose client stopped reading. `SHUTDOWN_TIMEOUT + 5` seconds as the stop timeout of the container is still enough. See [Remote MCP endpoint](docs/deployment.md#remote-mcp-endpoint).

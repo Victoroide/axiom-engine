@@ -48,6 +48,7 @@ commands:
   mcp             serve the MCP tools over stdio
   mcp-http        serve the MCP tools over protected HTTP
   validate-graph  check the graph file given as argument
+  version         print the version of this build and exit
   help            print this text
 `
 
@@ -59,6 +60,11 @@ func run(args []string, stdout io.Writer) error {
 	case "help", "-h", "--help":
 		_, err := io.WriteString(stdout, usage)
 		return err
+	case "version", "--version":
+		if len(args) == 1 {
+			_, err := fmt.Fprintln(stdout, buildVersion())
+			return err
+		}
 	case "validate-graph":
 		return runValidateGraph(args[1:], stdout)
 	case "mcp":
@@ -200,6 +206,7 @@ func logStartupRecord(logger *slog.Logger, cfg config.Config, g *graph.InMemoryG
 		}
 	}
 	logger.Info("server.started", slices.Concat(
+		[]any{"version", buildVersion()},
 		httpOnly("port", cfg.Port), network("auth", auth),
 		[]any{"llm_provider", cfg.LLM.Provider, "llm_model", cfg.LLM.Model},
 		httpOnly("swagger_enabled", cfg.SwaggerEnabled),
