@@ -10,6 +10,7 @@ import (
 	"net/http"
 	"net/netip"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -39,6 +40,10 @@ import (
 )
 
 var clientRequestIDPattern = regexp.MustCompile(`^[A-Za-z0-9._:-]{1,128}$`)
+
+// exposedHeaders lets pages of allowed origins read what the API reference tells
+// clients to use. The HTTP API and mcp-http both send these headers.
+var exposedHeaders = []string{"X-Request-ID", "Retry-After", "WWW-Authenticate", "X-RateLimit-Limit", "X-RateLimit-Remaining", "X-RateLimit-Reset"}
 
 var errRecoveredPanic = errors.New("route handler panicked")
 
@@ -252,7 +257,7 @@ func useMiddleware(app *fiber.App, cfg config.Config, logger *slog.Logger, error
 	}}))
 	app.Use(helmet.New(securityHeaders))
 	if len(cfg.CORSAllowedOrigins) > 0 {
-		app.Use(cors.New(cors.Config{AllowOrigins: cfg.CORSAllowedOrigins, AllowMethods: []string{"GET", "POST", "HEAD", "OPTIONS"}, AllowHeaders: []string{"Origin", "Content-Type", "Accept", "Authorization", "X-Internal-Token", "X-Request-ID", "Idempotency-Key"}, ExposeHeaders: []string{"X-Request-ID", "Idempotent-Replayed"}, MaxAge: 3600}))
+		app.Use(cors.New(cors.Config{AllowOrigins: cfg.CORSAllowedOrigins, AllowMethods: []string{"GET", "POST", "HEAD", "OPTIONS"}, AllowHeaders: []string{"Origin", "Content-Type", "Accept", "Authorization", "X-Internal-Token", "X-Request-ID", "Idempotency-Key"}, ExposeHeaders: slices.Concat(exposedHeaders, []string{"Idempotent-Replayed"}), MaxAge: 3600}))
 	}
 }
 

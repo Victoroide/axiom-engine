@@ -80,7 +80,7 @@ Any other method or tool name, including `subscriptions/listen`, is refused with
 
 A request without an `Origin` header, as a native client sends, is allowed. A supplied `Origin` must be a single value matching an entry of `MCP_ALLOWED_ORIGINS` (see [Remote MCP endpoint](configuration.md#remote-mcp-endpoint)). Any other `Origin` receives HTTP 403 before authentication, including requests for metadata.
 
-The listener, protocol handler, and SDK enforce the same origin list, and allowed origins receive CORS response headers. A CORS preflight (`OPTIONS` with `Access-Control-Request-Method`) from an allowed origin returns HTTP 204 with the permitted method and headers and cannot invoke a tool.
+The listener, protocol handler, and SDK enforce the same origin list, and allowed origins receive CORS response headers. A page of such an origin can read `X-Request-ID`, `Retry-After`, `WWW-Authenticate` and the three `X-RateLimit-*` headers. A CORS preflight (`OPTIONS` with `Access-Control-Request-Method`) from an allowed origin returns HTTP 204 with the permitted method and headers and cannot invoke a tool.
 
 The `Host` header must name the public authority. Forwarded host, scheme, and identity headers are ignored. A TLS-terminating proxy can relay to the TLS listener when it sends the expected `Host`.
 

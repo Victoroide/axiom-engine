@@ -25,11 +25,12 @@ const (
 	// unmatchedRoute names every request that reached neither path.
 	unmatchedRoute    = "unmatched"
 	mcpAllowedHeaders = "Authorization, Content-Type, Accept, Mcp-Protocol-Version, Mcp-Method, Mcp-Name"
-	mcpExposedHeaders = "WWW-Authenticate, Retry-After"
 	// mcpAnswerGrace is how much longer a request lasts than the tool call in it,
 	// so that a call that reached REQUEST_TIMEOUT can still be answered.
 	mcpAnswerGrace = time.Second
 )
+
+var mcpExposedHeaders = strings.Join(exposedHeaders, ", ")
 
 // MCPHTTP serves the protected remote MCP endpoint and its resource metadata.
 // It is a separate listener from the HTTP API and shares only the verified
