@@ -199,7 +199,7 @@ func (m *MCPHTTP) serveHTTP(rw http.ResponseWriter, r *http.Request) {
 			m.preflight(w, http.MethodPost)
 			return
 		}
-		r = r.WithContext(context.WithValue(r.Context(), mcpRequestKey{}, info))
+		r = r.WithContext(context.WithValue(telemetry.WithRequestID(r.Context(), id), mcpRequestKey{}, info))
 		m.endpoint.ServeHTTP(w, r)
 	case config.MCPMetadataPath:
 		route = "metadata"

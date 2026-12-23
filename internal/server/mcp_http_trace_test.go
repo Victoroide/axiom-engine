@@ -2,15 +2,100 @@ package server
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 
 	"go.opentelemetry.io/otel"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
+
+	"github.com/Victoroide/axiom-engine/internal/domain"
+	"github.com/Victoroide/axiom-engine/internal/service"
 )
+
+// The ID in the answer finds every record and every span of a failed call.
+func TestMCPHTTPUsesOneRequestID(t *testing.T) {
+	fx := newMCPFixture(t)
+	token := fx.issuer.token(t, mcpPublicURL, privateID, callerID, allScopes)
+	for record, planner := range map[string]fakePlanner{
+		"planner.failed": func(context.Context, service.TopicRequest) ([]domain.PlanItem, error) {
+			return nil, service.ErrUpstreamRejected
+		},
+		"stage.validation": func(context.Context, service.TopicRequest) ([]domain.PlanItem, error) { return nil, nil },
+		"planner.panic":    func(context.Context, service.TopicRequest) ([]domain.PlanItem, error) { panic("test") },
+	} {
+		t.Run(record, func(t *testing.T) {
+			recorder := recordSpans(t)
+			i := fx.start(t, mcpOptions{settings: map[string]string{"TRACING_ENABLED": "true"}, planner: &mcpPlanner{next: planner}})
+			const chosen = "chosen-by-the-client"
+			reply := toolCall(t, i, token, "generate_study_plan", planArgs, setHeader("X-Request-ID", chosen))
+			id := reply.Header.Get("X-Request-ID")
+			if id == "" || id == chosen || !strings.Contains(reply.Body, `"isError":true`) {
+				t.Fatalf("request ID = %q, body = %s", id, reply.Body)
+			}
+			i.waitRecords(t, "mcp.access", 1)
+			var messages []string
+			for line := range strings.Lines(i.logs.String()) {
+				var entry map[string]any
+				if err := json.Unmarshal([]byte(line), &entry); err != nil {
+					t.Fatal(err)
+				}
+				if got, found := entry["request_id"]; found {
+					messages = append(messages, fmt.Sprint(entry["msg"]))
+					if got != id {
+						t.Errorf("%s has the ID %v, the answer %s", entry["msg"], got, id)
+					}
+				}
+			}
+			if want := []string{record, "mcp.tool", "mcp.access"}; !slices.Equal(messages, want) {
+				t.Errorf("records with a request ID = %v, want %v", messages, want)
+			}
+			spans := recorder.Ended()
+			if len(spans) == 0 {
+				t.Fatal("the call has no spans")
+			}
+			for _, span := range spans {
+				var got string
+				for _, attr := range span.Attributes() {
+					if attr.Key == "request_id" {
+						got = attr.Value.AsString()
+					}
+				}
+				if got != id {
+					t.Errorf("span %s has the ID %q, the answer %s", span.Name(), got, id)
+				}
+			}
+		})
+	}
+}
+
+// Calls of one client do not share an ID, also when they share a connection.
+func TestMCPHTTPRequestIDsDiffer(t *testing.T) {
+	recordSpans(t)
+	fx := newMCPFixture(t)
+	i := fx.start(t, mcpOptions{settings: map[string]string{"TRACING_ENABLED": "true"}})
+	token := fx.issuer.token(t, mcpPublicURL, privateID, callerID, allScopes)
+	want := make([]string, 2)
+	for n := range want {
+		want[n] = toolCall(t, i, token, "generate_study_plan", planArgs).Header.Get("X-Request-ID")
+	}
+	if want[0] == "" || want[0] == want[1] {
+		t.Fatalf("request IDs = %q, want two different ones", want)
+	}
+	for _, record := range []string{"mcp.tool", "mcp.access"} {
+		var got []string
+		for _, entry := range i.waitRecords(t, record, len(want)) {
+			got = append(got, fmt.Sprint(entry["request_id"]))
+		}
+		if !slices.Equal(got, want) {
+			t.Errorf("%s has the IDs %q, the answers %q", record, got, want)
+		}
+	}
+}
 
 func TestMCPHTTPTracesContainNoIdentityOrTokens(t *testing.T) {
 	exporter := tracetest.NewInMemoryExporter()
