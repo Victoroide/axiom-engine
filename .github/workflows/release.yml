@@ -423,7 +423,12 @@ jobs:
           CANDIDATE: ${{ env.REGISTRY_IMAGE }}:${{ github.sha }}-${{ matrix.arch }}
           DIGEST: ${{ steps.build.outputs.digest }}
         run: |
-          docker push "$CANDIDATE"
+          # The registry sometimes breaks off an upload. A repeated push sends only the missing layers.
+          for wait in 15 30 0; do
+            docker push "$CANDIDATE" && break
+            [[ "$wait" != 0 ]] || exit 1
+            sleep "$wait"
+          done
           docker image inspect "$CANDIDATE" --format '{{range .RepoDigests}}{{println .}}{{end}}' |
             grep -Fx "$REGISTRY_IMAGE@$DIGEST"
       - name: Verify native inventory from the registry by digest

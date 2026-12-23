@@ -76,6 +76,7 @@ func TestReleaseStepsUseTheVerifiedArtifacts(t *testing.T) {
 const (
 	fakeCosign    = "#!/bin/sh\nprintf 'cosign %s\\n' \"$*\" >> \"$GH_LOG\"\n"
 	fakeSha256sum = "#!/bin/sh\nexec shasum -a 256 \"$@\"\n"
+	fakeSleep     = "#!/bin/sh\nprintf 'sleep %s\\n' \"$*\" >> \"$GH_LOG\"\n"
 )
 
 // signingStep runs a step in a directory that holds one archive and its checksums.
@@ -83,7 +84,7 @@ func signingStep(t *testing.T, run string, env ...string) ([]string, error) {
 	t.Helper()
 	dir := t.TempDir()
 	for name, body := range map[string]string{
-		"gh.log": "", "a.tar.gz": "x", "docker": fakeDocker, "cosign": fakeCosign, "sha256sum": fakeSha256sum,
+		"gh.log": "", "a.tar.gz": "x", "docker": fakeDocker, "cosign": fakeCosign, "sha256sum": fakeSha256sum, "sleep": fakeSleep,
 		// The digest of the one letter in a.tar.gz.
 		"checksums.txt": "2d711642b726b04401627ca9fbac32f5c8530fb1903cc4db02258717921a4881  a.tar.gz\n",
 	} {
@@ -130,6 +131,14 @@ func TestReleaseStepsSignAndCompare(t *testing.T) {
 	}
 	if _, err := signingStep(t, push, "DOCKER_IMAGE_DIGEST=sha256:0"); err == nil {
 		t.Error("a pushed digest that differs from the built one must stop the step")
+	}
+	const pushed = "docker push example.invalid/engine:candidate"
+	calls, err := signingStep(t, push, "DOCKER_IMAGE_DIGEST="+releaseDigest, "DOCKER_PUSH_FAILURES=2")
+	if err != nil || len(calls) != 6 || !slices.Equal(calls[:5], []string{pushed, "sleep 15", pushed, "sleep 30", pushed}) {
+		t.Errorf("two broken pushes: err=%v calls=%q", err, calls)
+	}
+	if calls, err := signingStep(t, push, "DOCKER_IMAGE_DIGEST="+releaseDigest, "DOCKER_PUSH_FAILURES=3"); err == nil || len(calls) != 5 {
+		t.Errorf("the third broken push must stop the step: err=%v calls=%q", err, calls)
 	}
 }
 
