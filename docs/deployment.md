@@ -419,7 +419,9 @@ The archive launcher and image entrypoint start the service directly. Diagnostic
 
 1. See which version runs: `version` in the record [`server.started`](#log-format), or `axiom-server version`. Versions up to 0.6.0 have neither, so look at the image tag or the name of the archive. An image that Compose built shows `dev`: run `git describe --tags` in the clone.
 
-2. In the [changelog](../CHANGELOG.md), read **Upgrade considerations** of every version after yours, up to the new one. Not every version has them.
+2. In the [changelog](../CHANGELOG.md), read **Upgrade considerations** of every version after yours, up to the new one. Start with the oldest.
+   - Not every version has them, and some actions stand only under **Changed** or **Fixed**. The notes of 0.6.0, for example, say there what to check in a copy of `.env.example`.
+   - A test that compares the whole MCP tool list needs only the list of the version you end with; you can skip the notes about the tool list of the versions in between.
 
 3. With `GRAPH_FILE`, run [`validate-graph`](knowledge-graph.md#validating-a-curriculum) of the new version on your file. With Compose, first check out the tag of the new version, then run `docker compose run --rm --build axiom-engine validate-graph <path in the container>`. Without `--build`, the old image checks the file.
 
@@ -434,7 +436,7 @@ The archive launcher and image entrypoint start the service directly. Diagnostic
 
 6. Stop the trial, then the old version, and start the new one on the usual port. With Compose, `docker compose up -d` does the last two. Requests fail between the stop and the start. Stop a container with `docker stop`, not `docker rm -f`, so that running plans can finish. Keep the old archive or image.
 
-To go back, stop the new version and start the old one. With Compose, check out the old tag and run `docker compose up -d --build`. The old version ignores settings that it does not know. With `REDIS_URL`, read the warning in [Upgrade and rollback](#upgrade-and-rollback) first.
+To go back, stop the new version and start the old one. Before that, with `REDIS_URL` read the warning in [Upgrade and rollback](#upgrade-and-rollback), and if the curriculum has [approved links](knowledge-graph.md#approved-links), put back the file without them: a version before 0.9.0 does not start with such a file (see [Curriculum rollout](operations.md#curriculum-rollout)). With Compose, check out the old tag and run `docker compose up -d --build`. The old version ignores settings that it does not know.
 
 ## Operating notes
 
@@ -731,7 +733,11 @@ Planner permits and circuit breakers are process-local with shared Redis. See th
 
 #### Upgrade and rollback
 
-Upgrade Redis-backed replicas together so every replica serving traffic can read the new replay record format. Upgraded replicas can replay earlier records for the remainder of their original TTL.
+Versions 0.2.0 to 0.9.0 read and write the same plan records, so you can upgrade replicas that share Redis one after the other. This was tried with 0.5.0, 0.7.0 and 0.8.0 beside 0.9.0: requests with one `Idempotency-Key` to both versions gave one plan, and both replayed it. For 0.2.0 to 0.4.0 it follows from the code that stores and reads the records, which has the same format (`plan-v1`) in all of them.
+
+Upgrade these replicas together:
+- Replicas of 0.1.1 or earlier, for the reason in the warning below. Upgraded replicas can still replay the records that these replicas wrote, until the TTL of each record ends.
+- `mcp-http` replicas, if the new version adds an argument to a tool, as 0.9.0 does. See [New fields after an upgrade](mcp.md#new-fields-after-an-upgrade).
 
 Versions up to 0.4.0 use other keys for the IP rate limit. While they run beside a later version, each group counts for itself, so an address can get up to twice `RATE_LIMIT_MAX` requests through in a window. The old keys expire by themselves.
 
