@@ -25,6 +25,7 @@ func FuzzOutputPolicy(f *testing.F) {
 	f.Add("https://example.com", "\xff\u2066\u200d\u2069", "\u200c\u202e\u200d\t", "video", "visual", uint8(1))
 	f.Add("https://example.com", "e"+strings.Repeat("\u0301", 200), strings.Repeat("x", 998)+"👩\u200d💻", "video", "visual", uint8(1))
 	f.Add("https://example.com", strings.Repeat("x", 198)+"\u0d4e b", strings.Repeat("x", 998)+"ب\u200cت", "video", "visual", uint8(1))
+	f.Add("https://example.com/AC%2FDC é#a%2Fb é", "Title", "Text", "video", "visual", uint8(1))
 	f.Fuzz(func(t *testing.T, rawURL, title, explanation, kind, profile string, count uint8) {
 		resources := make([]domain.Resource, int(count%8))
 		for i := range resources {
@@ -51,6 +52,10 @@ func FuzzOutputPolicy(f *testing.F) {
 			u, err := url.Parse(resource.URL)
 			if err != nil || !u.IsAbs() || u.Hostname() == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") || utf8.RuneCountInString(resource.URL) > 2048 {
 				t.Fatalf("invalid resource URL %q: %v", resource.URL, err)
+			}
+			// An encoded slash that is decoded, or the reverse, makes another address.
+			if strings.Count(resource.URL, "/") != strings.Count(rawURL, "/") {
+				t.Fatalf("resource URL %q became the address %q", rawURL, resource.URL)
 			}
 			checkOutputText(t, resource.Title, maxResourceTitleRunes, false)
 			displayResource := display[0].Resources[i]

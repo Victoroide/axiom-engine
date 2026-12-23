@@ -125,6 +125,8 @@ func TestOutputURLIsNormalized(t *testing.T) {
 		{"https://example.com/?q='onmouseover='alert(1)", "https://example.com/?q=%27onmouseover=%27alert(1)"},
 		{"https://example.com/%2freader's-guide", "https://example.com/%2freader%27s-guide"},
 		{"https://example.com/reader%27s-guide?q=%27", "https://example.com/reader%27s-guide?q=%27"},
+		{"https://example.com/AC%2FDC é?a=%2F é", "https://example.com/AC%2FDC%20%C3%A9?a=%2F%20%C3%A9"},
+		{"https://example.com/#:~:text=a%2Cb é,c", "https://example.com/#:~:text=a%2Cb%20%C3%A9,c"},
 		{"https://example.com/?q=hello world&text=é", "https://example.com/?q=hello%20world&text=%C3%A9"},
 		{"https://example.com/?q=AZaz09-._~!$&'()*+,;=:@/?%2f%3C", "https://example.com/?q=AZaz09-._~!$&%27()*+,;=:@/?%2f%3C"},
 		{"https://example.com/?q=%x%2%", "https://example.com/?q=%25x%252%25"},
