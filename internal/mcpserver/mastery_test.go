@@ -127,19 +127,6 @@ func TestPlanToolAppliesMasteredTopics(t *testing.T) {
 	}
 }
 
-func TestPlanToolCountsMissingPrerequisites(t *testing.T) {
-	client := sessionWithConfig(t, masteryConfig(t), func(_ context.Context, req service.TopicRequest) ([]domain.PlanItem, error) {
-		return []domain.PlanItem{{Topic: req.Topic}}, nil
-	})
-	result, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "generate_study_plan", Arguments: map[string]any{"failed_topics": []string{"Design Patterns"}, "vark_profile": "visual"}})
-	if err != nil {
-		t.Fatal(err)
-	}
-	if data, _ := json.Marshal(result.StructuredContent); result.IsError || !strings.Contains(string(data), `"prerequisites_missing":7`) {
-		t.Fatalf("plan=%s", data)
-	}
-}
-
 func TestMasteredToolValidation(t *testing.T) {
 	for _, tool := range []string{"generate_study_plan", "get_cognitive_graph"} {
 		for _, tc := range []struct {

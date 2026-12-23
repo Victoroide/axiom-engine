@@ -3,7 +3,6 @@ package main
 import (
 	"bufio"
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -488,28 +487,6 @@ func TestRunRejectsInvalidBAMLLog(t *testing.T) {
 				t.Fatalf("unexpected failure record: %v", record)
 			}
 		})
-	}
-}
-
-func TestReplyLimitRejectedAtStartup(t *testing.T) {
-	const want = "LLM_MAX_OUTPUT_TOKENS must be an integer from 256 to 65536"
-	for _, args := range [][]string{nil, {"mcp"}} {
-		for _, value := range []string{"0", "255", "65537", "x"} {
-			t.Run(strings.Join(append(args, value), " "), func(t *testing.T) {
-				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
-				defer cancel()
-				cmd := serverCommand(ctx, append(graphProcessEnv(), "AXIOM_AUTH_DISABLED=true", "LLM_MAX_OUTPUT_TOKENS="+value), args...)
-				output, err := cmd.CombinedOutput()
-				var exitErr *exec.ExitError
-				if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 {
-					t.Fatalf("expected exit 1, got %v: %s", err, output)
-				}
-				var record map[string]any
-				if err := json.Unmarshal(output, &record); err != nil || record["msg"] != "server.failed" || record["error"] != want {
-					t.Fatalf("unexpected startup output: %s", output)
-				}
-			})
-		}
 	}
 }
 

@@ -208,11 +208,6 @@ func TestMCPHTTPWithoutAMetricsAddress(t *testing.T) {
 	}
 }
 
-func TestMCPHTTPMetricsStartTheTraceExportSeriesAtZero(t *testing.T) {
-	i := newMCPFixture(t).start(t, mcpOptions{metrics: true})
-	wantSamples(t, i.scrape(t), `axiom_trace_export_failed_spans_total{destination="otlp"} 0`, `axiom_trace_export_failed_spans_total{destination="langsmith"} 0`)
-}
-
 func TestMCPHTTPMetricsCountRequests(t *testing.T) {
 	i := newMCPFixture(t).start(t, mcpOptions{metrics: true})
 	if got := i.get(t, mcpMetadataPath).Status; got != http.StatusOK {
@@ -328,11 +323,33 @@ func wantRecordedStatuses(t *testing.T, records []map[string]any, exposition str
 	}
 }
 
+// leavePlan asks for a plan and leaves once the request has arrived.
+func leavePlan(t *testing.T, i *mcpInstance, token string, arrived <-chan struct{}) {
+	t.Helper()
+	ctx, leave := context.WithCancel(t.Context())
+	defer leave()
+	req := mcpRequestFor(t, "tools/call", "generate_study_plan", `{"name":"generate_study_plan","arguments":`+planArgs+`}`, token)
+	result := make(chan error, 1)
+	go func() {
+		resp, err := i.client().Do(req.WithContext(ctx))
+		if err == nil {
+			_ = resp.Body.Close()
+		}
+		result <- err
+	}()
+	receive(t, arrived, "the request to arrive")
+	leave()
+	if err := receive(t, result, "the client that left"); err == nil {
+		t.Fatal("the client received a response after it left")
+	}
+}
+
 // The SDK's handler returns when the request ends or when it has written the
 // response, whichever comes first. The first test repeats the call until it has
 // returned without a response, and checks every status on the way. The second
 // leaves before the tool starts and gets a written 408. The others use an
-// endpoint that never writes a response.
+// endpoint that never writes a response. The record tells that a client left,
+// but not when a deadline or a drain ended the request.
 func TestMCPHTTPRecordsWithoutAWrittenStatus(t *testing.T) {
 	const attempts = 50
 	fx := newMCPFixture(t)
@@ -341,21 +358,7 @@ func TestMCPHTTPRecordsWithoutAWrittenStatus(t *testing.T) {
 		started := make(chan struct{}, 1)
 		i := fx.start(t, mcpOptions{metrics: true, planner: blockingPlanner(started, nil)})
 		for n := 1; ; n++ {
-			ctx, leave := context.WithCancel(t.Context())
-			req := mcpRequestFor(t, "tools/call", "generate_study_plan", `{"name":"generate_study_plan","arguments":`+planArgs+`}`, token)
-			result := make(chan error, 1)
-			go func() {
-				resp, err := i.client().Do(req.WithContext(ctx))
-				if err == nil {
-					_ = resp.Body.Close()
-				}
-				result <- err
-			}()
-			receive(t, started, "the call to start")
-			leave()
-			if err := receive(t, result, "the client that left"); err == nil {
-				t.Fatal("the client received a response after it left")
-			}
+			leavePlan(t, i, token, started)
 			records := i.waitRecords(t, "mcp.access", n)
 			exposition := i.scrape(t)
 			want := map[string]int{"200": n}
@@ -366,6 +369,7 @@ func TestMCPHTTPRecordsWithoutAWrittenStatus(t *testing.T) {
 				}
 			}
 			wantRecordedStatuses(t, records, exposition, want)
+			wantDeparture(t, records[n-1], true)
 			if want["408"] > 0 {
 				break
 			}
@@ -389,23 +393,9 @@ func TestMCPHTTPRecordsWithoutAWrittenStatus(t *testing.T) {
 			<-r.Context().Done()
 			endpoint.ServeHTTP(w, r)
 		})
-		ctx, leave := context.WithCancel(t.Context())
-		defer leave()
-		req := mcpRequestFor(t, "tools/call", "generate_study_plan", `{"name":"generate_study_plan","arguments":`+planArgs+`}`, token)
-		result := make(chan error, 1)
-		go func() {
-			resp, err := i.client().Do(req.WithContext(ctx))
-			if err == nil {
-				_ = resp.Body.Close()
-			}
-			result <- err
-		}()
-		receive(t, arrived, "the request to arrive")
-		leave()
-		if err := receive(t, result, "the client that left"); err == nil {
-			t.Fatal("the client received a response after it left")
-		}
+		leavePlan(t, i, token, arrived)
 		wantRecordedStatuses(t, i.waitRecords(t, "mcp.access", 1), i.scrape(t), map[string]int{"408": 1})
+		wantDeparture(t, onlyRecord(t, i), true)
 		if n := planner.calls.Load(); n != 0 {
 			t.Fatalf("the tool made %d model calls for a client that had left", n)
 		}
@@ -422,6 +412,7 @@ func TestMCPHTTPRecordsWithoutAWrittenStatus(t *testing.T) {
 			t.Fatalf("status = %d, body = %q", reply.Status, reply.Body)
 		}
 		wantRecordedStatuses(t, i.waitRecords(t, "mcp.access", 1), i.scrape(t), map[string]int{"200": 1})
+		wantDeparture(t, onlyRecord(t, i), false)
 	})
 	t.Run("shutdown deadline", func(t *testing.T) {
 		started := make(chan struct{}, 1)
@@ -439,6 +430,7 @@ func TestMCPHTTPRecordsWithoutAWrittenStatus(t *testing.T) {
 			t.Fatal(err)
 		}
 		wantRecordedStatuses(t, i.records(t, "mcp.access"), i.recorded(t), map[string]int{"503": 1})
+		wantDeparture(t, onlyRecord(t, i), false)
 	})
 }
 

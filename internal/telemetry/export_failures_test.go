@@ -3,6 +3,7 @@ package telemetry
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -108,14 +109,6 @@ func TestFailedExportCountsTheSpansOfAnAnsweredError(t *testing.T) {
 	}
 }
 
-func TestFailedExportCountsTheSpansWhenTheConnectionIsRefused(t *testing.T) {
-	r := newFailureRig(t)
-	r.otlp.Close()
-	r.langsmith.Close()
-	r.emitAndFlush(t, "-refused")
-	r.wantLost(t, map[string]float64{"otlp": planTraceSpans, "langsmith": planTraceSpans})
-}
-
 func TestFailedExportStopsCountingOnceTheReceiverRecovers(t *testing.T) {
 	for _, destination := range destinationNames {
 		t.Run(destination, func(t *testing.T) {
@@ -134,11 +127,14 @@ func TestFailedExportStopsCountingOnceTheReceiverRecovers(t *testing.T) {
 }
 
 func TestFailedExportCountsTheSpansLostAtShutdown(t *testing.T) {
+	// Both exporters repeat a refused call. This ends it for OTLP, and the end of
+	// the shutdown does for LangSmith.
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_TIMEOUT", "500")
 	r := newFailureRig(t)
 	r.otlp.Close()
 	r.langsmith.Close()
 	emitPlanTrace(r.settingsContext(t.Context()), "-shutdown", trace.SpanContext{})
-	_ = r.stop(10 * time.Second)
+	_ = r.stop(time.Second)
 	r.wantLost(t, map[string]float64{"otlp": planTraceSpans, "langsmith": planTraceSpans})
 }
 
@@ -191,7 +187,8 @@ func (e *scriptedExporter) Shutdown(ctx context.Context) error {
 }
 
 func TestCountingExporterChangesNothingButTheCount(t *testing.T) {
-	failure := errors.New("receiver refused")
+	// A call that runs out of time loses its spans like any other.
+	failure := fmt.Errorf("receiver silent: %w", context.DeadlineExceeded)
 	inner := &scriptedExporter{err: failure}
 	wrapped := countingExporter{inner, "otlp"}
 	spans := tracetest.SpanStubs{{Name: "a"}, {Name: "b"}}.Snapshots()

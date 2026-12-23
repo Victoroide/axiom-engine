@@ -67,38 +67,18 @@ func TestCallsWithoutAnIDGetOne(t *testing.T) {
 		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			ids := make(chan string, 2)
-			cs := connect(slog.New(requestIDLog{slog.DiscardHandler, ids}))
-			seen := make([]string, 0, 2)
+			log := &recordedLog{}
+			cs := connect(slog.New(log))
 			for range 2 {
 				result, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "generate_study_plan", Arguments: map[string]any{"failed_topics": []string{"Recursion"}, "vark_profile": "visual"}})
 				if err != nil || !result.IsError {
 					t.Fatalf("result = %+v, error = %v", result, err)
 				}
-				seen = append(seen, <-ids)
 			}
-			if seen[0] == "" || seen[1] == "" || seen[0] == seen[1] {
-				t.Fatalf("request IDs = %q", seen)
+			failures := slices.DeleteFunc(log.seen(), func(record map[string]string) bool { return record["msg"] != "planner.failed" })
+			if len(failures) != 2 || failures[0]["request_id"] == "" || failures[1]["request_id"] == "" || failures[0]["request_id"] == failures[1]["request_id"] {
+				t.Fatalf("records = %v, want two with different request IDs", failures)
 			}
 		})
 	}
-}
-
-// requestIDLog sends on the request ID of each planner.failed record.
-type requestIDLog struct {
-	slog.Handler
-	ids chan<- string
-}
-
-func (h requestIDLog) Enabled(context.Context, slog.Level) bool { return true }
-func (h requestIDLog) Handle(_ context.Context, r slog.Record) error {
-	if r.Message == "planner.failed" {
-		r.Attrs(func(a slog.Attr) bool {
-			if a.Key == "request_id" {
-				h.ids <- a.Value.String()
-			}
-			return true
-		})
-	}
-	return nil
 }

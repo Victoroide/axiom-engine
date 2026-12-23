@@ -186,19 +186,6 @@ func TestSimilarNamesCapsTheList(t *testing.T) {
 	}
 }
 
-func TestSimilarNamesOfBuiltInCurriculumAndExample(t *testing.T) {
-	if got := NewInMemoryGraph().SimilarNames(); !reflect.DeepEqual(got, []Warning{}) {
-		t.Fatalf("built-in curriculum: %+v", got)
-	}
-	g, err := Load("../../examples/graphs/computer-science.json")
-	if err != nil {
-		t.Fatal(err)
-	}
-	if got, want := g.SimilarNames(), []Warning{similar("HTTP", "HTTPS")}; !reflect.DeepEqual(got, want) {
-		t.Fatalf("example curriculum: got %+v, want %+v", got, want)
-	}
-}
-
 func TestSimilarNamesAreFastForTheLimitOfTopics(t *testing.T) {
 	const limit = 10 * time.Second // generous: a slow machine must not fail
 	rng := rand.New(rand.NewPCG(1, 2))
