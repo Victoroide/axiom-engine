@@ -691,13 +691,8 @@ func TestMCPHTTPShutdownClosesLateHTTP2Connections(t *testing.T) {
 	// The listener accepts in order, so it has accepted the first connection too.
 	keptHTTP2Client(t, i, dialMCP(t, i))
 	i.cancel()
-	for {
-		conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", i.addr)
-		if err != nil {
-			break
-		}
-		_ = conn.Close()
-	}
+	receive(t, i.ln.closed, "the listener to close")
+	wantRefused(t, i.addr)
 	time.Sleep(100 * time.Millisecond) // Shutdown has no signal for having asked every connection.
 	keptHTTP2Client(t, i, late)
 	if err := receive(t, i.served, "the listener to stop"); err != nil {

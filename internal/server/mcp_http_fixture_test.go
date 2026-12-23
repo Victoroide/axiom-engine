@@ -247,7 +247,7 @@ type mcpInstance struct {
 	fx      *mcpFixture
 	app     *MCPHTTP
 	addr    string
-	ln      net.Listener
+	ln      watchedListener
 	planner *mcpPlanner
 	logs    *syncBuffer
 	served  chan error
@@ -338,7 +338,7 @@ func (f *mcpFixture) start(t *testing.T, opts mcpOptions) *mcpInstance {
 		opts.withMetrics(metricsLn.Addr().String())
 	}
 	i := f.build(t, opts)
-	i.ln = listenLocal(t)
+	i.ln = watchListener(listenLocal(t))
 	i.addr = i.ln.Addr().String()
 	ctx, cancel := context.WithCancel(context.WithoutCancel(t.Context()))
 	i.cancel = cancel

@@ -152,7 +152,7 @@ func TestShutdownClosesLateHTTP2Connections(t *testing.T) {
 	t.Parallel()
 	cfg := netHTTPWireConfig(t)
 	cfg.ShutdownTimeout = 3 * time.Second
-	addr, stop, done := startWireApp(t, cfg, nil, nil)
+	addr, stop, done, closed := startWatchedWireApp(t, cfg, nil)
 	late := dialKept(t, addr)
 	// The listener accepts in order. With an answer on the second connection it has accepted the first one too.
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://"+string(addr)+"/livez", nil)
@@ -165,13 +165,8 @@ func TestShutdownClosesLateHTTP2Connections(t *testing.T) {
 	}
 	_ = resp.Body.Close()
 	stop()
-	for {
-		conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", string(addr))
-		if err != nil {
-			break
-		}
-		_ = conn.Close()
-	}
+	receiveWire(t, closed, "the listener to close")
+	wantRefused(t, string(addr))
 	time.Sleep(100 * time.Millisecond) // Shutdown has no signal for having asked every connection.
 	keptCleartextHTTP2Client(t, late)
 	if err := <-done; err != nil {

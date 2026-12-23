@@ -124,13 +124,31 @@ func serveWireListener(t *testing.T, cfg config.Config, app *fiber.App, ln net.L
 	return "", nil, nil
 }
 
-// wireWatchedListener reports on closed when the server has closed the listener.
-type wireWatchedListener struct {
+// startWatchedWireApp also reports when the server closes its listener.
+func startWatchedWireApp(t *testing.T, cfg config.Config, planner fakePlanner) (wireAddress, context.CancelFunc, <-chan error, <-chan time.Time) {
+	t.Helper()
+	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	watched := watchListener(ln)
+	addr, stop, done := serveWireListener(t, cfg, newTestApp(t, cfg, planner, nil), watched, nil)
+	return addr, stop, done, watched.closed
+}
+
+// watchedListener reports on closed when it is closed. Tests watch it instead of
+// dialing until a dial fails: on Linux, a connection attempt that arrives while the
+// listener closes can be dropped, and the client repeats it only after a second.
+type watchedListener struct {
 	net.Listener
 	closed chan time.Time
 }
 
-func (l wireWatchedListener) Close() error {
+func watchListener(ln net.Listener) watchedListener {
+	return watchedListener{Listener: ln, closed: make(chan time.Time, 1)}
+}
+
+func (l watchedListener) Close() error {
 	err := l.Listener.Close()
 	if err == nil {
 		l.closed <- time.Now()

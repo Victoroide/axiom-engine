@@ -4,7 +4,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"net"
 	"net/http"
 	"testing"
 	"time"
@@ -246,16 +245,7 @@ func wireGracefulDrain(t *testing.T, cfg config.Config) {
 	t.Helper()
 	cfg.ShutdownDrainDelay = time.Second
 	pending := newWireCall(t)
-	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	// Watch the listener instead of dialing until a dial fails: Linux drops a
-	// connection attempt that arrives while the listener closes, and the client
-	// learns only a second later that nobody listens.
-	watched := wireWatchedListener{Listener: ln, closed: make(chan time.Time, 1)}
-	app := newTestApp(t, cfg, planWireCalls(map[string]*wireCall{"wire-draining": pending}), nil)
-	addr, stop, done := serveWireListener(t, cfg, app, watched, nil)
+	addr, stop, done, closed := startWatchedWireApp(t, cfg, planWireCalls(map[string]*wireCall{"wire-draining": pending}))
 	probe := addr.dial(t)
 	resp, body := probe.exchange(t, http.MethodGet, "/readyz", "", nil)
 	if resp.StatusCode != http.StatusOK || body != `{"status":"ok"}` {
@@ -287,10 +277,11 @@ func wireGracefulDrain(t *testing.T, cfg config.Config) {
 		t.Fatalf("draining liveness status=%d body=%s", resp.StatusCode, body)
 	}
 	_ = probe.Close()
-	closedAfter := receiveWire(t, watched.closed, "the listener to close after the drain window").Sub(stopped)
+	closedAfter := receiveWire(t, closed, "the listener to close after the drain window").Sub(stopped)
 	if closedAfter < cfg.ShutdownDrainDelay || closedAfter > 3*cfg.ShutdownDrainDelay {
 		t.Fatalf("listener closed %s after the stop, want from %s to %s", closedAfter, cfg.ShutdownDrainDelay, 3*cfg.ShutdownDrainDelay)
 	}
+	wantRefused(t, string(addr))
 	pending.unblock()
 	resp = conn.response(t, req)
 	body = readWireBody(t, resp.Body)

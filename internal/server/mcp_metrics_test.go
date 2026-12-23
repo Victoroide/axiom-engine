@@ -127,11 +127,17 @@ func refuses(t testing.TB, addr string) bool {
 	return false
 }
 
+// wantRefused checks that nobody accepts connections any more. It asks for up to
+// one second: a process that another test starts holds a copy of a listener that
+// was just closed until its own program runs.
 func wantRefused(t *testing.T, addrs ...string) {
 	t.Helper()
 	for _, addr := range addrs {
-		if !refuses(t, addr) {
-			t.Errorf("%s still accepts connections", addr)
+		for start := time.Now(); !refuses(t, addr); time.Sleep(10 * time.Millisecond) {
+			if time.Since(start) > time.Second {
+				t.Errorf("%s still accepts connections", addr)
+				break
+			}
 		}
 	}
 }
