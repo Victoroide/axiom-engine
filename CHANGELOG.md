@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-23
+
+**Upgrade considerations:**
+
+- **Requests whose body cannot be read:** This means a body that is too large, malformed, too late or incomplete. With a valid credential such a request now always counts against the rate limit and the tenant quota, so a client that repeats it gets a 429 for its other requests earlier. With or without a valid credential, `http.access`, the metrics and the traces now name its real route instead of `unmatched`. No setting needs to change, but check dashboards and alerts that look for these statuses:
+  - 400, 408, 413 and 431 under `route="unmatched"`: look at the real routes too.
+  - 401: with the internal token, some of these requests were recorded as 401 when the token was missing or wrong. They now have the status that the client received, so there are fewer 401.
+  - 502: a connection that the client resets before its request is complete is now recorded as 400, so there are fewer 502. This also applies to the example alert rule `AxiomEngineServerErrors`.
+
 ### Added
 
 - The release archives and the container image now contain `THIRD_PARTY_LICENSES`, with the license texts and notices of the Go modules and of the Go standard library in the binary. In the image it is in `/app`, and `LICENSE` is now there too.
@@ -13,15 +22,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - A request with a valid credential now also counts against the rate limit, and with tenant quotas against the quota, when its body has a malformed chunk, is over the limit in chunks, arrives too late or ends early. Before, only a body with a declared length over the limit or a wrong trailer counted. Such an answer carries the `X-RateLimit-*` headers, also with status 408.
-- `http.access`, `http_server_requests_total`, `http_server_request_duration_seconds` and the traces now name the route of a request whose body cannot be read, for example `/api/v1/adaptive-plan` with status 413. Before, the route was `unmatched`. Check dashboards and alerts that look for these statuses under `route="unmatched"`.
+- `http.access`, `http_server_requests_total`, `http_server_request_duration_seconds` and the traces now name the route of a request whose body cannot be read, for example `/api/v1/adaptive-plan` with status 413. Before, the route was `unmatched`.
 
 ### Fixed
 
 - The answer to a request whose body cannot be read now has the `X-Request-ID` that the client sent, and `http.access` has the method and the address of the client. Before, a malformed chunk, a chunked body over the limit, a read timeout or an early end of the connection gave a generated ID, and the record showed `GET` and the address of the proxy. This applies to both values of `HTTP_LISTENER`.
-- `http.access` and the metrics now show the status that the client received when a body cannot be read, also without a valid internal token and for a CORS preflight. Before, they showed 401 or 204 while the client got 413, 408 or 400.
-- A client that resets its connection before its request is complete is now recorded with status 400 instead of 502.
+- `http.access` and the metrics now show the status that the client received when a body cannot be read, also without a valid internal token and for a CORS preflight. Before, they could show 401 or 204 while the client got 400, 408, 413 or 431.
+- A client that resets its connection before its request is complete is now recorded with status 400 instead of 502, and no longer with the error record `request.failed`.
 - When the body cannot be read, a request with a method that the router does not know, such as `PROPFIND`, is now answered and recorded like any other: with the `X-Request-ID` of the client and the security headers.
 - A client that sends its whole body before it reads now gets the 413 for bodies of up to about 4 MiB. Before, the service closed the connection while the client was still sending, so with `HTTP_LISTENER=fiber` larger bodies often, and from 1 MiB almost always, ended in a broken connection. With `HTTP_LISTENER=net-http` this happened from about 1 MiB. See [Responses written by the application](docs/configuration.md#responses-written-by-the-application).
+- The OpenAPI description now lists status 400 for `GET /api/v1/topics` and `GET /api/v1/topics/{topic}/path`, and the `X-RateLimit-*` headers for the statuses 408 and 431.
 
 ## [0.7.1] - 2026-12-23
 
@@ -427,7 +437,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Require `golang.org/x/crypto v0.58.1-0.20261009181718-2f1f834330b2`, removing the module-version finding for GO-2026-5932; the affected OpenPGP package is not imported by the service.
 - Pin the distroless runtime base to a digest that ships zlib1g 1:1.3.dfsg+really1.3.1-1+deb13u1, fixing CVE-2026-76844, CVE-2026-85091 and CVE-2026-27171.
 
-[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.7.1...HEAD
+[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.8.0...HEAD
+[0.8.0]: https://github.com/Victoroide/axiom-engine/compare/v0.7.1...v0.8.0
 [0.7.1]: https://github.com/Victoroide/axiom-engine/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/Victoroide/axiom-engine/compare/v0.6.0...v0.7.0
 [0.6.0]: https://github.com/Victoroide/axiom-engine/compare/v0.5.0...v0.6.0
