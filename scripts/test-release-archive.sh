@@ -24,6 +24,15 @@ test -x "$directory/axiom-server"
 test -x "$directory/axiom-server-launch"
 cmp LICENSE "$directory/LICENSE"
 cmp README.md "$directory/README.md"
+go version -m bin/axiom-server | awk '$1 == "dep" { print $2, $3 }' > "$scratch/modules"
+grep -q '^github.com/boundaryml/baml ' "$scratch/modules"
+while IFS= read -r module; do
+  if ! grep -Fxq "$module" "$directory/THIRD_PARTY_LICENSES"; then
+    echo "THIRD_PARTY_LICENSES does not name $module" >&2
+    exit 1
+  fi
+done < "$scratch/modules"
+echo "Third-party licenses name all $(wc -l < "$scratch/modules" | tr -d ' ') modules of the binary"
 shopt -s nullglob
 libraries=("$directory"/libbaml_cffi-*)
 test "${#libraries[@]}" -eq 1
@@ -34,7 +43,7 @@ esac
 tar -tvzf "$archive" | awk '{print $1, $NF}' | LC_ALL=C sort > "$scratch/archive-members"
 {
   printf 'drwxr-xr-x %s/\n' "$name"
-  printf '%s\n' "$name/LICENSE" "$name/README.md" | sed 's/^/-rw-r--r-- /'
+  printf '%s\n' "$name/LICENSE" "$name/README.md" "$name/THIRD_PARTY_LICENSES" | sed 's/^/-rw-r--r-- /'
   printf '%s\n' "$name/axiom-server" "$name/axiom-server-launch" \
     "$name/$(basename "${libraries[0]}")" | sed 's/^/-rwxr-xr-x /'
 } | LC_ALL=C sort > "$scratch/expected-members"

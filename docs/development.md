@@ -516,7 +516,7 @@ Temporary files, fixtures, and containers clean up on exit or failure. Every fai
 
 ### Release archives
 
-[Release archives](deployment.md#release-archives) lists the files of an archive.
+[Release archives](deployment.md#release-archives) lists the files of an archive. `tools/third-party-licenses` writes `THIRD_PARTY_LICENSES` from the module list of the built binary and the module cache, for the archives and for the image, and stops for a module without a license file that it recognizes.
 
 - `make release-archive`: builds the service, verifies the native library, and creates a deterministic `.tar.gz` archive (requires GNU tar; `brew install gnu-tar` on macOS).
 - `make release-archive-smoke`: clears inherited internal tokens and `BAML_LOG`, launches the server, checks `/livez` via `./axiom-server-launch healthcheck`, and asserts exit 0 on `SIGTERM`.

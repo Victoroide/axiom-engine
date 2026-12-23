@@ -64,6 +64,12 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
       -ldflags="-s -w -X main.libraryVersion=$BAML_LIB_VERSION -X main.librarySHA256=$checksum" \
       -o /out/axiom-baml-check ./cmd/axiom-baml-check
 
+FROM builder AS third-party-licenses
+WORKDIR /src/tools
+RUN --mount=type=cache,target=/root/.cache/go-build \
+    --mount=type=cache,target=/go/pkg/mod \
+    go run ./third-party-licenses /out/axiom-server > /out/THIRD_PARTY_LICENSES
+
 FROM builder AS native-inventory
 ARG TARGETARCH
 WORKDIR /src/tools
@@ -89,6 +95,8 @@ LABEL org.opencontainers.image.title="axiom-engine" \
 WORKDIR /app
 COPY --from=builder /out/axiom-server /app/axiom-server
 COPY --from=native /out/libbaml_cffi.so /app/libbaml_cffi.so
+COPY --from=third-party-licenses /out/THIRD_PARTY_LICENSES /app/THIRD_PARTY_LICENSES
+COPY --chmod=0644 LICENSE /app/LICENSE
 COPY --chown=0:0 examples/graphs/ /usr/share/axiom-engine/graphs/
 ENV PORT=8080 \
     BAML_LIBRARY_PATH=/app/libbaml_cffi.so \

@@ -24,10 +24,14 @@ tools/*
 !tools/go.mod
 !tools/go.sum
 !tools/native-inventory
+!tools/third-party-licenses
 tools/native-inventory/*
 !tools/native-inventory/main.go
 !tools/native-inventory/oci.go
-LICENSE
+tools/third-party-licenses/*
+!tools/third-party-licenses/main.go
+!tools/third-party-licenses/native-library.txt
+!tools/third-party-licenses/swagger-ui
 Makefile
 docker-compose.yml
 docs/*

@@ -155,18 +155,28 @@ assert config["Healthcheck"]["Test"] == ["CMD", "/app/axiom-server", "healthchec
     fail 'the server is not the container main process'
   docker cp "$name:/app/." - | python3 -I -c '
 import sys, tarfile
+members, texts = {}, {}
 with tarfile.open(fileobj=sys.stdin.buffer, mode="r|*") as archive:
-    members = {entry.name.removeprefix("./"): (entry.type, entry.mode) for entry in archive}
+    for entry in archive:
+        name = entry.name.removeprefix("./")
+        members[name] = (entry.type, entry.mode)
+        if name in ("LICENSE", "THIRD_PARTY_LICENSES") and entry.isfile():
+            texts[name] = archive.extractfile(entry).read()
 expected = {
     ".": (tarfile.DIRTYPE, 0o755),
     "axiom-server": (tarfile.REGTYPE, 0o755),
     "libbaml_cffi.so": (tarfile.REGTYPE, 0o644),
+    "LICENSE": (tarfile.REGTYPE, 0o644),
+    "THIRD_PARTY_LICENSES": (tarfile.REGTYPE, 0o644),
 }
 if sys.argv[1] == "1":
     expected["axiom-baml-check"] = (tarfile.REGTYPE, 0o755)
 if sys.argv[2] == "true":
     expected["baml-native.cdx.json"] = (tarfile.REGTYPE, 0o644)
 assert members == expected, members
+with open("LICENSE", "rb") as license:
+    assert texts["LICENSE"] == license.read(), "LICENSE differs from the repository"
+assert b"\ngithub.com/boundaryml/baml v" in texts["THIRD_PARTY_LICENSES"], "no license entry for the BAML module"
 ' "$include_diagnostic" "$include_inventory"
 }
 
