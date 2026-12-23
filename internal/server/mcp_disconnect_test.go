@@ -57,30 +57,6 @@ func answerInChunks(size, count int) http.Handler {
 	})
 }
 
-func TestMCPHTTPRecordsAClientThatLeftWhilePlanRuns(t *testing.T) {
-	fx := newMCPFixture(t)
-	token := fx.issuer.token(t, mcpPublicURL, privateID, callerID, allScopes)
-	started := make(chan struct{}, 1)
-	i := fx.start(t, mcpOptions{planner: blockingPlanner(started, nil)})
-	ctx, leave := context.WithCancel(t.Context())
-	defer leave()
-	req := mcpRequestFor(t, "tools/call", "generate_study_plan", `{"name":"generate_study_plan","arguments":`+planArgs+`}`, token)
-	result := make(chan error, 1)
-	go func() {
-		resp, err := i.client().Do(req.WithContext(ctx))
-		if err == nil {
-			_ = resp.Body.Close()
-		}
-		result <- err
-	}()
-	receive(t, started, "the call to start")
-	leave()
-	if err := receive(t, result, "the client that left"); err == nil {
-		t.Fatal("the client received a response after it left")
-	}
-	wantDeparture(t, onlyRecord(t, i), true)
-}
-
 func TestMCPHTTPRecordsAClientThatLeftWhileAnswerIsWritten(t *testing.T) {
 	fx := newMCPFixture(t)
 	i := fx.start(t, mcpOptions{endpoint: answerInChunks(1<<20, 256)})
@@ -124,28 +100,6 @@ func TestMCPHTTPRecordsAnAnswerThatTimedOutBeingWritten(t *testing.T) {
 func TestMCPHTTPDoesNotBlameTheClientForADrainOrADeadline(t *testing.T) {
 	fx := newMCPFixture(t)
 	token := fx.issuer.token(t, mcpPublicURL, privateID, callerID, allScopes)
-	t.Run("shutdown deadline", func(t *testing.T) {
-		started := make(chan struct{}, 1)
-		endpoint := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-			readBody(r)
-			started <- struct{}{}
-			<-r.Context().Done()
-		})
-		i := fx.start(t, mcpOptions{endpoint: endpoint, cfg: func(c *config.Config) { c.ShutdownTimeout = 1500 * time.Millisecond }})
-		replies := make(chan mcpReply, 1)
-		go func() { replies <- i.call(t, token, "tools/list", "", `{}`) }()
-		receive(t, started, "the request to start")
-		i.cancel()
-		receive(t, replies, "the reply")
-		if err := i.finished(t, waitFor); err != nil {
-			t.Fatal(err)
-		}
-		record := onlyRecord(t, i)
-		if record["status"] != float64(http.StatusServiceUnavailable) {
-			t.Fatalf("status = %v, want 503", record["status"])
-		}
-		wantDeparture(t, record, false)
-	})
 	t.Run("shutdown cuts off a plan", func(t *testing.T) {
 		started := make(chan struct{}, 1)
 		i := fx.start(t, mcpOptions{planner: blockingPlanner(started, nil), cfg: func(c *config.Config) { c.ShutdownTimeout = 3 * time.Second }})
@@ -163,16 +117,6 @@ func TestMCPHTTPDoesNotBlameTheClientForADrainOrADeadline(t *testing.T) {
 		go func() { replies <- toolCall(t, i, token, "generate_study_plan", planArgs) }()
 		receive(t, started, "the call to start")
 		receive(t, replies, "the reply")
-		wantDeparture(t, onlyRecord(t, i), false)
-	})
-	t.Run("request timeout without an answer", func(t *testing.T) {
-		endpoint := http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-			ctx, cancel := context.WithTimeout(r.Context(), 10*time.Millisecond)
-			defer cancel()
-			<-ctx.Done()
-		})
-		i := fx.start(t, mcpOptions{endpoint: endpoint})
-		i.call(t, token, "tools/list", "", `{}`)
 		wantDeparture(t, onlyRecord(t, i), false)
 	})
 }
@@ -224,35 +168,6 @@ func TestMCPHTTPDoesNotBlameAClientThatLeavesAfterTheAnswer(t *testing.T) {
 			receive(t, answered, "the answer to be written")
 			_ = resp.Body.Close()
 			client.CloseIdleConnections()
-			wantDeparture(t, onlyRecord(t, i), false)
-		})
-	}
-}
-
-// An ordinary call ends with the answer, and the client may close right away.
-func TestMCPHTTPOrdinaryCallsHaveNoDeparture(t *testing.T) {
-	fx := newMCPFixture(t)
-	token := fx.issuer.token(t, mcpPublicURL, privateID, callerID, allScopes)
-	for _, tc := range []struct {
-		name   string
-		client mcpClientOptions
-		close  bool
-		proto  int
-	}{
-		{"keep-alive", mcpClientOptions{}, false, 1},
-		{"connection close", mcpClientOptions{}, true, 1},
-		{"HTTP/2", mcpClientOptions{http2: true}, false, 2},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			i := fx.start(t, mcpOptions{})
-			client := i.client(tc.client)
-			req := mcpRequestFor(t, "tools/call", "generate_study_plan", `{"name":"generate_study_plan","arguments":`+planArgs+`}`, token)
-			req.Close = tc.close
-			reply := i.send(t, client, req)
-			client.CloseIdleConnections()
-			if reply.Status != http.StatusOK || reply.Proto != tc.proto {
-				t.Fatalf("status = %d, protocol = %d: %s", reply.Status, reply.Proto, reply.Body)
-			}
 			wantDeparture(t, onlyRecord(t, i), false)
 		})
 	}

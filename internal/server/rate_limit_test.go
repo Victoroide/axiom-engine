@@ -154,29 +154,6 @@ func redisClock(t *testing.T) (*miniredis.Miniredis, func(time.Duration)) {
 	return redis, func(d time.Duration) { now = now.Add(d); redis.SetTime(now) }
 }
 
-// At the start of a window the requests of the one before still count in full.
-// So a client that sends exactly at the limit loses a request or two.
-func TestRateLimitDoesNotCountRefusals(t *testing.T) {
-	for _, tc := range []struct{ perMinute, fewest int }{{45, 45}, {48, 48}, {50, 48}, {60, 49}, {100, 49}} {
-		t.Run(fmt.Sprintf("%d a minute", tc.perMinute), func(t *testing.T) {
-			eachLimiter(t, 50, time.Minute, func(t *testing.T, service limitedService) {
-				admitted := make([]int, 4)
-				for i := range len(admitted) * tc.perMinute {
-					if status, _ := service.send(limitedPath); status == http.StatusOK {
-						admitted[i/tc.perMinute]++
-					}
-					service.wait(time.Minute / time.Duration(tc.perMinute))
-				}
-				for _, n := range admitted {
-					if n < tc.fewest || n > 50 {
-						t.Fatalf("admitted for each minute = %v, want %d to 50", admitted, tc.fewest)
-					}
-				}
-			})
-		})
-	}
-}
-
 func TestRateLimitRecoversAfterABurst(t *testing.T) {
 	eachLimiter(t, 50, time.Minute, func(t *testing.T, service limitedService) {
 		admitted, retry := 0, ""

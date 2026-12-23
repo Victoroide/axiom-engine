@@ -73,22 +73,7 @@ func TestValidateGraphWarnings(t *testing.T) {
 			if !strings.HasSuffix(out.String(), tc.want) || !strings.HasPrefix(out.String(), `{"concepts":`) {
 				t.Fatalf("output %s, want suffix %s", out.Bytes(), tc.want)
 			}
-			var fields []string
-			dec := json.NewDecoder(&out)
-			if _, err := dec.Token(); err != nil {
-				t.Fatal(err)
-			}
-			for dec.More() {
-				key, err := dec.Token()
-				if err != nil {
-					t.Fatal(err)
-				}
-				fields = append(fields, key.(string))
-				var skip json.RawMessage
-				if err := dec.Decode(&skip); err != nil {
-					t.Fatal(err)
-				}
-			}
+			fields := recordKeys(t, out.String())
 			if want := []string{"concepts", "relations", "roots", "longest_chain", "warnings"}; !reflect.DeepEqual(fields, want) {
 				t.Fatalf("fields %v, want %v", fields, want)
 			}

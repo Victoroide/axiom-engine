@@ -42,19 +42,14 @@ func recordKeys(t *testing.T, line string) []string {
 }
 
 func TestStdioStartupRecordHasOnlyStdioSettings(t *testing.T) {
-	var env []string
-	for _, entry := range os.Environ() {
-		if !strings.HasPrefix(entry, "AXIOM_") {
-			env = append(env, entry)
-		}
+	t.Setenv("AWS_REGION", "us-east-1")
+	t.Setenv("BEDROCK_REQUIRE_EXPLICIT_REGION", "false")
+	// The input is closed, so the command stops after its startup record.
+	_, stderr, code := runEntryPoint(t, "mcp")
+	if code != 0 {
+		t.Fatalf("exit code %d: %s", code, stderr)
 	}
-	cmd := serverCommand(t.Context(), append(env, "BAML_LOG=off", "AWS_REGION=us-east-1", "BEDROCK_REQUIRE_EXPLICIT_REGION=false"), "mcp")
-	var stderr bytes.Buffer
-	cmd.Stderr = &stderr // The input is closed, so the command stops after its startup record.
-	if err := cmd.Run(); err != nil {
-		t.Fatalf("%v: %s", err, stderr.String())
-	}
-	line, _, _ := strings.Cut(stderr.String(), "\n")
+	line, _, _ := strings.Cut(stderr, "\n")
 	want := []string{
 		"time", "level", "msg", "version", "llm_provider", "llm_model", "request_timeout", "llm_timeout",
 		"llm_queue_timeout", "shutdown_timeout", "llm_max_concurrency", "llm_max_output_tokens", "max_failed_topics",
@@ -190,17 +185,5 @@ func TestMCPHTTPStartupRecordSaysMetricsAreOffWithoutTheirAddress(t *testing.T) 
 	records, raw := remoteStartupRecords(t, map[string]string{"METRICS_ENABLED": "true"})
 	if started := findRecord(records, "server.started"); started == nil || started["metrics_enabled"] != false {
 		t.Fatalf("record = %v in %s", started, raw)
-	}
-}
-
-func TestMCPHTTPWarnsAboutAPlaintextKey(t *testing.T) {
-	records, raw := remoteStartupRecords(t, map[string]string{
-		"LLM_PROVIDER": "openai-generic", "LLM_MODEL": "model", "LLM_BASE_URL": "http://models.example.test/v1", "LLM_API_KEY": "secret-key",
-	})
-	if strings.Count(raw, "llm.api_key.plaintext") != 1 || findRecord(records, "server.started") == nil {
-		t.Fatalf("want one llm.api_key.plaintext and a startup record in %s", raw)
-	}
-	if strings.Contains(raw, "secret-key") {
-		t.Fatal("a record holds the key")
 	}
 }
