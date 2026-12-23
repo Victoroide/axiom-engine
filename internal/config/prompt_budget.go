@@ -56,12 +56,8 @@ func loadPromptBudget(getenv func(string) string, llm LLM) (PromptBudget, error)
 		{"LLM_MAX_CONTEXT_EDGES", &budget.MaxEdges},
 		{"LLM_MAX_PREREQUISITES", &budget.MaxPrerequisites},
 	} {
-		if value := getenv(item.key); value != "" {
-			n, err := strconv.Atoi(value)
-			if err != nil || n <= 0 {
-				return PromptBudget{}, fmt.Errorf("%s must be a positive integer", item.key)
-			}
-			*item.dst = n
+		if err := setPositiveInt(getenv, item.key, item.dst); err != nil {
+			return PromptBudget{}, err
 		}
 	}
 	if budget.MaxTopicBytes < minTopicInputBytes {

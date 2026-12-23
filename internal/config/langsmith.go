@@ -8,12 +8,8 @@ import (
 )
 
 func loadLangSmith(getenv func(string) string, c *Config) error {
-	switch getenv("LANGSMITH_TRACING") {
-	case "", "false":
-	case "true":
-		c.LangSmith.Enabled = true
-	default:
-		return fmt.Errorf("LANGSMITH_TRACING must be true or false")
+	if err := setBool(getenv, "LANGSMITH_TRACING", &c.LangSmith.Enabled); err != nil {
+		return err
 	}
 	c.LangSmith.APIKey = getenv("LANGSMITH_API_KEY")
 	c.LangSmith.Project = getenv("LANGSMITH_PROJECT")

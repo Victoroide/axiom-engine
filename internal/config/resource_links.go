@@ -1,9 +1,6 @@
 package config
 
-import (
-	"fmt"
-	"time"
-)
+import "time"
 
 // ResourceLinks controls optional HTTP checks of recommended resources.
 type ResourceLinks struct {
@@ -13,19 +10,8 @@ type ResourceLinks struct {
 
 func loadResourceLinks(getenv func(string) string, c *Config) error {
 	c.ResourceLinks.Timeout = 3 * time.Second
-	switch value := getenv("RESOURCE_LINK_CHECK"); value {
-	case "", "false":
-	case "true":
-		c.ResourceLinks.Enabled = true
-	default:
-		return fmt.Errorf("RESOURCE_LINK_CHECK must be true or false")
+	if err := setBool(getenv, "RESOURCE_LINK_CHECK", &c.ResourceLinks.Enabled); err != nil {
+		return err
 	}
-	if value := getenv("RESOURCE_LINK_TIMEOUT"); value != "" {
-		timeout, err := time.ParseDuration(value)
-		if err != nil || timeout <= 0 {
-			return fmt.Errorf("RESOURCE_LINK_TIMEOUT must be a positive duration")
-		}
-		c.ResourceLinks.Timeout = timeout
-	}
-	return nil
+	return setDuration(getenv, "RESOURCE_LINK_TIMEOUT", &c.ResourceLinks.Timeout, false)
 }

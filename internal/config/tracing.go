@@ -23,26 +23,11 @@ type Tracing struct {
 // When it is false no prompt, completion or input/output value is built.
 func (t Tracing) CaptureContent() bool { return t.Content.LangSmith || t.Content.OTLP }
 
-func loadTracing(getenv func(string) string, c *Config) error {
-	switch getenv("TRACING_ENABLED") {
-	case "", "false":
-	case "true":
-		c.Tracing.Enabled = true
-	default:
-		return fmt.Errorf("TRACING_ENABLED must be true or false")
-	}
-	return nil
-}
-
 // loadTraceContent resolves the content policy once both exporter switches are known.
 func loadTraceContent(getenv func(string) string, c *Config) error {
 	global := true
-	switch getenv("TRACING_CAPTURE_CONTENT") {
-	case "", "true":
-	case "false":
-		global = false
-	default:
-		return fmt.Errorf("TRACING_CAPTURE_CONTENT must be true or false")
+	if err := setBool(getenv, "TRACING_CAPTURE_CONTENT", &global); err != nil {
+		return err
 	}
 	var granted ContentDestinations
 	list := getenv("TRACING_CONTENT_DESTINATIONS")

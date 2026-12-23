@@ -100,15 +100,8 @@ func Load(getenv func(string) string) (Config, error) {
 		{"PRESERVE_DISPLAY_JOINS", &c.PreserveDisplayJoins},
 		{"GRAPH_RELOAD_ENABLED", &c.GraphReloadEnabled},
 	} {
-		if v := getenv(item.key); v != "" {
-			switch v {
-			case "true":
-				*item.dst = true
-			case "false":
-				*item.dst = false
-			default:
-				return Config{}, fmt.Errorf("%s must be true or false", item.key)
-			}
+		if err := setBool(getenv, item.key, item.dst); err != nil {
+			return Config{}, err
 		}
 	}
 	if c.GraphReloadEnabled {
@@ -137,12 +130,8 @@ func Load(getenv func(string) string) (Config, error) {
 		{"RATE_LIMIT_MAX", &c.RateLimitMax},
 		{"MAX_FAILED_TOPICS", &c.MaxFailedTopics},
 	} {
-		if v := getenv(item.key); v != "" {
-			n, err := strconv.Atoi(v)
-			if err != nil || n <= 0 {
-				return Config{}, fmt.Errorf("%s must be a positive integer", item.key)
-			}
-			*item.dst = n
+		if err := setPositiveInt(getenv, item.key, item.dst); err != nil {
+			return Config{}, err
 		}
 	}
 	for _, item := range []struct {
@@ -157,15 +146,8 @@ func Load(getenv func(string) string) (Config, error) {
 		{"SHUTDOWN_DRAIN_DELAY", &c.ShutdownDrainDelay, true},
 		{"SHUTDOWN_TIMEOUT", &c.ShutdownTimeout, false},
 	} {
-		if v := getenv(item.key); v != "" {
-			d, err := time.ParseDuration(v)
-			if err != nil || d < 0 || (d == 0 && !item.allowZero) {
-				if item.allowZero {
-					return Config{}, fmt.Errorf("%s must be a non-negative duration", item.key)
-				}
-				return Config{}, fmt.Errorf("%s must be a positive duration", item.key)
-			}
-			*item.dst = d
+		if err := setDuration(getenv, item.key, item.dst, item.allowZero); err != nil {
+			return Config{}, err
 		}
 	}
 	if c.RateLimitWindow%time.Second != 0 {
@@ -260,7 +242,7 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, err
 	}
 	c.PromptBudget = budget
-	if err := loadTracing(getenv, &c); err != nil {
+	if err := setBool(getenv, "TRACING_ENABLED", &c.Tracing.Enabled); err != nil {
 		return Config{}, err
 	}
 	if err := loadLangSmith(getenv, &c); err != nil {
