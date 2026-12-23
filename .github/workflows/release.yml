@@ -465,10 +465,11 @@ jobs:
         uses: docker/metadata-action@dc802804100637a589fabce1cb79ff13a1411302 # v6.2.0
         with:
           images: ${{ env.REGISTRY_IMAGE }}
+          # publish-release moves latest and <major>.<minor>, which depend on the other releases.
+          flavor: latest=false
           tags: |
             type=raw,value=${{ github.ref_name }}
             type=semver,pattern={{version}}
-            type=semver,pattern={{major}}.{{minor}}
       - name: Merge platform digests
         id: merge
         shell: bash
@@ -586,10 +587,14 @@ jobs:
         run: |
           notes="$RUNNER_TEMP/release-notes.md"
           ./scripts/release-notes.sh "$RELEASE_TAG" > "$notes"
+          prerelease=false
+          if [[ "$RELEASE_TAG" == *-* ]]; then
+            prerelease=true
+          fi
           state=$(./scripts/release-state.sh "$RELEASE_TAG")
           case "$state" in
-            missing) gh release create "$RELEASE_TAG" --verify-tag --draft --title "$RELEASE_TAG" --notes-file "$notes" ;;
-            draft) gh release edit "$RELEASE_TAG" --notes-file "$notes" ;;
+            missing) gh release create "$RELEASE_TAG" --verify-tag --draft --prerelease="$prerelease" --title "$RELEASE_TAG" --notes-file "$notes" ;;
+            draft) gh release edit "$RELEASE_TAG" --prerelease="$prerelease" --notes-file "$notes" ;;
             published) echo "$RELEASE_TAG is already published" >&2; exit 1 ;;
             *) exit 1 ;;
           esac
@@ -686,19 +691,31 @@ jobs:
 
   publish-release:
     name: Publish GitHub release
-    needs: [verify, provenance]
+    needs: [verify, merge, provenance]
     if: needs.verify.outputs.publish == 'true'
     runs-on: ubuntu-latest
     environment: release
     timeout-minutes: 5
+    # One release at a time compares its version, moves the shared image tags and publishes.
+    concurrency:
+      group: ${{ github.workflow }}-publish
+      cancel-in-progress: false
     permissions:
       contents: write
+      packages: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Publish draft release
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Move shared image tags and publish draft release
         env:
+          DIGEST: ${{ needs.merge.outputs.digest }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           RELEASE_TAG: ${{ github.ref_name }}
@@ -714,4 +731,13 @@ jobs:
             echo "$RELEASE_TAG has $assets assets, expected 7" >&2
             exit 1
           fi
-          gh release edit "$RELEASE_TAG" --tag "$RELEASE_TAG" --verify-tag --draft=false
+          tags=$(./scripts/release-tags.sh "$RELEASE_TAG")
+          latest=false
+          for tag in $tags; do
+            docker buildx imagetools create --tag "$REGISTRY_IMAGE:$tag" "$REGISTRY_IMAGE@$DIGEST"
+            test "$(docker buildx imagetools inspect "$REGISTRY_IMAGE:$tag" --format '{{.Manifest.Digest}}')" = "$DIGEST"
+            if [[ "$tag" == latest ]]; then
+              latest=true
+            fi
+          done
+          gh release edit "$RELEASE_TAG" --tag "$RELEASE_TAG" --verify-tag --draft=false --latest="$latest"

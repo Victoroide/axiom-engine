@@ -19,7 +19,7 @@ export PATH="$scratch/bin:$PATH"
 export RUNNER_TEMP="$scratch" GITHUB_OUTPUT="$scratch/output" GITHUB_RUN_ID=12 GITHUB_RUN_ATTEMPT=1
 export REGISTRY_IMAGE=example.invalid/runtime
 export RELEASE_CALLS="$scratch/calls" MERGED_INDEX="$scratch/merged.json"
-export METADATA_JSON='{"tags":["example.invalid/runtime:v1.2.3","example.invalid/runtime:latest"]}'
+export METADATA_JSON='{"tags":["example.invalid/runtime:v1.2.3","example.invalid/runtime:1.2.3"]}'
 export NATIVE_INVENTORY=true
 export STAGED_DIGEST=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 amd=sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
@@ -48,7 +48,7 @@ if [[ "${1:-merge}" == merge ]]; then
     echo 'The merge accepted a missing runtime platform' >&2
     exit 1
   fi
-  if grep -Eq -- '--tag [^ ]*:(v1\.2\.3|latest)' "$RELEASE_CALLS"; then
+  if grep -Eq -- '--tag [^ ]*:v?1\.2\.3( |$)' "$RELEASE_CALLS"; then
     echo 'Release tags moved before the index was verified' >&2
     exit 1
   fi
