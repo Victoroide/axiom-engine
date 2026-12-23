@@ -54,6 +54,9 @@ type Gate interface {
 type RemoteOptions struct {
 	// Gate is required.
 	Gate Gate
+	// Caller names the caller of a request that passed Gate.Authenticate. If set,
+	// each caller, and all together, can only send so much at the same time.
+	Caller func(*http.Request) string
 	// Origins lists the browser origins allowed to call the endpoint. The
 	// zero value allows none, so only native clients without an Origin work.
 	Origins OriginPolicy
@@ -87,7 +90,7 @@ func NewRemoteHandler(cfg config.Config, curriculum *graph.Curriculum, planner s
 	}
 	return newStreamableHandler(s, logger, streamableOptions{
 		bodyLimit: requestBodyLimit(cfg), writeTimeout: cfg.WriteTimeout, readTimeout: opts.ReadTimeout, requestTimeout: opts.RequestTimeout, toolTimeout: cfg.RequestTimeout,
-		negotiate: true, origins: &opts.Origins, gate: opts.Gate,
+		negotiate: true, origins: &opts.Origins, gate: opts.Gate, caller: opts.Caller,
 	}), nil
 }
 

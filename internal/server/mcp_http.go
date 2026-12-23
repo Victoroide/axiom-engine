@@ -87,7 +87,7 @@ func NewMCPHTTP(cfg config.Config, remote config.MCPHTTP, deps Dependencies, ver
 		curriculum = graph.StaticCurriculum(deps.Graph)
 	}
 	m.endpoint, err = mcpserver.NewRemoteHandler(cfg, curriculum, deps.Planner, logger, version, mcpserver.RemoteOptions{
-		Gate: gate, Origins: m.origins, RequestTimeout: cfg.RequestTimeout + mcpAnswerGrace, ReadTimeout: cfg.ReadTimeout, Lifecycle: m.lifecycle, Metrics: m.metrics,
+		Gate: gate, Caller: mcpCaller, Origins: m.origins, RequestTimeout: cfg.RequestTimeout + mcpAnswerGrace, ReadTimeout: cfg.ReadTimeout, Lifecycle: m.lifecycle, Metrics: m.metrics,
 	})
 	if err != nil {
 		_ = admission.Close()

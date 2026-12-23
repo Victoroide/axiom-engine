@@ -17,6 +17,8 @@ These correct or complete the notes of 0.7.1 and 0.9.0.
 ### Changed
 
 - With `HTTP_LISTENER=net-http`, the service checks the token, the scope, the rate limit and the tenant quota of an HTTP/2 request before it reads the body. A refused request gets its answer at once, and so does a request for a path that does not exist or needs no token. Before, the answer came after the body, and a body that failed changed it to 400, 408 or 413. A declared length over 64 KiB still gets 413. In verified mode, a request that only announces a credential as a trailer now gets 401. HTTP/1.1 works as before.
+- `mcp-http` accepts at most 64 MiB of request bodies from one caller at the same time, which is more than 70 of the largest requests with the default settings, and 128 MiB from all callers together. A caller that sends no other body is always admitted. A further request gets HTTP 503 `service_unavailable` with `Retry-After: 1`. There is no new setting. See [Limits](docs/mcp.md#limits).
+- With `HTTP_LISTENER=net-http` and in `mcp-http`, a client can have 100 requests open at the same time on one HTTP/2 connection. Before, the limit was 250. The largest HTTP/2 frame is 16 KiB, before 1 MiB. Clients read both values when they connect.
 
 ### Fixed
 

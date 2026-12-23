@@ -64,6 +64,12 @@ func (g *mcpGate) Authenticate(w http.ResponseWriter, r *http.Request) (*http.Re
 	return r.WithContext(context.WithValue(r.Context(), mcpPrincipalKey{}, principal)), true
 }
 
+// mcpCaller names the caller that Authenticate verified, without its identity.
+func mcpCaller(r *http.Request) string {
+	principal, _ := r.Context().Value(mcpPrincipalKey{}).(auth.Principal)
+	return verifiedNamespace(principal)
+}
+
 // Authorize requires one scope of the operation, then charges the caller's IP
 // and, for a tool invocation, exactly one unit of the shared issuer and tenant
 // budget. Protocol discovery and listing use only the IP budget.

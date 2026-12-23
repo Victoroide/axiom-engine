@@ -71,6 +71,7 @@ func (m *MCPHTTP) serve(ctx context.Context, ln, metricsLn net.Listener) error {
 		WriteTimeout:   m.cfg.WriteTimeout,
 		IdleTimeout:    m.cfg.IdleTimeout,
 		MaxHeaderBytes: 16 * 1024,
+		HTTP2:          &http2Limits,
 		// Handshake failures name remote addresses. Keep them out of the default log.
 		ErrorLog:    slog.NewLogLogger(m.logger.Handler(), slog.LevelDebug),
 		BaseContext: func(net.Listener) context.Context { return api.WithPeerCancellation(base) },
