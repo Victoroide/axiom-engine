@@ -13,8 +13,8 @@ require (
 	github.com/gofiber/contrib/v3/swaggo v1.0.21
 	github.com/gofiber/fiber/v3 v3.8.0
 	github.com/gofiber/storage/redis/v3 v3.6.6
-	github.com/gofiber/utils/v2 v2.6.6
-	github.com/google/jsonschema-go v0.4.3
+	github.com/gofiber/utils/v2 v2.6.7
+	github.com/google/jsonschema-go v0.4.4
 	github.com/google/uuid v1.6.0
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/prometheus/client_golang v1.25.0
@@ -22,7 +22,7 @@ require (
 	github.com/redis/go-redis/v9 v9.24.1
 	github.com/sony/gobreaker/v2 v2.4.0
 	github.com/swaggo/swag v1.16.6
-	github.com/valyala/fasthttp v1.83.0
+	github.com/valyala/fasthttp v1.84.0
 	go.opentelemetry.io/otel v1.48.0
 	go.opentelemetry.io/otel/exporters/otlp/otlptrace/otlptracehttp v1.48.0
 	go.opentelemetry.io/otel/sdk v1.48.0
