@@ -178,10 +178,10 @@ func TestBaseURLErrorNamesWhereTheAddressEnds(t *testing.T) {
 			t.Errorf("%q: error = %v, want %q", value, err, want)
 		}
 	}
-	const absolute = "LLM_BASE_URL must be an absolute HTTP or HTTPS URL without credentials, line breaks or a space at the start"
+	const absolute = "LLM_BASE_URL must be an absolute HTTP or HTTPS URL without credentials, line breaks or a space at the start or end"
 	for _, value := range []string{
 		"https://user:secret-value@example.com/v1", "https://user:secret-value@example.com/v1?key=x", "ftp://example.com/v1?key=secret-value",
-		"example.com/v1?key=secret-value", "https://example.com:secret-value/v1", "https://example.com/v1\n", " https://example.com/v1",
+		"example.com/v1?key=secret-value", "https://example.com:secret-value/v1", "https://example.com/v1\n", " https://example.com/v1", "http://localhost:11434 ",
 	} {
 		env := map[string]string{"AXIOM_AUTH_DISABLED": "true", "LLM_PROVIDER": "openai-generic", "LLM_MODEL": "chosen", "LLM_BASE_URL": value}
 		if _, err := Load(func(k string) string { return env[k] }); err == nil || err.Error() != absolute {

@@ -105,7 +105,7 @@ func loadLLM(getenv func(string) string, c *Config) error {
 		}
 		u, err := url.Parse(l.BaseURL)
 		if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil {
-			return fmt.Errorf("LLM_BASE_URL must be an absolute HTTP or HTTPS URL without credentials, line breaks or a space at the start")
+			return fmt.Errorf("LLM_BASE_URL must be an absolute HTTP or HTTPS URL without credentials, line breaks or a space at the start or end")
 		}
 		if !endsWithPath(l.BaseURL) {
 			// The value stays out of the message: it may carry a credential in its query.
