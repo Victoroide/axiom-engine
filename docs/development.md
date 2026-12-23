@@ -571,7 +571,7 @@ Run all linters against [.golangci.yml](../.golangci.yml):
 make lint
 ```
 
-`make lint` stops early if `shellcheck` is not on PATH. It runs `shellcheck` on the scripts named in the `lint` target of `Makefile` (add a new script there), executes `./scripts/test-release-inventory-workflow.sh` and `./scripts/test-release-provenance.sh`, runs `go vet ./...`, `go vet -tags e2e ./...`, and `go -C tools vet ./...`, runs `golangci-lint` on the root and `tools` modules, and validates workflows with `go tool -modfile=tools/go.mod actionlint`. Invalid workflow syntax or expressions fail the required `Lint` check. Enabled linters: `govet`, `errcheck`, `staticcheck`, `unused`, `ineffassign`, `bodyclose`, `noctx`, `gosec`, `revive`, `gocritic`, `misspell`, `errorlint`, `contextcheck`, `nilerr`, `prealloc`, `copyloopvar`, and `usestdlibvars`.
+`make lint` stops early if `shellcheck` is not on PATH. It runs `shellcheck` on every shell script in the repository (listed in the `lint` target of `Makefile`; `go test ./test/ci` fails if any shell script is missing), executes `./scripts/test-release-inventory-workflow.sh` and `./scripts/test-release-provenance.sh`, runs `go vet ./...`, `go vet -tags e2e ./...`, and `go -C tools vet ./...`, runs `golangci-lint` on the root and `tools` modules, and validates workflows with `go tool -modfile=tools/go.mod actionlint`. Invalid workflow syntax or expressions fail the required `Lint` check. Enabled linters: `govet`, `errcheck`, `staticcheck`, `unused`, `ineffassign`, `bodyclose`, `noctx`, `gosec`, `revive`, `gocritic`, `misspell`, `errorlint`, `contextcheck`, `nilerr`, `prealloc`, `copyloopvar`, and `usestdlibvars`.
 
 Format maintained Go files:
 

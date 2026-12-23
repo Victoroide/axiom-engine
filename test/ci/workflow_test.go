@@ -4,6 +4,7 @@ package ci_test
 import (
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"reflect"
 	"regexp"
@@ -633,5 +634,51 @@ func TestCacheScriptIsExecutable(t *testing.T) {
 	}
 	if info.Mode()&0o111 == 0 {
 		t.Fatal("scripts/ci-go-cache.sh must be executable; the workflow runs it directly")
+	}
+}
+
+// shellScripts returns the shell scripts that are tracked or new, but not ignored.
+func shellScripts(t *testing.T) []string {
+	t.Helper()
+	files, err := exec.CommandContext(t.Context(), "git", "-C", repoPath(), "ls-files", "-co", "--exclude-standard", "-z").Output() //nolint:gosec // The arguments are fixed.
+	if err != nil {
+		t.Fatalf("git ls-files: %v", err)
+	}
+	var scripts []string
+	for name := range strings.SplitSeq(strings.TrimRight(string(files), "\x00"), "\x00") {
+		data, err := os.ReadFile(repoPath(name))
+		if err != nil {
+			continue // A deleted file is still tracked until the commit.
+		}
+		line, _, _ := strings.Cut(string(data), "\n")
+		line = strings.TrimSpace(line)
+		if strings.HasPrefix(line, "#!") && (strings.HasSuffix(line, "sh") || strings.Contains(line, "bash")) {
+			scripts = append(scripts, name)
+		}
+	}
+	if len(scripts) == 0 {
+		t.Fatal("no shell script found")
+	}
+	return scripts
+}
+
+func TestMakeLintChecksEveryShellScript(t *testing.T) {
+	checked := map[string]bool{}
+	_, lint, _ := strings.Cut(readRepoFile(t, "Makefile"), "\nlint:")
+	_, recipe, _ := strings.Cut(lint, "\n")
+	for line := range strings.SplitSeq(recipe, "\n") {
+		if !strings.HasPrefix(line, "\t") {
+			break // The recipe ends.
+		}
+		if rest, ok := strings.CutPrefix(line, "\tshellcheck "); ok {
+			for _, arg := range strings.Fields(rest) {
+				checked[arg] = true
+			}
+		}
+	}
+	for _, script := range shellScripts(t) {
+		if !checked[script] {
+			t.Errorf("Makefile lint target does not run shellcheck on %s", script)
+		}
 	}
 }
