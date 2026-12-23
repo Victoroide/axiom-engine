@@ -458,6 +458,7 @@ func TestSettingsThatCannotWorkAreRefused(t *testing.T) {
 		star   = "; a * is allowed only alone or as the whole first label, as in https://*.example.com"
 		origin = "CORS_ALLOWED_ORIGINS contains an invalid origin: "
 		proxy  = "TRUSTED_PROXIES contains an invalid IP or CIDR: "
+		mapped = "; to trust an IPv4 network, write it without ::ffff:, as in 10.0.0.0/8"
 		window = "RATE_LIMIT_WINDOW must be a whole number of seconds"
 	)
 	for _, tc := range []struct{ key, value, want string }{
@@ -477,8 +478,9 @@ func TestSettingsThatCannotWorkAreRefused(t *testing.T) {
 		{"RATE_LIMIT_WINDOW", "500ms", window},
 		{"RATE_LIMIT_WINDOW", "1m0.5s", window},
 		{"TRUSTED_PROXIES", "10.0.0.1, fe80::1%eth0", `TRUSTED_PROXIES must list addresses without an IPv6 zone: "fe80::1%eth0"`},
-		{"TRUSTED_PROXIES", "::ffff:10.0.0.0/8", proxy + `"::ffff:10.0.0.0/8"`},
-		{"TRUSTED_PROXIES", "::ffff:10.0.0.0/95", proxy + `"::ffff:10.0.0.0/95"`},
+		{"TRUSTED_PROXIES", "::ffff:10.0.0.0/8", proxy + `"::ffff:10.0.0.0/8"` + mapped},
+		{"TRUSTED_PROXIES", "10.0.0.0/33", proxy + `"10.0.0.0/33"`},
+		{"TRUSTED_PROXIES", "::ffff:10.0.0.0/95", proxy + `"::ffff:10.0.0.0/95"` + mapped},
 	} {
 		if _, err := loadSetting(tc.key, tc.value); err == nil || err.Error() != tc.want {
 			t.Errorf("%s=%q: error = %v, want %q", tc.key, tc.value, err, tc.want)

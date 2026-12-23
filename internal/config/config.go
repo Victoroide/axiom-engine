@@ -218,8 +218,11 @@ func Load(getenv func(string) string) (Config, error) {
 			if address, err := netip.ParseAddr(proxy); err != nil {
 				// A mapped network shorter than /96 covers no IPv4 address.
 				network, err := netip.ParsePrefix(proxy)
-				if err != nil || (network.Addr().Is4In6() && network.Bits() < 96) {
+				if err != nil {
 					return Config{}, fmt.Errorf("TRUSTED_PROXIES contains an invalid IP or CIDR: %q", proxy)
+				}
+				if network.Addr().Is4In6() && network.Bits() < 96 {
+					return Config{}, fmt.Errorf("TRUSTED_PROXIES contains an invalid IP or CIDR: %q; to trust an IPv4 network, write it without ::ffff:, as in 10.0.0.0/8", proxy)
 				}
 			} else if address.Zone() != "" {
 				return Config{}, fmt.Errorf("TRUSTED_PROXIES must list addresses without an IPv6 zone: %q", proxy)

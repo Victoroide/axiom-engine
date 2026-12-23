@@ -166,6 +166,30 @@ func TestBaseURLsEndWithTheirPath(t *testing.T) {
 	}
 }
 
+// The repair for an address that does not end at its path is named, and the address itself is not repeated.
+func TestBaseURLErrorNamesWhereTheAddressEnds(t *testing.T) {
+	const want = "LLM_BASE_URL must end at the path of the API, such as /v1: leave out /chat/completions and everything from a ? or # on, and remove a space at the end"
+	for _, value := range []string{
+		"https://example.com/v1/chat/completions#", "https://example.com/v1?key=secret-value", "https://example.com/v1#secret-value", "https://example.com/v1 ",
+	} {
+		env := map[string]string{"AXIOM_AUTH_DISABLED": "true", "LLM_PROVIDER": "openai-generic", "LLM_MODEL": "chosen", "LLM_BASE_URL": value}
+		_, err := Load(func(k string) string { return env[k] })
+		if err == nil || err.Error() != want {
+			t.Errorf("%q: error = %v, want %q", value, err, want)
+		}
+	}
+	const absolute = "LLM_BASE_URL must be an absolute HTTP or HTTPS URL without credentials, line breaks or a space at the start"
+	for _, value := range []string{
+		"https://user:secret-value@example.com/v1", "https://user:secret-value@example.com/v1?key=x", "ftp://example.com/v1?key=secret-value",
+		"example.com/v1?key=secret-value", "https://example.com:secret-value/v1", "https://example.com/v1\n", " https://example.com/v1",
+	} {
+		env := map[string]string{"AXIOM_AUTH_DISABLED": "true", "LLM_PROVIDER": "openai-generic", "LLM_MODEL": "chosen", "LLM_BASE_URL": value}
+		if _, err := Load(func(k string) string { return env[k] }); err == nil || err.Error() != absolute {
+			t.Errorf("%q: error = %v, want %q", value, err, absolute)
+		}
+	}
+}
+
 func TestLLMReplyLimit(t *testing.T) {
 	for name, load := range map[string]func(func(string) string) (Config, error){"HTTP": Load, "MCP": LoadMCP} {
 		t.Run(name, func(t *testing.T) {
