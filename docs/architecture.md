@@ -226,7 +226,7 @@ Each process has one circuit breaker for its configured backend. The `"llm"` bre
 - **Consecutive failures threshold (`ReadyToTrip`)**: Trips to the Open state after 3 consecutive failures (`c.ConsecutiveFailures >= 3`).
 - **Open duration (`Timeout`)**: Stays Open for `15s` before it moves to Half-Open.
 - **Half-Open concurrency (`MaxRequests`)**: Permits 2 trial requests in the Half-Open state. A plan sends its topics one at a time until the breaker closes, then the rest in parallel.
-- **Closed interval (`Interval`)**: Clears the internal counters every `30s` in the Closed state.
+- **Closed interval (`Interval`)**: Clears the internal counters in the Closed state every four times `LLM_TIMEOUT`, and every `30s` if that is longer. With the default `LLM_TIMEOUT` that is `60s`. The breaker ignores the result of a call that began before the last clearing, so the interval must be longer than the calls. It has room for three calls that time out one after the other, with pauses shorter than a third of `LLM_TIMEOUT`.
 - **Exclusion predicate (`IsExcluded`)**: Uses `errors.Is` to match direct or wrapped errors that the breaker records as exclusions. An exclusion leaves the success and failure counts unchanged. The matched errors are:
   - `context.Canceled` (request or sibling cancellation),
   - `ErrInvalidOutput` (unusable output),

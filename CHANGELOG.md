@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- Model calls that time out now open the circuit breaker with every `LLM_TIMEOUT`, as the guides say. Before, the breaker cleared its counts every 30 seconds and ignored calls that began earlier. Timeouts of 30 seconds or more never counted, and somewhat shorter ones often did not add up to three. While a provider did not answer, each plan waited for the whole timeout and each call was sent to the provider. The breaker now counts over four times `LLM_TIMEOUT`, at least 30 seconds; with the default of 15 seconds that is 60 seconds. With a provider that fails often but not always, it can open more often than before.
+
 ## [0.7.0] - 2026-12-23
 
 ### Added

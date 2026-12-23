@@ -8,6 +8,7 @@ Each process has one in-memory circuit breaker (`gobreaker`) for its configured 
 
 ### Symptoms and Behavior
 
+- The three failures must fall into one counting window of four times `LLM_TIMEOUT`, at least 30 seconds. With plans that come one after the other, the breaker opens at the latest with the sixth that times out, if the pauses are shorter than a third of `LLM_TIMEOUT`. With longer pauses it can stay `Closed` during an outage: look for `planner.failed`.
 - The breaker stays `Open` for 15 seconds.
 - A topic acquires a concurrency permit before it checks the breaker. If the breaker is still open then, it rejects the topic without dispatching the planner. The JSON plan route returns HTTP 503 `service_unavailable` with `Retry-After: 15`.
 - If `LLM_QUEUE_TIMEOUT` expires first while the request is active, the route returns HTTP 503 `service_unavailable` with `Retry-After: 1` for [queue saturation](#queue-saturation).

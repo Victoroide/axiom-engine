@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync/atomic"
 	"time"
 
 	"github.com/sony/gobreaker/v2"
@@ -21,6 +22,9 @@ import (
 )
 
 const circuitOpenTimeout = 15 * time.Second
+
+// minCircuitWindow is the shortest time in which the circuit counts failures.
+const minCircuitWindow = 30 * time.Second
 
 // ErrCircuitOpen indicates that the upstream circuit rejects requests.
 var ErrCircuitOpen = errors.New("LLM circuit unavailable")
@@ -100,14 +104,32 @@ func NewReasoningServiceWithCurriculum(curriculum *graph.Curriculum, planner Pla
 	if opts.PromptBudget == (config.PromptBudget{}) {
 		opts.PromptBudget = config.DefaultPromptBudget()
 	}
-	cb := gobreaker.NewCircuitBreaker[[]domain.PlanItem](breakerSettings(logger))
-	opts.Metrics.SetBreakerStateSource(func() int { return int(cb.State()) })
+	settings := breakerSettings(logger, opts.LLMTimeout)
+	var notClosed atomic.Bool
+	logChange := settings.OnStateChange
+	settings.OnStateChange = func(name string, from, to gobreaker.State) {
+		notClosed.Store(to != gobreaker.StateClosed)
+		logChange(name, from, to)
+	}
+	cb := gobreaker.NewCircuitBreaker[[]domain.PlanItem](settings)
+	opts.Metrics.SetBreakerStateSource(func() int {
+		// State would start the next window in the middle of a call, which then
+		// does not count. Only a call can change a closed circuit.
+		if !notClosed.Load() {
+			return int(gobreaker.StateClosed)
+		}
+		return int(cb.State())
+	})
 	return &ReasoningService{resourceLinks: opts.ResourceLinks, promptBudget: opts.PromptBudget, preserveDisplayJoins: opts.PreserveDisplayJoins, metrics: opts.Metrics, logger: logger, curriculum: curriculum, planner: planner, llmTimeout: opts.LLMTimeout, maxFailedTopics: opts.MaxFailedTopics, maxMasteredTopics: opts.MaxMasteredTopics, breaker: cb, queueTimeout: opts.QueueTimeout, maxConcurrency: opts.MaxConcurrency, slots: semaphore.NewWeighted(int64(opts.MaxConcurrency))}
 }
 
-func breakerSettings(logger *slog.Logger) gobreaker.Settings {
+// breakerSettings opens the circuit after three failures in a row. The breaker
+// clears its counts after every window and ignores a call that began in an
+// earlier one. Four model timeouts leave room for three calls that time out one
+// after the other, with pauses shorter than a third of the timeout.
+func breakerSettings(logger *slog.Logger, llmTimeout time.Duration) gobreaker.Settings {
 	return gobreaker.Settings{
-		Name: "llm", MaxRequests: 2, Interval: 30 * time.Second, Timeout: circuitOpenTimeout,
+		Name: "llm", MaxRequests: 2, Interval: max(minCircuitWindow, 4*llmTimeout), Timeout: circuitOpenTimeout,
 		ReadyToTrip: func(c gobreaker.Counts) bool { return c.ConsecutiveFailures >= 3 },
 		IsExcluded: func(err error) bool {
 			return errors.Is(err, context.Canceled) || errors.Is(err, ErrInvalidOutput) || errors.Is(err, ErrUpstreamRejected) || errors.Is(err, ErrPlannerPanic) || errors.Is(err, errLateTopicCut)

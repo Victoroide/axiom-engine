@@ -227,7 +227,7 @@ func TestHalfOpenRequestFailuresReleaseProbes(t *testing.T) {
 				}
 				return []domain.PlanItem{{Topic: r.Topic}}, nil
 			})
-			settings := breakerSettings(svc.logger)
+			settings := breakerSettings(svc.logger, svc.llmTimeout)
 			settings.Timeout = time.Nanosecond
 			svc.breaker = gobreaker.NewCircuitBreaker[[]domain.PlanItem](settings)
 			for range 3 {
@@ -336,7 +336,7 @@ func TestHalfOpenCanceledProbesDoNotCloseCircuit(t *testing.T) {
 		<-ctx.Done()
 		return nil, ctx.Err()
 	})
-	settings := breakerSettings(svc.logger)
+	settings := breakerSettings(svc.logger, svc.llmTimeout)
 	settings.Timeout = time.Nanosecond
 	svc.breaker = gobreaker.NewCircuitBreaker[[]domain.PlanItem](settings)
 	for range 3 {
