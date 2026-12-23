@@ -29,13 +29,13 @@ Each process has one in-memory circuit breaker (`gobreaker`) for its configured 
 | `planner.failed` shows | Check first |
 |---|---|
 | `status` 401 or 403, `AccessDeniedException`, `credentials` | API key or AWS credentials, and the permission for the model. With Bedrock, 401 can also stand for 400 |
-| `status` 400 or 404, `ResourceNotFoundException`, `ValidationException` | `LLM_MODEL`, `LLM_BASE_URL`, `AWS_REGION` |
+| `status` 400 or 404, `ResourceNotFoundException`, `ValidationException` | `LLM_MODEL`, `LLM_BASE_URL`, `AWS_REGION`, and `LLM_MAX_OUTPUT_TOKENS`, which can be above the maximum of the model |
 | `throttled`, `ServiceQuotaExceededException` (outcome `rejected`) | Quota of the provider, then `LLM_MAX_CONCURRENCY` |
 | `status` 500 or higher, `InternalServerException`, `ServiceUnavailableException`, `ModelTimeoutException`, `ModelErrorException` | Status page or log of the provider |
 | `connection` | `LLM_BASE_URL`, DNS, outbound network. In a container with an AWS role, also the credential endpoint |
-| `token_limit` | Number of prerequisites of the topic |
-| `unreadable_reply` | The model: its reply was not the requested JSON. A filtered reply looks the same |
-| `deadline` | `LLM_TIMEOUT` and the load of the model server |
+| `token_limit` | Number of prerequisites of the topic, and `LLM_MAX_OUTPUT_TOKENS`, which also covers the reasoning of a model that reasons. Raise `LLM_TIMEOUT` and `REQUEST_TIMEOUT` with it |
+| `unreadable_reply` | The model: its reply was not the requested JSON. A filtered reply looks the same, and so does a reply of an Anthropic or Bedrock model whose reasoning used up `LLM_MAX_OUTPUT_TOKENS` |
+| `deadline` | `LLM_TIMEOUT`, the load of the model server, and whether the model reasons before it answers |
 | `error` | `LLM_BASE_URL`: the answer was not one of a model API |
 
 2. Check provider service status (for Bedrock, in `AWS_REGION`) and verify outbound network egress and DNS resolution.
@@ -290,7 +290,7 @@ The reasoning pipeline produces the following span hierarchy for `POST /api/v1/a
   - `gen_ai.operation.name`: `"chat"`
   - `gen_ai.provider.name` & `gen_ai.system`: standardized provider name (`aws.bedrock`, `gcp.gemini`, `openai`, `anthropic`; `ollama` and `openai-generic` remain documented custom values). These convention values differ deliberately from the configuration spellings for Bedrock (`aws-bedrock`) and Google AI (`google-ai`).
   - `gen_ai.request.model`: configured model identifier.
-  - `gen_ai.request.max_tokens`: `2048`
+  - `gen_ai.request.max_tokens`: value of `LLM_MAX_OUTPUT_TOKENS`, `2048` by default.
   - `gen_ai.request.temperature`: `0.1`, only when the request [sends a temperature](configuration.md#model-provider-settings).
   - `gen_ai.usage.input_tokens`: prompt tokens counted by the BAML collector.
   - `gen_ai.usage.output_tokens`: completion tokens counted by the BAML collector.

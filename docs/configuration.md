@@ -85,7 +85,7 @@ The `IDEMPOTENCY_TTL` period starts when a response completes successfully. It d
 
 `LLM_BASE_URL` is the custom API base URL for `openai`, `ollama` and `openai-generic`. It is required for `openai-generic`, optional for `openai` and `ollama`, and not allowed for other providers.
 
-Every request limits the reply to 2,048 tokens. How it does so, and whether it sets a temperature, depends on the provider:
+Every request limits the reply to `LLM_MAX_OUTPUT_TOKENS`. How it does so, and whether it sets a temperature, depends on the provider:
 
 | `LLM_PROVIDER` | Field for the reply limit | `temperature` |
 |---|---|---|
@@ -107,10 +107,11 @@ The key of the selected provider may contain only visible ASCII characters (`0x2
 |---|---|---|
 | `LLM_MAX_CONCURRENCY` | `16` | `1` to `1024`. Maximum simultaneous in-flight provider calls across the entire process. |
 | `LLM_MAX_CONTEXT_EDGES` | `256` | Positive integer. Maximum distinct tuples in the shared local neighborhood, including edges touching depth-two nodes. |
+| `LLM_MAX_OUTPUT_TOKENS` | `2048` | Integer from `256` to `65536`. Maximum tokens of one model reply, which covers one topic. The model must allow the value. For Ollama, it also sets the part of the context that is reserved for the reply. |
 | `LLM_MAX_PREREQUISITES` | `12` | Positive integer. Maximum prerequisite entries sent per topic after excluding mastered prerequisites. |
 | `LLM_MAX_REQUEST_INPUT_BYTES` | `131072` | Integer at least `LLM_MAX_TOPIC_INPUT_BYTES`. Maximum combined accounted input bytes across topics in one plan request. |
 | `LLM_MAX_TOPIC_INPUT_BYTES` | `16384` (`4480` for Ollama at `4096` context tokens) | Integer at least `3094`. Maximum accounted input bytes for one topic. Ollama also applies its context ceiling. |
-| `LLM_OLLAMA_CONTEXT_TOKENS` | `4096` | Integer at least `2710`. Provisioned Ollama context that bounds the topic budget when `LLM_PROVIDER=ollama`. Set the same context on the Ollama server. |
+| `LLM_OLLAMA_CONTEXT_TOKENS` | `4096` | Integer at least `LLM_MAX_OUTPUT_TOKENS` plus `662`, which is `2710` by default. Provisioned Ollama context that bounds the topic budget when `LLM_PROVIDER=ollama`. Set the same context on the Ollama server. |
 | `LLM_QUEUE_TIMEOUT` | `min(2s, LLM_TIMEOUT / 2)` (`2s` with the default `LLM_TIMEOUT`) | Positive duration less than `LLM_TIMEOUT` when set. Maximum wait for a topic's concurrency permit. See the notes below. |
 | `LLM_TIMEOUT` | `15s` | Positive duration. Maximum wait for an individual planner result after dispatch. Must fit within `REQUEST_TIMEOUT`. |
 | `MAX_FAILED_TOPICS` | `10` | Positive integer. Maximum unique failed topics accepted in a single adaptive plan or cognitive graph request, and unique `target_topics` in a next-topics request. |
@@ -119,6 +120,7 @@ The key of the selected provider may contain only visible ASCII characters (`0x2
 - On a queue timeout the JSON plan route returns HTTP 503 `service_unavailable` with `Retry-After: 1`. See [Queue Saturation](operations.md#queue-saturation).
 - A plan runs at most `LLM_MAX_CONCURRENCY` topics at once. With a limit below the number of topics, the remaining topics start as earlier ones finish. The plan takes longer, and if it does not fit in `REQUEST_TIMEOUT` it ends with HTTP 504. While it runs, other plans can reach `LLM_QUEUE_TIMEOUT`, and so can its own remaining topics.
 - Keep `LLM_QUEUE_TIMEOUT` plus `LLM_TIMEOUT` within `REQUEST_TIMEOUT`. Otherwise the request deadline can cut a call that waited for a permit, and the circuit breaker counts it as a failure.
+- For a model that reasons before it answers, `LLM_MAX_OUTPUT_TOKENS` also covers the reasoning. Many current models reason without being asked, and `2048` can be used up before the plan is complete. The log then shows `token_limit`, `deadline` if `LLM_TIMEOUT` ends first, or `unreadable_reply` when a model of Anthropic or Bedrock wrote no text at all. OpenAI recommends to start with at least 25,000 tokens, and Anthropic uses 16,000 in its examples. A longer reply takes more time, so raise `LLM_TIMEOUT` and `REQUEST_TIMEOUT` with it. Then also check `SHUTDOWN_TIMEOUT` and the stop timeout of the container ([Graceful shutdown](deployment.md#graceful-shutdown)), and the timeouts of clients and proxies.
 - The byte limits are explained in [Curriculum prompt budget](#curriculum-prompt-budget).
 
 ### Response and resource link settings
@@ -251,8 +253,8 @@ JSON, SSE and MCP use the configured provider's inclusive limits. Each topic inc
 - The general defaults are 16,384 accounted bytes per topic (`LLM_MAX_TOPIC_INPUT_BYTES`, lower for Ollama as described below) and 131,072 accounted bytes per request (`LLM_MAX_REQUEST_INPUT_BYTES`), for up to ten unique failed topics by default. The request limit applies even when each topic fits individually.
 - The smallest valid input uses 3,094 accounted bytes for one edge, a one-byte target and the `visual` learning style. Both HTTP and MCP reject lower caps at startup.
 - Requests that exceed a limit return `curriculum_context_too_large` before dispatch, with the graph and prerequisite orders kept intact for accepted requests.
-- For Ollama, the effective per-topic ceiling is 3,072 bytes plus the provisioned context in tokens minus 640 tokens for fixed text and framing and 2,048 for completion. Startup rejects topic caps above the calculated ceiling.
-- At 4,096 context tokens, the default per-topic cap is 4,480 bytes and ten topics can account for up to 44,800 bytes together.
+- For Ollama, the effective per-topic ceiling is 3,072 bytes plus the provisioned context in tokens minus 640 tokens for fixed text and framing and `LLM_MAX_OUTPUT_TOKENS` for the reply. Startup rejects topic caps above the calculated ceiling.
+- At 4,096 context tokens, the default per-topic cap is 4,480 bytes and ten topics can account for up to 44,800 bytes together. With `LLM_MAX_OUTPUT_TOKENS=3000` the cap is 3,528 bytes.
 - Set `LLM_OLLAMA_CONTEXT_TOKENS` to the loaded context. For a different Ollama selection or template, verify input and completion fit in the provisioned context before setting the limits.
 
 ### Effect of the default limits
@@ -260,13 +262,13 @@ JSON, SSE and MCP use the configured provider's inclusive limits. Each topic inc
 - The 12-entry prerequisite limit keeps the requested output to at most 13 study items by default.
 - The [example curriculum](../examples/graphs/computer-science.json) has a longest path of 11 prerequisites, while a full order also includes distinct prerequisites from other branches.
 - With the general byte limits, the default admits 113 of 130 single-topic requests without mastery and rejects 17. `Write Ahead Logging` has 13 prerequisites and `Sharding` has 24 prerequisites.
-- Raising only `LLM_MAX_PREREQUISITES` to `24` admitted all 130 inputs in the fixture. Check completion length before raising the limit for production traffic.
+- Raising only `LLM_MAX_PREREQUISITES` to `24` admitted all 130 inputs in the fixture. Check completion length before raising the limit for production traffic, and raise `LLM_MAX_OUTPUT_TOKENS` if replies do not fit.
 
 ### Derivation and fixtures
 
 For Ollama:
 - The `mistral:v0.3` calibration measured 614 tokens for the fixed spans with framing. The remaining curriculum allowance budgets up to one token per accounted curriculum byte for this profile.
-- The maximum-render fixture used 1,997 input tokens including framing and the leading token. With the full completion allowance it uses 4,045 of 4,096 tokens.
+- The maximum-render fixture used 1,997 input tokens including framing and the leading token. With the default reply limit it uses 4,045 of 4,096 tokens.
 - Sources: [Ollama context settings](https://docs.ollama.com/context-length) · [Ollama Mistral v0.3 chat template](https://ollama.com/library/mistral:v0.3/blobs/1ff5b64b61b9) · [Pinned Mistral v0.3 tokenizer](https://huggingface.co/mistralai/Mistral-7B-Instruct-v0.3/blob/c170c70/tokenizer.json)
 
 For the general per-topic cap:
@@ -275,7 +277,7 @@ For the general per-topic cap:
 - A render with at most 12 such lines has at most 13,027 curriculum bytes, since each line is at most 1,042 bytes and the target and style add at most 523 bytes. With 13 or more lines, subtract at least 13 from the 13,312-byte curriculum allowance.
 - A fixture with 13 edges and unescaped four-byte Unicode characters attains the resulting maximum. For the 4,480-byte Ollama cap, one edge suffices to attain the maximum of 3,574 rendered UTF-8 bytes.
 
-The table shows separate escape-heavy fixtures at their accounted limits, with exactly one extra byte rejected before dispatch for each configuration. The JSON payload includes the provider envelope. Each dispatch requests up to 2,048 completion tokens. Fit depends on the configured context, tokenizer and chat template.
+The table shows separate escape-heavy fixtures at their accounted limits, with exactly one extra byte rejected before dispatch for each configuration. The JSON payload includes the provider envelope. Each dispatch requests up to `LLM_MAX_OUTPUT_TOKENS` completion tokens. Fit depends on the configured context, tokenizer and chat template.
 
 | Provider and fixture selection | Accounted bytes | Rendered UTF-8 bytes | JSON payload bytes |
 |---|---:|---:|---:|
@@ -490,7 +492,7 @@ In either mode:
 When started with `axiom-server mcp`, the server runs in Model Context Protocol mode over standard I/O (`stdio`) instead of starting the HTTP server.
 
 In MCP mode, runtime settings are loaded via `internal/config/mcp.go`:
-- **Shared configuration**: `GRAPH_FILE`, `GRAPH_RELOAD_ENABLED`, `LOG_LEVEL`, `REQUEST_TIMEOUT`, `LLM_TIMEOUT`, `LLM_QUEUE_TIMEOUT`, `LLM_MAX_CONCURRENCY`, `LLM_MAX_CONTEXT_EDGES`, `LLM_MAX_PREREQUISITES`, `LLM_MAX_TOPIC_INPUT_BYTES`, `LLM_MAX_REQUEST_INPUT_BYTES`, `LLM_OLLAMA_CONTEXT_TOKENS`, `MAX_FAILED_TOPICS`, `MAX_MASTERED_TOPICS`, `PRESERVE_DISPLAY_JOINS`, `RESOURCE_LINK_CHECK`, `RESOURCE_LINK_TIMEOUT`, and `SHUTDOWN_TIMEOUT` retain their standard default values and bounds.
+- **Shared configuration**: `GRAPH_FILE`, `GRAPH_RELOAD_ENABLED`, `LOG_LEVEL`, `REQUEST_TIMEOUT`, `LLM_TIMEOUT`, `LLM_QUEUE_TIMEOUT`, `LLM_MAX_CONCURRENCY`, `LLM_MAX_CONTEXT_EDGES`, `LLM_MAX_OUTPUT_TOKENS`, `LLM_MAX_PREREQUISITES`, `LLM_MAX_TOPIC_INPUT_BYTES`, `LLM_MAX_REQUEST_INPUT_BYTES`, `LLM_OLLAMA_CONTEXT_TOKENS`, `MAX_FAILED_TOPICS`, `MAX_MASTERED_TOPICS`, `PRESERVE_DISPLAY_JOINS`, `RESOURCE_LINK_CHECK`, `RESOURCE_LINK_TIMEOUT`, and `SHUTDOWN_TIMEOUT` retain their standard default values and bounds.
 - **Shutdown timeout**: `SHUTDOWN_TIMEOUT` also bounds MCP shutdown, defaulting to `max(REQUEST_TIMEOUT + 5s, 11s)` (`25s`). Admitted tool calls drain within this timeout before remaining work is canceled and the transport is closed. If explicitly configured, it must be a positive Go duration; unlike HTTP mode, the `11s` HTTP minimum is not enforced because there is no HTTP listener or connection draining.
 - **HTTP-only settings**: MCP ignores them even when their values would fail HTTP startup validation. These include [HTTP authentication settings](#verified-http-authentication), [tenant quota settings](#shared-tenant-quotas), `HTTP_LISTENER`, `REDIS_URL`, `IDEMPOTENCY_TTL`, `IDEMPOTENCY_MAX_ENTRIES`, `PORT`, `CORS_ALLOWED_ORIGINS`, `TRUSTED_PROXIES`, `RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW`, `METRICS_ENABLED`, `SWAGGER_ENABLED`, and `SHUTDOWN_DRAIN_DELAY`.
 - **Provider selection**: `LLM_PROVIDER`, `LLM_MODEL`, `LLM_BASE_URL` and provider API keys have the same validation and defaults as HTTP; the selected client registry is shared by all plan tools. Startup records on stderr include `llm_provider` and `llm_model`.

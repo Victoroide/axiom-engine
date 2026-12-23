@@ -165,3 +165,22 @@ func TestBaseURLsEndWithTheirPath(t *testing.T) {
 		}
 	}
 }
+
+func TestLLMReplyLimit(t *testing.T) {
+	for name, load := range map[string]func(func(string) string) (Config, error){"HTTP": Load, "MCP": LoadMCP} {
+		t.Run(name, func(t *testing.T) {
+			for value, want := range map[string]int{"": 2048, "256": 256, "4096": 4096, "65536": 65536} {
+				env := map[string]string{"AXIOM_AUTH_DISABLED": "true", "LLM_MAX_OUTPUT_TOKENS": value}
+				if c, err := load(func(k string) string { return env[k] }); err != nil || c.LLM.MaxOutputTokens != want {
+					t.Errorf("%q: limit = %d, error = %v, want %d", value, c.LLM.MaxOutputTokens, err, want)
+				}
+			}
+			for _, value := range []string{"0", "-1", "255", "65537", "x", "4096.5", "9223372036854775808"} {
+				env := map[string]string{"AXIOM_AUTH_DISABLED": "true", "LLM_MAX_OUTPUT_TOKENS": value}
+				if _, err := load(func(k string) string { return env[k] }); err == nil || err.Error() != "LLM_MAX_OUTPUT_TOKENS must be an integer from 256 to 65536" {
+					t.Errorf("%q: error = %v", value, err)
+				}
+			}
+		})
+	}
+}

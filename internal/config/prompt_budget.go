@@ -10,7 +10,7 @@ import (
 // schema and provider framing before any curriculum fields are counted.
 const PromptScaffoldingBytes = 3072
 
-// PlannerOutputTokens is the completion allowance requested from the provider.
+// PlannerOutputTokens is the default completion allowance requested from the provider.
 const PlannerOutputTokens = 2048
 
 const (
@@ -36,12 +36,12 @@ func DefaultPromptBudget() PromptBudget {
 	return PromptBudget{MaxTopicBytes: 16_384, MaxRequestBytes: 131_072, MaxEdges: 256, MaxPrerequisites: 12}
 }
 
-func loadPromptBudget(getenv func(string) string, provider string) (PromptBudget, error) {
+func loadPromptBudget(getenv func(string) string, llm LLM) (PromptBudget, error) {
 	budget := DefaultPromptBudget()
 	var ollamaCeiling int
-	if provider == "ollama" {
+	if llm.Provider == "ollama" {
 		var err error
-		ollamaCeiling, err = ollamaTopicByteCeiling(getenv("LLM_OLLAMA_CONTEXT_TOKENS"))
+		ollamaCeiling, err = ollamaTopicByteCeiling(getenv("LLM_OLLAMA_CONTEXT_TOKENS"), llm.OutputTokens())
 		if err != nil {
 			return PromptBudget{}, err
 		}
@@ -76,9 +76,9 @@ func loadPromptBudget(getenv func(string) string, provider string) (PromptBudget
 	return budget, nil
 }
 
-func ollamaTopicByteCeiling(value string) (int, error) {
-	const reserved = ollamaScaffoldingTokens + PlannerOutputTokens
-	const minimum = reserved + minTopicInputBytes - PromptScaffoldingBytes
+func ollamaTopicByteCeiling(value string, outputTokens int) (int, error) {
+	reserved := ollamaScaffoldingTokens + outputTokens
+	minimum := reserved + minTopicInputBytes - PromptScaffoldingBytes
 	contextTokens := ollamaContextTokens
 	if value != "" {
 		n, err := strconv.Atoi(value)
@@ -88,7 +88,7 @@ func ollamaTopicByteCeiling(value string) (int, error) {
 		contextTokens = n
 	}
 	if contextTokens < minimum {
-		return 0, fmt.Errorf("LLM_OLLAMA_CONTEXT_TOKENS must be at least %d tokens", minimum)
+		return 0, fmt.Errorf("LLM_OLLAMA_CONTEXT_TOKENS must be at least %d tokens for LLM_MAX_OUTPUT_TOKENS=%d", minimum, outputTokens)
 	}
 	// For this profile, reserve up to one token per accounted curriculum byte.
 	curriculumBytes := min(contextTokens-reserved, math.MaxInt-PromptScaffoldingBytes)

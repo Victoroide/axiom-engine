@@ -41,7 +41,7 @@ func newBAML(cfg config.LLM, generate nativeGenerateFunc, newCollector newCollec
 	registry.SetPrimaryClient("Planner")
 	return &BAML{generate: func(ctx context.Context, g []types.GraphTuple, t string, p []string, v string) (types.AdaptiveStudyPlan, error) {
 		ctx, span := telemetry.Start(ctx, "chat "+cfg.Model,
-			attribute.String("gen_ai.operation.name", "chat"), attribute.String("gen_ai.provider.name", providerConvention(cfg.Provider)), attribute.String("gen_ai.system", providerConvention(cfg.Provider)), attribute.String("gen_ai.request.model", cfg.Model), attribute.Int("gen_ai.request.max_tokens", config.PlannerOutputTokens))
+			attribute.String("gen_ai.operation.name", "chat"), attribute.String("gen_ai.provider.name", providerConvention(cfg.Provider)), attribute.String("gen_ai.system", providerConvention(cfg.Provider)), attribute.String("gen_ai.request.model", cfg.Model), attribute.Int("gen_ai.request.max_tokens", cfg.OutputTokens()))
 		if sendsTemperature(cfg) {
 			span.SetAttributes(attribute.Float64("gen_ai.request.temperature", plannerTemperature))
 		}
@@ -143,22 +143,22 @@ func clientOptions(cfg config.LLM) map[string]any {
 		if cfg.BedrockRegion != "" {
 			opts["region"] = cfg.BedrockRegion
 		}
-		inference := map[string]any{"max_tokens": config.PlannerOutputTokens}
+		inference := map[string]any{"max_tokens": cfg.OutputTokens()}
 		if sendsTemperature(cfg) {
 			inference["temperature"] = plannerTemperature
 		}
 		opts["inference_configuration"] = inference
 		reason = "max_tokens"
 	case "google-ai":
-		opts["generationConfig"] = map[string]any{"maxOutputTokens": config.PlannerOutputTokens, "temperature": plannerTemperature}
+		opts["generationConfig"] = map[string]any{"maxOutputTokens": cfg.OutputTokens(), "temperature": plannerTemperature}
 		reason = "MAX_TOKENS"
 	case "openai":
-		opts["max_completion_tokens"] = config.PlannerOutputTokens
+		opts["max_completion_tokens"] = cfg.OutputTokens()
 	case "anthropic":
-		opts["max_tokens"] = config.PlannerOutputTokens
+		opts["max_tokens"] = cfg.OutputTokens()
 		reason = "max_tokens"
 	default:
-		opts["max_tokens"] = config.PlannerOutputTokens
+		opts["max_tokens"] = cfg.OutputTokens()
 		opts["temperature"] = plannerTemperature
 	}
 	opts["finish_reason_deny_list"] = []string{reason}

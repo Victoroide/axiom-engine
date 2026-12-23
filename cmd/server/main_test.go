@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -355,7 +356,7 @@ func TestStartupRecordOmitsSecrets(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := config.Config{
-				LLM:  config.LLM{Provider: "aws-bedrock", Model: "amazon.nova-micro-v1:0"},
+				LLM:  config.LLM{Provider: "aws-bedrock", Model: "amazon.nova-micro-v1:0", MaxOutputTokens: 4096},
 				Port: "8081", AuthDisabled: tc.disabled,
 				InternalToken:  "current-secret-0123456789abcdef-0123456789",
 				SwaggerEnabled: true, MetricsEnabled: true,
@@ -408,7 +409,7 @@ func TestStartupRecordOmitsSecrets(t *testing.T) {
 				"rate_limit_max": float64(70), "rate_limit_window": "30s",
 				"request_timeout": "20s", "llm_timeout": "15s", "llm_queue_timeout": "2s",
 				"shutdown_timeout": "25s", "shutdown_drain_delay": "1s",
-				"llm_max_concurrency": float64(12), "max_failed_topics": float64(8),
+				"llm_max_concurrency": float64(12), "llm_max_output_tokens": float64(4096), "max_failed_topics": float64(8),
 				"cors_origins_count": float64(1), "trusted_proxies_count": float64(2),
 				"graph_source": tc.graphSource, "graph_tuples": float64(1), "aws_region_source": "AWS_REGION",
 			} {
@@ -487,6 +488,28 @@ func TestRunRejectsInvalidBAMLLog(t *testing.T) {
 				t.Fatalf("unexpected failure record: %v", record)
 			}
 		})
+	}
+}
+
+func TestReplyLimitRejectedAtStartup(t *testing.T) {
+	const want = "LLM_MAX_OUTPUT_TOKENS must be an integer from 256 to 65536"
+	for _, args := range [][]string{nil, {"mcp"}} {
+		for _, value := range []string{"0", "255", "65537", "x"} {
+			t.Run(strings.Join(append(args, value), " "), func(t *testing.T) {
+				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+				defer cancel()
+				cmd := serverCommand(ctx, append(graphProcessEnv(), "AXIOM_AUTH_DISABLED=true", "LLM_MAX_OUTPUT_TOKENS="+value), args...)
+				output, err := cmd.CombinedOutput()
+				var exitErr *exec.ExitError
+				if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 {
+					t.Fatalf("expected exit 1, got %v: %s", err, output)
+				}
+				var record map[string]any
+				if err := json.Unmarshal(output, &record); err != nil || record["msg"] != "server.failed" || record["error"] != want {
+					t.Fatalf("unexpected startup output: %s", output)
+				}
+			})
+		}
 	}
 }
 

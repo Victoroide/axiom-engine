@@ -252,7 +252,7 @@ func Load(getenv func(string) string) (Config, error) {
 	if err := loadLLM(getenv, &c); err != nil {
 		return Config{}, err
 	}
-	budget, err := loadPromptBudget(getenv, c.LLM.Provider)
+	budget, err := loadPromptBudget(getenv, c.LLM)
 	if err != nil {
 		return Config{}, err
 	}
