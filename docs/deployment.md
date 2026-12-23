@@ -45,6 +45,7 @@ Then start the container. `-p 127.0.0.1:8080:8080` publishes the port on loopbac
 ```sh
 docker run -d \
   --name axiom-engine \
+  --stop-timeout 30 \
   --read-only \
   --cap-drop ALL \
   --security-opt no-new-privileges:true \
@@ -163,7 +164,7 @@ For another OpenAI-compatible server, use `host.docker.internal` and that server
 
 - `LLM_TIMEOUT`: raise it above the time of the slowest answer. The first answer includes loading the model, so it takes longer than later ones. A request that exceeds `LLM_TIMEOUT` returns HTTP 504 `gateway_timeout`.
 - `REQUEST_TIMEOUT`: raise it with `LLM_TIMEOUT`, because it must be at least `LLM_TIMEOUT`. For example, a first answer of 17 seconds needs `LLM_TIMEOUT=30s` and `REQUEST_TIMEOUT=35s`.
-- `SHUTDOWN_TIMEOUT`: set it explicitly, for example to `25s`. Its default rises with `REQUEST_TIMEOUT`, and then `SHUTDOWN_DRAIN_DELAY + SHUTDOWN_TIMEOUT + 5` exceeds the 30 seconds of `stop_grace_period`, so Compose can kill the container during the drain. See [Graceful shutdown](#graceful-shutdown).
+- `SHUTDOWN_TIMEOUT`: leave it unset. Its default rises with `REQUEST_TIMEOUT`, and a lower value cuts plans that still run. Raise `stop_grace_period` in `docker-compose.yml` instead, in this example to `45s`, or Compose can kill the container during the drain. See [Graceful shutdown](#graceful-shutdown).
 - `LLM_MAX_CONCURRENCY`: leave it at its default. Ollama queues requests itself, and a topic that waits in that queue uses up `LLM_TIMEOUT`.
 - `LLM_OLLAMA_CONTEXT_TOKENS`: set it to the context loaded in Ollama, as described under [Ollama](#ollama).
 
@@ -439,7 +440,7 @@ To reload a curriculum in a running container, mount its directory and set `GRAP
 
 ### Log format
 
-The service writes structured JSON logs to standard output using the Go standard library `log/slog` package. `LOG_LEVEL` sets the level (`debug`, `info`, `warn` or `error`).
+The service writes structured JSON logs with the Go standard library `log/slog` package to standard output, and `axiom-server mcp` to standard error. `LOG_LEVEL` sets the level (`debug`, `info`, `warn` or `error`).
 
 The JSON logger is configured before the service validates its configuration. It starts at `INFO` and switches to the configured `LOG_LEVEL` once configuration is loaded. If configuration parsing, AWS retry validation, health checks or server initialization fail, the process logs a single `ERROR` record `server.failed` containing `error` and exits with code 1:
 
@@ -452,7 +453,7 @@ A missing or mismatched BAML CFFI native library aborts during package initializ
 When the service starts successfully, it emits `server.started` and `server.listening`, in that order, before it serves requests (subject to `LOG_LEVEL`). With curriculum reload enabled, a `graph.reload` record reports the initial revision before these records.
 
 1. `server.started`: reports operational settings and graph metadata while omitting sensitive tokens and secret material. `axiom-server mcp` writes it without `port`, `auth`, `swagger_enabled`, `metrics_enabled`, `rate_limit_max`, `rate_limit_window`, `shutdown_drain_delay`, `cors_origins_count` and `trusted_proxies_count`, which it ignores. `axiom-server mcp-http` writes it without `port`, `swagger_enabled`, `shutdown_drain_delay` and `cors_origins_count`, which it ignores. There `auth` is always `verified`, and `metrics_enabled` is `true` only when `MCP_METRICS_ADDR` serves metrics. It holds no address, host or key. After it, `mcp-http` writes `mcp.listening` instead of `server.listening`. Fields include:
-   - `version`: version of this build, such as `v0.7.0`. A build from an untagged commit shows the commit in it, and a build without version data, such as the image that Docker Compose builds from the source, shows `dev`. `axiom-server version` prints the same value, and MCP clients see it as the server version. Every command that writes the record has it.
+   - `version`: version of this build, such as `v0.7.0`. A build from an untagged commit shows the commit in it, and a build without version data, such as the image that Docker Compose builds from the source, shows `dev`. An image build takes the version from its build argument `VERSION`. `axiom-server version` prints the same value, and MCP clients see it as the server version. Every command that writes the record has it.
    - `port`: HTTP listener port string.
    - `auth`: authentication configuration (`token`, `token+previous`, `verified` or `disabled`).
    - `llm_provider`: configured reasoning model provider (`aws-bedrock`, `openai`, `anthropic`, `google-ai`, `ollama`, or `openai-generic`).

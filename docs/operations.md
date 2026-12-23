@@ -55,7 +55,7 @@ A panic later in the plan, for example in a link check, also logs `panic.recover
 When a recovered panic determines the plan failure, the process keeps serving and the caller sees:
 - JSON route: HTTP 500 `internal_error`.
 - An open, connected SSE stream: HTTP 200 stays, followed by a terminal `error` event with `internal_error` and `status=500`.
-- Stdio MCP: an `internal_error` tool error.
+- MCP, over stdio and in `mcp-http`: an `internal_error` tool error.
 
 The breaker excludes a panic received while the call context is active (see [Circuit Breaker Trips](#circuit-breaker-trips)).
 

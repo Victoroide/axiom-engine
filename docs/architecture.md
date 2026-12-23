@@ -193,7 +193,7 @@ Defaults and bounds of each setting are in [Configuration](configuration.md#envi
 | LLM concurrency bound | `LLM_MAX_CONCURRENCY` | Process-local weighted semaphore that bounds in-flight planner calls across HTTP requests or MCP tool calls in that process. |
 | LLM queue timeout | `LLM_QUEUE_TIMEOUT` | Maximum wait for a concurrency permit before the breaker check. See [Queue Saturation](operations.md#queue-saturation). |
 | LLM timeout | `LLM_TIMEOUT` | Bounds the wait for an individual planner result. Must fit within `REQUEST_TIMEOUT`. See [Timeouts](#timeouts). |
-| Max failed topics | `MAX_FAILED_TOPICS` | Bounds parallel fan-out concurrency. Exceeding it returns 400 `validation_error`. |
+| Max failed topics | `MAX_FAILED_TOPICS` | Bounds the topics of one plan, each with its own model call. Exceeding it returns 400 `validation_error`. |
 | Max mastered topics | `MAX_MASTERED_TOPICS` | Bounds accepted learner history topics. Exceeding it returns 400 `validation_error`. |
 | Rate limiting | `RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW`, `REDIS_URL` | Sliding-window IP limiter on `/api/v1`, after authentication. Exceeding it returns 429 `rate_limit_exceeded`. See [Rate Limiting](api.md#rate-limiting). |
 | Request body limit | fixed, 64 KiB (65,536 bytes) | Fiber application body limit. Exceeding it returns 413 `payload_too_large`. |
@@ -348,7 +348,7 @@ AxiomEngine instruments distributed tracing with OpenTelemetry (`internal/teleme
   - If a dispatched topic's call context ends before the service accepts the planner result, the context error determines that topic's result and breaker outcome.
   - The first error that any topic returns determines the plan response and cancels the sibling topic contexts.
   - A late panic from a canceled planner still produces a correlated `planner.panic` record and releases its permit as the call unwinds.
-  - If `ErrPlannerPanic` determines the plan failure, the JSON route returns HTTP 500 `internal_error`. A connected SSE stream sends a terminal `error` event with `internal_error` and the equivalent status `500`, and stdio MCP returns an `internal_error` tool error.
+  - If `ErrPlannerPanic` determines the plan failure, the JSON route returns HTTP 500 `internal_error`. A connected SSE stream sends a terminal `error` event with `internal_error` and the equivalent status `500`, and the MCP tool returns an `internal_error` tool error.
   - The rest of a topic's work and its link checks recover separately and log `panic.recovered`. A panic there releases the permit and the breaker's probe slot, and the breaker does not count it.
   - The process keeps serving after recovery. See [Planner Panics](operations.md#planner-panics) and the [deployment logging](deployment.md#log-format).
 - **Native library load failure**: A BAML native library load or version failure during package initialization aborts the process before `main`, with a panic on stderr. See [Native Library Failures](operations.md#native-library-failures).

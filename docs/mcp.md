@@ -19,7 +19,7 @@ For a source build, copy `scripts/axiom-server-launch` beside the built `axiom-s
 - **Transport**: Standard I/O (`mcp.StdioTransport`) using the official Go SDK (`github.com/modelcontextprotocol/go-sdk`).
 - **Standard Output (`stdout`)**: Dedicated exclusively to JSON-RPC protocol frames.
 - **Standard Error (`stderr`)**: Dedicated to structured JSON logging via `log/slog`. An error of the MCP library appears at `ERROR` with its text as `msg` and no other field, for example `method invalid during initialization`. An error that ends the session appears as `server.failed`, with the first 128 characters of its text in `error`. The library writes no other records.
-- **Implementation Identification**: Server name `axiom-engine`. Version is the release version that the image build receives as `VERSION`, otherwise the one in the runtime build information (`debug.ReadBuildInfo()`), defaulting to `dev` for local unversioned builds.
+- **Implementation Identification**: Server name `axiom-engine`, with the version that `axiom-server version` prints (see `version` in [Log format](deployment.md#log-format)).
 - **Trust boundary**. The process launching `axiom-server mcp` serves as the trust boundary. Stdio ignores HTTP authentication settings and the [remote endpoint settings](#remote-endpoint).
 - **Backend Services**: Tool calls use the bounded reasoning pipeline and curriculum graph implementation shared with the HTTP API. The MCP process shares its own concurrency limits and circuit breaker across tool calls. With `GRAPH_RELOAD_ENABLED=true`, a `SIGHUP` to that process activates a validated replacement for subsequent tool calls. Reload records go to stderr. [Curriculum rollout](operations.md#curriculum-rollout)
 
@@ -344,7 +344,7 @@ The image's default command exposes only the HTTP API port. To run the remote en
 4. Start the endpoint. The command mounts the certificate and key, binds to the container's address, publishes its port, and disables the image's health check, because that check probes the HTTP API:
 
    ```sh
-   docker run --rm --no-healthcheck -p 8443:8443 -v /etc/axiom:/etc/axiom:ro \
+   docker run --rm --no-healthcheck --stop-timeout 30 -p 8443:8443 -v /etc/axiom:/etc/axiom:ro \
      -e MCP_BIND_ADDR=10.77.0.10:8443 -e MCP_PUBLIC_URL=https://mcp.example/mcp \
      -e MCP_TLS_CERT_FILE=/etc/axiom/tls.crt -e MCP_TLS_KEY_FILE=/etc/axiom/tls.key \
      --env-file axiom.env --network axiom --ip 10.77.0.10 axiom-engine:local mcp-http

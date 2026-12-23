@@ -23,7 +23,7 @@ The service exposes HTTP endpoints for study plan generation, real-time Server-S
 - **Plan streaming**: concept progress and the completed plan over SSE. A failed write to the client cancels the request.
 - **Idempotent plans**: a repeated request with the same `Idempotency-Key` header replays the stored response without repeating model inference.
 - **Shared Redis storage**: with `REDIS_URL`, replicas share sliding-window rate limit budgets and plan idempotency records.
-- **Curriculum queries**: topic lists and study-ordered prerequisite chains, without model provider calls.
+- **Curriculum queries**: topic lists, prerequisite chains, the topics to study next and a study order, without model provider calls.
 - **Mastery filtering**: concepts a learner has mastered are left out of the recommendations, and the prerequisite chains stay complete.
 - **Cognitive shadow graphs**: graph neighborhoods that classify each concept as failed, learning, mastered or unassessed.
 - **MCP**: reasoning and curriculum tools over stdio and, for authenticated remote callers, over TLS.
@@ -103,7 +103,7 @@ export BAML_LIBRARY_PATH="$PWD/$library"
 export BAML_LIBRARY_DISABLE_DOWNLOAD=true
 ```
 
-Set up authentication. For shared-mode HTTP, set `AXIOM_INTERNAL_TOKEN` to a secret of at least 32 visible ASCII characters. For verified HTTP, configure the issuer and the resource audience. See [Verified HTTP authentication](docs/configuration.md#verified-http-authentication).
+Set up authentication. For shared-mode HTTP, set `AXIOM_INTERNAL_TOKEN` to a secret of at least 32 visible ASCII characters. For verified HTTP, configure the issuer, the API audience and the key set URL. See [Verified HTTP authentication](docs/configuration.md#verified-http-authentication).
 
 **Warning:** On the raw `axiom-server` binary with the bundled native library, an unset `BAML_LOG` or `warning` activates INFO logging, and native logging can expose full prompts and responses on failed calls even at `warn`. Start the server through the launcher.
 
@@ -441,7 +441,7 @@ export TRACING_CONTENT_DESTINATIONS=langsmith
 
 `TRACING_CAPTURE_CONTENT=false` removes content from every receiver. Releases before 0.2.0 captured content whenever LangSmith was enabled, unless `TRACING_CAPTURE_CONTENT=false`, so set `TRACING_CONTENT_DESTINATIONS` before you upgrade to keep it. See [Content Capture](docs/configuration.md#content-capture).
 
-For client configuration examples and tool schemas, see [docs/mcp.md](docs/mcp.md). For container execution details, see [docs/configuration.md](docs/configuration.md) and [docs/operations.md](docs/operations.md).
+For client configuration examples and tool schemas, see [docs/mcp.md](docs/mcp.md). To run it in a container, see [Running in Docker](docs/mcp.md#running-in-docker).
 
 ## Limitations
 
