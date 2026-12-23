@@ -92,6 +92,10 @@ func TestMCPProcess(t *testing.T) {
 	if _, err := io.WriteString(stdin, `{"jsonrpc":"2.0","method":"notifications/initialized"}`+"\n"); err != nil {
 		t.Fatal(err)
 	}
+	discovered := exchange(`{"jsonrpc":"2.0","id":10,"method":"server/discover","params":{"_meta":{"io.modelcontextprotocol/protocolVersion":"2026-07-28","io.modelcontextprotocol/clientInfo":{"name":"test-client","version":"1"},"io.modelcontextprotocol/clientCapabilities":{}}}}`, 10)
+	if text, _ := initialized["instructions"].(string); text == "" || discovered["instructions"] != text {
+		t.Fatalf("instructions of initialize: %v, instructions of server/discover: %v", initialized["instructions"], discovered["instructions"])
+	}
 	listed := exchange(`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`, 2)
 	if len(listed["tools"].([]any)) != 6 {
 		t.Fatal(listed)

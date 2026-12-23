@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"encoding/json"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,8 @@ import (
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/Victoroide/axiom-engine/internal/config"
+	"github.com/Victoroide/axiom-engine/internal/graph"
+	"github.com/Victoroide/axiom-engine/internal/mcpserver"
 )
 
 const (
@@ -194,6 +197,38 @@ func TestMCPHTTPChecksScopesPerOperation(t *testing.T) {
 				t.Fatalf("protocol error %d: %s", code, reply.Body)
 			}
 		})
+	}
+}
+
+// A token with one scope gets the same instructions as a local client.
+func TestMCPHTTPSendsTheInstructionsOfTheLocalServer(t *testing.T) {
+	clientSide, serverSide := mcp.NewInMemoryTransports()
+	running, err := mcpserver.New(defaultConfig(t), graph.NewInMemoryGraph(), &mcpPlanner{}, slog.New(slog.DiscardHandler), "test-version").Connect(t.Context(), serverSide, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = running.Close() })
+	local, err := mcp.NewClient(&mcp.Implementation{Name: "test", Version: "1"}, nil).Connect(t.Context(), clientSide, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = local.Close() })
+	want := local.InitializeResult().Instructions
+	fx := newMCPFixture(t)
+	i := fx.start(t, mcpOptions{})
+	for _, scope := range []string{"graph:read", "plan:generate"} {
+		reply := i.call(t, fx.issuer.token(t, mcpPublicURL, privateID, callerID, scope), "server/discover", "", `{}`)
+		var envelope struct {
+			Result struct {
+				Instructions string `json:"instructions"`
+			} `json:"result"`
+		}
+		if err := json.Unmarshal([]byte(reply.Body), &envelope); err != nil {
+			t.Fatalf("%v: %s", err, reply.Body)
+		}
+		if got := envelope.Result.Instructions; got == "" || got != want {
+			t.Errorf("%s: instructions = %q, want %q", scope, got, want)
+		}
 	}
 }
 
