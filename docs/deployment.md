@@ -240,7 +240,9 @@ cosign verify ghcr.io/victoroide/axiom-engine:v0.4.0 \
 
 Release builds attach SLSA build provenance and an SPDX Software Bill of Materials (SBOM) to published container images. Archive and image builds check the precompiled BAML CFFI library against the SHA-256 pins in the [Dockerfile](../Dockerfile). `make baml-check` checks that the BAML generator and Go module use the pinned native library version.
 
-Releases can include a supplemental `baml-native.cdx.json` alongside the native library in each archive and at `/app/baml-native.cdx.json` in each image. The inventory records the BAML version, upstream asset name and download URL, `axiom-engine:target` in `os/arch` form, and the SHA-256 of the shipped library. Images also carry their existing SPDX SBOM. [CycloneDX 1.7 schema](https://github.com/CycloneDX/specification/blob/1.7.2/schema/bom-1.7.schema.json).
+The native library inventory `baml-native.cdx.json` is optional, and no release up to 0.4.0 contains it. With these releases, skip the checks that read it. The missing file does not mean that your download is damaged.
+
+A release with the inventory has it alongside the native library in each archive and at `/app/baml-native.cdx.json` in each image. The inventory records the BAML version, upstream asset name and download URL, `axiom-engine:target` in `os/arch` form, and the SHA-256 of the shipped library. Images also carry their existing SPDX SBOM. [CycloneDX 1.7 schema](https://github.com/CycloneDX/specification/blob/1.7.2/schema/bom-1.7.schema.json).
 
 The signed archive checksums cover the embedded inventory and library bytes. For images, the signed index digest covers the platform manifests and their layers, including both files. AxiomEngine's signatures establish the identity of the AxiomEngine release workflow. The upstream URL and pinned digest identify the bytes AxiomEngine used. Establishing upstream publisher identity requires a verifiable upstream signature or attestation for that exact BAML asset.
 
@@ -325,7 +327,7 @@ cosign verify-blob-attestation \
 
 Verify signatures, checksums, and provenance before extracting or running any release archive.
 
-For an archive that contains `baml-native.cdx.json`, check that the target matches the archive platform and compare the listed SHA-256 with the native file after extraction (requires `jq`). For example, in the extracted Linux amd64 archive run the following.
+For an archive that contains the [native library inventory](#supply-chain), check that the target matches the archive platform and compare the listed SHA-256 with the native file after extraction (requires `jq`). For example, in the extracted Linux amd64 archive run the following.
 
 ```sh
 jq -er '.components[0] | select(any(.properties[]; .name == "axiom-engine:target" and .value == "linux/amd64")) | .name as $asset | .hashes[] | select(.alg == "SHA-256") | .content + "  " + $asset' baml-native.cdx.json |
@@ -343,10 +345,10 @@ tar -xzf axiom-engine_0.4.0_linux_amd64.tar.gz
 cd axiom-engine_0.4.0_linux_amd64
 ```
 
-Set `BAML_LIBRARY_PATH` to the bundled native library for your platform:
-- `linux/amd64`: `libbaml_cffi-x86_64-unknown-linux-gnu.so`
 On macOS, a browser marks each file it downloads, and the system can then refuse to start the extracted programs. If your archive passed [the checks](#verify-a-release), remove the mark from the extracted directory only: `xattr -dr com.apple.quarantine ../axiom-engine_0.4.0_darwin_arm64`.
 
+Set `BAML_LIBRARY_PATH` to the bundled native library for your platform:
+- `linux/amd64`: `libbaml_cffi-x86_64-unknown-linux-gnu.so`
 - `linux/arm64`: `libbaml_cffi-aarch64-unknown-linux-gnu.so`
 - `darwin/arm64`: `libbaml_cffi-aarch64-apple-darwin.dylib`
 
