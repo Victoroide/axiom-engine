@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -132,15 +131,8 @@ func checkHTTPGraphStartup(t *testing.T, env []string, token string) string {
 	t.Helper()
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	listener, err := (&net.ListenConfig{}).Listen(ctx, "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := listener.Addr().String()
-	_, port, err := net.SplitHostPort(addr)
-	if closeErr := listener.Close(); closeErr != nil || err != nil {
-		t.Fatalf("listener: split=%v close=%v", err, closeErr)
-	}
+	port := freePort(t)
+	addr := "127.0.0.1:" + port
 	cmd := serverCommand(ctx, append(env, "PORT="+port))
 	logs := &processRecords{}
 	cmd.Stdout, cmd.Stderr = logs, logs

@@ -120,16 +120,9 @@ type graphHTTPReplica struct {
 
 func startGraphHTTPReplica(t *testing.T, mode, path, enabled, listener string, env ...string) *graphHTTPReplica {
 	t.Helper()
-	ln, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatal(err)
-	}
-	addr := ln.Addr().(*net.TCPAddr)
-	if err := ln.Close(); err != nil {
-		t.Fatal(err)
-	}
-	cmd := reloadCommand(t, mode, path, enabled, append(env, fmt.Sprintf("PORT=%d", addr.Port), "HTTP_LISTENER="+listener)...)
-	return startGraphProcess(t, cmd, "http://"+addr.String())
+	port := freePort(t)
+	cmd := reloadCommand(t, mode, path, enabled, append(env, "PORT="+port, "HTTP_LISTENER="+listener)...)
+	return startGraphProcess(t, cmd, "http://127.0.0.1:"+port)
 }
 
 func startGraphProcess(t *testing.T, cmd *exec.Cmd, url string) *graphHTTPReplica {
