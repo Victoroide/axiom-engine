@@ -6,13 +6,14 @@ The service is packaged using a multi-stage [Dockerfile](../Dockerfile) that pro
 
 ### Build stages
 
-1. **`builder`**:
+1. **`native`**: downloads the precompiled BAML CFFI library (`libbaml_cffi.so`) for the target architecture (`linux/amd64` or `linux/arm64`) from GitHub releases and verifies its SHA256 checksum against build arguments declared in [Dockerfile](../Dockerfile).
+
+2. **`builder`**:
    - Copies module definitions and downloads Go dependencies.
    - Verifies that BAML version pins match across configuration and module files.
-   - Does not fetch the native library. The separate `native` stage downloads the precompiled BAML CFFI library (`libbaml_cffi.so`) for the target architecture (`linux/amd64` or `linux/arm64`) from GitHub releases and verifies its SHA256 checksum against build arguments declared in [Dockerfile](../Dockerfile), and `runtime` copies it from there.
    - Compiles the stripped service binary with CGO enabled.
 
-2. **`runtime`**:
+3. **`runtime`**:
    - Starts from the base image named above.
    - Copies the compiled binary and native library to `/app`.
    - Sets environment variables:
@@ -198,27 +199,12 @@ When using non-Bedrock providers, AWS credentials, regions, and SDK retry option
 
 ## Release images
 
-Tagging a commit with `v*` or manually dispatching `.github/workflows/release.yml` initiates the release pipeline.
+A pushed `v*` tag starts the release pipeline. The [development guide](development.md#releaseyml) describes its jobs, and [CONTRIBUTING.md](../CONTRIBUTING.md#release-workflow) the steps of a release. The images have these tags:
 
-The release workflow performs the following steps:
-1. **Verification**: checks that [CHANGELOG.md](../CHANGELOG.md) has a section for the release tag (or the version in [CITATION.cff](../CITATION.cff) on a non-tag dry run) and runs `make lint test` with a Redis service container. A release stops if its tag is already published, and confirms that the release commit is an ancestor of `origin/main` (`git merge-base --is-ancestor "$GITHUB_SHA" origin/main`). A run with native inventories also runs `make docker-build container-smoke`, because the platform builds then make a different image.
-2. **Native platform builds**: builds each image natively on `ubuntu-latest` (`linux/amd64`) and `ubuntu-24.04-arm` (`linux/arm64`) with Docker CE installed by the workflow (version pinned in `.github/workflows/release.yml`) and without QEMU. It loads each image into a containerd image store and runs the container smoke test against it.
-   - A dry run (`dry_run: true`) exports an OCI archive and publishes nothing.
-   - A release pushes the tested image as `ghcr.io/victoroide/axiom-engine:<commit SHA>-<arch>`, checks that the pushed digest equals the built one, and uploads the digest as an artifact. The two candidate tags stay in the registry.
-3. **Platform merge**: waits for all three release archives to pass verification, downloads the platform digests and creates the multi-architecture manifest list using `docker buildx imagetools create` with the tags of this version (`:<tag>` and `:<version>`).
-4. **Provenance attestation**: generates and signs SLSA build provenance attestations for the merged index digest using `actions/attest-build-provenance`.
-5. **Cosign signing**: signs the merged index digest using keyless signing with Sigstore Cosign and GitHub Actions OIDC identity.
-6. **Release**: creates a draft GitHub release for the tag with the matching section of [CHANGELOG.md](../CHANGELOG.md) as its notes, refreshes the notes if one draft already exists, and stops if the release is already published or has more than one draft. A tag with a hyphen such as `v1.0.0-rc.1` becomes a prerelease.
-7. **Release archives**: checks that the release is a single draft, signs `checksums.txt` with Cosign and uploads the platform archives, `checksums.txt` and its signature bundle with `--clobber` (see [Release archives](#release-archives)).
-8. **Provenance**: generates SLSA build provenance for the archives using `actions/attest-build-provenance`, checks that the release is a single draft and attaches the Sigstore bundle and DSSE envelope with `--clobber`.
-9. **Publish release**: checks that the release is a single draft with seven attached files, moves the shared image tags to the signed index and publishes the release (`gh release edit --tag <tag> --verify-tag --draft=false --latest=<true|false>`).
-   - `:latest`, and the mark "Latest" on GitHub, move only to the highest version, and `:<major>.<minor>` only to the highest patch of that minor version. Only published releases count, so a tag without one holds nothing back, and repeating an older release moves neither. A prerelease moves neither.
-   - One release at a time does this step, also when two tags are pushed together. GitHub keeps only one more waiting and cancels it when a third arrives.
-   - If this step fails or is cancelled, the release stays a draft. Run the job `Publish GitHub release` again. Do not publish the draft by hand, because the shared image tags then stay behind. If that happened, run `gh release edit <tag> --draft=true` and then the job again.
-
-Archive and checksum artifacts expire after one day, so rerunning failed jobs works within one day; after that, run all jobs again, which publishes a new container image index.
-
-Publishing jobs target the protected `release` environment, ensuring registry credentials and OIDC signing permissions are restricted to verified tag references.
+- `:<tag>` and `:<version>` name one release.
+- `:latest`, and the mark "Latest" on GitHub, move only to the highest version, and `:<major>.<minor>` only to the highest patch of that minor version. Only published releases count, so a tag without one holds nothing back, and repeating an older release moves neither.
+- A tag with a hyphen such as `v1.0.0-rc.1` is a prerelease. It moves neither.
+- `:<commit SHA>-<arch>` names the tested image of one architecture. These two candidate tags stay in the registry.
 
 ### Verifying images
 
@@ -351,32 +337,14 @@ cd axiom-engine_0.7.0_linux_amd64
 
 On macOS, a browser marks each file it downloads, and the system can then refuse to start the extracted programs. If your archive passed [the checks](#verify-a-release), remove the mark from the extracted directory only: `xattr -dr com.apple.quarantine ../axiom-engine_0.7.0_darwin_arm64`.
 
-Set `BAML_LIBRARY_PATH` to the bundled native library for your platform:
+Export `BAML_LIBRARY_PATH` with the full path of the bundled native library, for example `export BAML_LIBRARY_PATH="$PWD/libbaml_cffi-x86_64-unknown-linux-gnu.so"`. The file for each platform is:
 - `linux/amd64`: `libbaml_cffi-x86_64-unknown-linux-gnu.so`
 - `linux/arm64`: `libbaml_cffi-aarch64-unknown-linux-gnu.so`
 - `darwin/arm64`: `libbaml_cffi-aarch64-apple-darwin.dylib`
 
-Export the settings shared by the server and healthcheck. `BAML_LIBRARY_DISABLE_DOWNLOAD=true` disables runtime library downloads. Generate an internal token with `openssl rand -hex 32` and configure credentials for your provider.
+Then export `BAML_LIBRARY_DISABLE_DOWNLOAD=true`, the token and the settings of your provider, and start `./axiom-server-launch`, as in [Run an extracted archive](../README.md#run-an-extracted-archive).
 
-```sh
-# On linux/amd64:
-export BAML_LIBRARY_PATH="$PWD/libbaml_cffi-x86_64-unknown-linux-gnu.so"
-export BAML_LIBRARY_DISABLE_DOWNLOAD=true
-export AXIOM_INTERNAL_TOKEN="$(openssl rand -hex 32)"
-export AWS_REGION="us-east-1"
-export AWS_ACCESS_KEY_ID="your-access-key-id"
-export AWS_SECRET_ACCESS_KEY="your-secret-access-key"
-
-./axiom-server-launch
-```
-
-The launcher protects against native logging of prompts and responses:
-
-- It accepts an unset `BAML_LOG` or `off`, `error`, `warn` or `warning`, in any case. It rejects other values before native initialization.
-- It sets `BAML_LOG=off` and `BAML_INTERNAL_LOG=off`.
-- It clears `BAML_TRACE_FILE`, `BOUNDARY_API_KEY` and `BOUNDARY_SECRET`, including case variants of the `SECRET` suffix.
-
-The native library can write prompts and responses to logs and trace files or send them to its trace publisher. Use the same settings when you launch `axiom-server` directly without native diagnostics. On the raw binary, an unset `BAML_LOG` or `warning` activates INFO with the pinned library, and even `warn` can expose prompts and responses when a call fails. See [Native logging](configuration.md#native-logging).
+The launcher turns off the native logs, trace files and trace publisher, which can expose prompts and responses. Use the same settings when you launch `axiom-server` directly. See [Native logging](configuration.md#native-logging).
 
 The binary health probe tests liveness against `/livez`, inheriting the exported environment:
 
@@ -394,7 +362,7 @@ Set `BAML_DIAGNOSTIC=1` when building an archive from source to include `axiom-b
 make release-archive BAML_DIAGNOSTIC=1
 ```
 
-Extract that archive, export `BAML_LIBRARY_PATH` as shown above, and run this in the shell that starts the server. The shell executes the launcher only if the diagnostic succeeds.
+Extract that archive, export `BAML_LIBRARY_PATH` as in [Run an archive](#run-an-archive), and run this in the shell that starts the server. The shell executes the launcher only if the diagnostic succeeds.
 
 ```sh
 ./axiom-baml-check && exec ./axiom-server-launch
@@ -452,7 +420,7 @@ A missing or mismatched BAML CFFI native library aborts during package initializ
 
 When the service starts successfully, it emits `server.started` and `server.listening`, in that order, before it serves requests (subject to `LOG_LEVEL`). With curriculum reload enabled, a `graph.reload` record reports the initial revision before these records.
 
-1. `server.started`: reports operational settings and graph metadata while omitting sensitive tokens and secret material. `axiom-server mcp` writes it without `port`, `auth`, `swagger_enabled`, `metrics_enabled`, `rate_limit_max`, `rate_limit_window`, `shutdown_drain_delay`, `cors_origins_count` and `trusted_proxies_count`, which it ignores. `axiom-server mcp-http` writes it without `port`, `swagger_enabled`, `shutdown_drain_delay` and `cors_origins_count`, which it ignores. There `auth` is always `verified`, and `metrics_enabled` is `true` only when `MCP_METRICS_ADDR` serves metrics. It holds no address, host or key. After it, `mcp-http` writes `mcp.listening` instead of `server.listening`. Fields include:
+1. `server.started`: reports operational settings and graph metadata while omitting sensitive tokens and secret material. The last two bullets name the fields that the MCP commands ignore and leave out. Fields include:
    - `version`: version of this build, such as `v0.7.0`. A build from an untagged commit shows the commit in it, and a build without version data, such as the image that Docker Compose builds from the source, shows `dev`. An image build takes the version from its build argument `VERSION`. `axiom-server version` prints the same value, and MCP clients see it as the server version. Every command that writes the record has it.
    - `port`: HTTP listener port string.
    - `auth`: authentication configuration (`token`, `token+previous`, `verified` or `disabled`).
@@ -476,6 +444,8 @@ When the service starts successfully, it emits `server.started` and `server.list
    - `graph_tuples`: count of loaded curriculum graph tuples.
    - `baml_version`: build dependency version string for BAML, or `"unknown"`.
    - `aws_region_source`: with explicit region validation enabled, `AWS_REGION`. In default Bedrock mode, `AWS_REGION`, `AWS_DEFAULT_REGION`, `profile:<name>` or `""` from static inspection. Empty for other providers.
+   - `axiom-server mcp` leaves out `port`, `auth`, `swagger_enabled`, `metrics_enabled`, `rate_limit_max`, `rate_limit_window`, `shutdown_drain_delay`, `cors_origins_count` and `trusted_proxies_count`.
+   - `axiom-server mcp-http` leaves out `port`, `swagger_enabled`, `shutdown_drain_delay` and `cors_origins_count`. There `auth` is always `verified`, and `metrics_enabled` is `true` only when `MCP_METRICS_ADDR` serves metrics. The record holds no address, host or key. After this record it writes `mcp.listening` instead of `server.listening`.
 
 ```json
 {"level":"INFO","msg":"server.started","version":"v0.7.0","port":"8080","auth":"token","llm_provider":"aws-bedrock","llm_model":"amazon.nova-micro-v1:0","swagger_enabled":true,"metrics_enabled":false,"rate_limit_max":50,"rate_limit_window":"1m0s","request_timeout":"20s","llm_timeout":"15s","llm_queue_timeout":"2s","shutdown_timeout":"25s","shutdown_drain_delay":"0s","llm_max_concurrency":16,"llm_max_output_tokens":2048,"max_failed_topics":10,"cors_origins_count":0,"trusted_proxies_count":0,"graph_source":"embedded","graph_tuples":20,"baml_version":"v0.226.3","aws_region_source":"AWS_REGION"}
@@ -504,11 +474,25 @@ Requests that reach the application produce an `http.access` log record with the
 - `ip`: client IP address resolved according to proxy configuration.
 - `client_disconnected`: true when the opt-in listener observes peer cancellation or an SSE write or flush fails. For HTTP/1 it can record a TCP write-half close while the client still reads the response. A server body read timeout records its 408 status without this field.
 
-A recovered HTTP handler panic emits `panic.recovered` and returns HTTP 500 `internal_error`. A panic in an event stream, an MCP tool, or a topic outside its planner call emits the same record. A recovered planner panic emits `planner.panic`. Each recovery emits one `ERROR` record with `error_class="internal_error"`, the HTTP or MCP `request_id`, and `trace_id` and `span_id` when available. Standard JSON lines for these records are at most 1024 bytes including the newline. The `request_id` is capped at 128 bytes, the recovered value is omitted, and the record contains zero stack frames. For the responses to a planner panic, see [Planner Panics](operations.md#planner-panics).
+Each recovered panic emits one `ERROR` record with `error_class="internal_error"`, the HTTP or MCP `request_id`, capped at 128 bytes, and `trace_id` and `span_id` when available:
 
-Each dispatched model call that fails emits one `WARN` record `planner.failed`, on both the HTTP API and MCP. It includes `request_id`, `topic` capped at 128 characters, `outcome` (`throttled`, `unavailable`, `rejected`, `invalid_output`, `deadline`, or `error`), `duration_ms`, and at most one detail field: `reason` (`connection`, `credentials`, `token_limit`, `unfinished_reply`, or `unreadable_reply`), `exception` (one of the known Bedrock exception names), or `status` (the provider HTTP status when neither `reason` nor `exception` applies). With Bedrock, 401 can also stand for 400. It never includes provider text, prompts, or replies. Canceled calls, recovered panics, queue timeouts, calls rejected by an open circuit breaker, and replies that omit a requested topic write no `planner.failed`.
+- `planner.panic`: the model call panicked.
+- `panic.recovered`: an HTTP handler, which returns HTTP 500 `internal_error`, an event stream, an MCP tool, or a topic outside its planner call panicked.
 
-The `request.failed` record for pipeline and upstream failures includes `request_id`, `error_class`, and, when known, `topic` capped at 128 characters. Its level follows the HTTP status: `ERROR` for 500, 502 and 504, `WARN` for 503, and `INFO` below 500. This record omits upstream prompt content and error dumps. When hallucinated topics returned by the planner are dropped, a `stage.validation` warning record is emitted with `request_id` and `items_dropped`. When a requested topic has no usable item, a separate `stage.validation` warning carries `request_id` and `topic`. When the plan leaves out prerequisites that were requested from the model, another `stage.validation` warning carries `request_id` and the count in `prerequisites_missing`. When the output policy drops resources, a `stage.output` warning carries `request_id` and `resources_dropped`.
+Standard JSON lines for these records are at most 1024 bytes including the newline. They omit the recovered value and contain zero stack frames. For the responses, see [Planner Panics](operations.md#planner-panics).
+
+Each dispatched model call that fails emits one `WARN` record `planner.failed`, on both the HTTP API and MCP. It never includes provider text, prompts, or replies. Its fields are `request_id`, `topic` capped at 128 characters, `duration_ms`, and:
+
+- `outcome`: `throttled`, `unavailable`, `rejected`, `invalid_output`, `deadline`, or `error`.
+- At most one detail: `reason` (`connection`, `credentials`, `token_limit`, `unfinished_reply`, or `unreadable_reply`), `exception` (one of the known Bedrock exception names), or `status` (the provider HTTP status when neither of these applies). With Bedrock, 401 can also stand for 400.
+
+Canceled calls, recovered panics, queue timeouts, calls rejected by an open circuit breaker, and replies that omit a requested topic write no `planner.failed`.
+
+Other records of a failed or changed plan, each with a `request_id`:
+
+- `request.failed`, for pipeline and upstream failures: `error_class` and, when known, `topic` capped at 128 characters. Its level follows the HTTP status: `ERROR` for 500, 502 and 504, `WARN` for 503, and `INFO` below 500. It omits upstream prompt content and error dumps.
+- `stage.validation`, one warning for each case: `items_dropped` when hallucinated topics of the planner are dropped, `topic` when a requested topic has no usable item, and `prerequisites_missing`, a count, when the plan leaves out prerequisites that were requested from the model.
+- `stage.output`, a warning: `resources_dropped` when the output policy drops resources.
 
 In verified mode and in `axiom-server mcp-http`, each failed key refresh emits an `auth.key_refresh_failed` record, at most one every 30 seconds per process. Its level is `WARN` while cached keys are usable and `ERROR` when none are. It omits the key set URL, the issuer, key IDs and tokens, and contains:
 - `error_class`: `timeout`, `connection`, `status` (an HTTP status other than 200) or `key_set` (not a valid key set, or one without a usable key).
@@ -599,7 +583,12 @@ The server handles the key set as follows:
 
 To rotate a signing key, publish the new key with a distinct key ID at least 30 seconds before you issue tokens with it. Six minutes also covers one failed refresh while requests arrive. Keep the existing public key available while clients still use tokens signed with that key.
 
-To withdraw a key, publish a set without it. The next successful refresh drops the key: with steady requests about five minutes after the last refresh, and at the latest when the cached set expires after ten minutes. To drop it at once, restart every replica after you publish the set. If the set has no usable key left, the server drops the old key in the same way, logs `auth.key_refresh_failed` with the class `key_set`, and returns HTTP 503 until a refresh finds a usable key. A set that cannot be read does not withdraw a key.
+To withdraw a key, publish a set without it:
+
+- The next successful refresh drops the key: with steady requests about five minutes after the last refresh, and at the latest when the cached set expires after ten minutes.
+- To drop it at once, restart every replica after you publish the set.
+- If the set has no usable key left, the server drops the old key in the same way, logs `auth.key_refresh_failed` with the class `key_set`, and returns HTTP 503 until a refresh finds a usable key.
+- A set that cannot be read does not withdraw a key.
 
 Replay survives token rotation for the same issuer, tenant and caller when the new token retains `plan:generate`. The server checks the scopes in the token presented with each request. Previously issued tokens remain usable until expiration while their signing keys are accepted. Each authentication mode uses a separate replay namespace, including on deployments with shared Redis. [Configuration](configuration.md#verified-http-authentication) · [Route scopes](api.md#verified-mode)
 
@@ -616,7 +605,13 @@ Run `axiom-server mcp-http` as its own process or container to serve the MCP too
 
 Replicas serve the same public URL and share quota through Redis. The key set rotation steps for verified access tokens apply unchanged. Restart the command to rotate the certificate.
 
-On `SIGTERM` or, without curriculum reloads, `SIGHUP`, the listener closes and admitted tool calls drain. The server cancels the calls still running 2.1 seconds before `SHUTDOWN_TIMEOUT` ends. When the timeout ends, it closes the connections that are still open, for example of a client that reads a large answer slowly, waits up to one second until these requests are recorded in `mcp.access`, and exits with code 1. `mcp-http` does not use `SHUTDOWN_DRAIN_DELAY`. For metrics, see [Remote MCP metrics](#remote-mcp-metrics). [Remote endpoint](mcp.md#remote-endpoint) · [Configuration](configuration.md#remote-mcp-endpoint)
+The first `SIGINT`, `SIGTERM` or, without curriculum reloads, `SIGHUP` starts the shutdown. `mcp-http` does not use `SHUTDOWN_DRAIN_DELAY`.
+
+1. The listener closes, new tool calls are rejected and admitted calls drain.
+2. The server cancels the calls still running 2.1 seconds before `SHUTDOWN_TIMEOUT` ends. They return a `service_unavailable` tool error (`"server shutting down"`).
+3. When the timeout ends, the server closes the connections that are still open, for example of a client that reads a large answer slowly. It waits up to one second until these requests are recorded in `mcp.access`, and exits with code 1.
+
+A second `SIGINT` or `SIGTERM` ends the process at once. A later `SIGHUP` is ignored. For metrics, see [Remote MCP metrics](#remote-mcp-metrics). [Remote endpoint](mcp.md#remote-endpoint) · [Configuration](configuration.md#remote-mcp-endpoint)
 
 ### Metrics
 

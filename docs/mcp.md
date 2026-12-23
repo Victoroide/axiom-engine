@@ -12,7 +12,7 @@ For an extracted archive, configure the bundled library and disable runtime libr
 ./axiom-server-launch mcp
 ```
 
-For a source build, copy `scripts/axiom-server-launch` beside the built `axiom-server` and configure the native library before running the launcher.
+For a source build, copy `scripts/axiom-server-launch` beside the built `axiom-server` in `bin/`. Set `BAML_LIBRARY_PATH` to the full path of the library that `make native-baml` writes there (`libbaml_cffi.dylib` on macOS, `libbaml_cffi.so` on Linux) and `BAML_LIBRARY_DISABLE_DOWNLOAD=true`. Then run the launcher from that directory.
 
 ### Architecture and Transport
 
@@ -94,7 +94,10 @@ A denial by either budget returns HTTP 429 with `Retry-After`. Unavailable stora
 
 Bodies are read after authentication under the 10-second read timeout; a body that stalls below the limit receives HTTP 408.
 
-The body limit follows from the topic limits: 64 KiB plus 1,539 bytes for each topic that `MAX_FAILED_TOPICS` and `MAX_MASTERED_TOPICS` allow together, and never more than 4 MiB. With the defaults it is 850,426 bytes. For up to 2,682 topics, a request fits if it names each topic once, written as in `list_topics`, and the rest stays within 64 KiB. The script of the names and the JSON escaping do not matter. A larger body receives HTTP 413 with a JSON-RPC error that names the limit. Some clients do not show this text; look for `status` 413 in `mcp.access`.
+The body limit follows from the topic limits: 64 KiB plus 1,539 bytes for each topic that `MAX_FAILED_TOPICS` and `MAX_MASTERED_TOPICS` allow together, and never more than 4 MiB. With the defaults it is 850,426 bytes.
+
+- For up to 2,682 topics, a request fits if it names each topic once, written as in `list_topics`, and the rest stays within 64 KiB. The script of the names and the JSON escaping do not matter.
+- A larger body receives HTTP 413 with a JSON-RPC error that names the limit. Some clients do not show this text; look for `status` 413 in `mcp.access`.
 
 The request `id` can have up to 256 bytes, counted as the body writes it, with quotes. A longer one receives HTTP 400 with the JSON-RPC error `-32600`. An error for an ID or a body that is too large has no `id`.
 
@@ -106,8 +109,8 @@ Each tool call is bounded by `REQUEST_TIMEOUT` and then returns a `gateway_timeo
 
 - **Providers**: Model provider credentials stay on the host running the command and are never read from the caller.
 - **Curriculum reload**: With `GRAPH_RELOAD_ENABLED=true`, `SIGHUP` publishes a validated replacement from `GRAPH_FILE` for subsequent tool calls (see [Curriculum rollout](operations.md#curriculum-rollout)).
-- **Shutdown**: On the first `SIGINT`, `SIGTERM` or, without curriculum reloads, `SIGHUP`, the listener stops accepting connections, new tool calls are rejected, and admitted calls drain for `SHUTDOWN_TIMEOUT`. Calls still running 2.1 seconds before that deadline are canceled and return a `service_unavailable` tool error (`"server shutting down"`). A second `SIGINT` or `SIGTERM` ends the process at once. A later `SIGHUP` is ignored.
-- **Privacy**: Access logs (`mcp.access`) record request ID, HTTP method, route, status, duration and client IP. Once the token is verified and the operation is recognized, they also record the protocol method and, for a tool call, the tool name, even when the request is then denied for scope or quota. Logs, errors, Redis keys, and prompts never contain tokens or caller, tenant, or issuer strings.
+- **Shutdown**: The first `SIGINT`, `SIGTERM` or, without curriculum reloads, `SIGHUP` stops new work and drains admitted calls. [Remote MCP endpoint](deployment.md#remote-mcp-endpoint) has the steps.
+- **Privacy**: Logs, errors, Redis keys, and prompts never contain tokens or caller, tenant, or issuer strings. The access record `mcp.access` has [these fields](operations.md#remote-mcp-endpoint).
 
 ---
 
@@ -131,7 +134,7 @@ For an extracted release archive, configure the client to run `axiom-server-laun
 }
 ```
 
-Use the launcher as the client command so both native loggers and the native trace file and upload settings are disabled before startup. Native diagnostics can appear on stdout and disrupt JSON-RPC framing. [Release archive library filenames](deployment.md#run-an-archive).
+Use the launcher as the client command, because native diagnostics can appear on stdout and disrupt JSON-RPC framing. It [switches them off](configuration.md#native-logging). [Release archive library filenames](deployment.md#run-an-archive).
 
 For the `aws-bedrock` provider, credentials resolve through the standard AWS credential chain (environment variables, profile configuration, or IAM roles; see [AWS credential resolution](configuration.md#aws-credential-resolution)). Other providers use their configured API keys and endpoints.
 
@@ -139,7 +142,7 @@ For the `aws-bedrock` provider, credentials resolve through the standard AWS cre
 
 ## Planner Provider
 
-MCP uses the same `LLM_PROVIDER`, `LLM_MODEL`, `LLM_BASE_URL`, and provider API key settings as HTTP, with one shared client registry serving all plan tool calls (see [MCP mode configuration](configuration.md#mcp-mode-configuration)). For Bedrock, set `BEDROCK_REQUIRE_EXPLICIT_REGION=true` to require a valid `AWS_REGION` before the stdio transport starts. Startup logs on stderr include `llm_provider`, `llm_model`, and `aws_region_source`. See [Region resolution](configuration.md#region-resolution).
+MCP uses the model provider settings of HTTP (see [MCP mode configuration](configuration.md#mcp-mode-configuration)). For Bedrock, set `BEDROCK_REQUIRE_EXPLICIT_REGION=true` to require a valid `AWS_REGION` before the stdio transport starts. Startup logs on stderr include `llm_provider`, `llm_model`, and `aws_region_source`. See [Region resolution](configuration.md#region-resolution).
 
 ## Tool Tracing
 
@@ -153,7 +156,7 @@ The tracing provider flushes on stdin EOF and signal shutdown. On a signal, tool
 
 ### Captured Content
 
-`TRACING_CONTENT_DESTINATIONS` and `TRACING_CAPTURE_CONTENT` follow the same consent rules, 32 KiB UTF-8 cap, and learner-identifier exclusions as HTTP (see [Content capture](configuration.md#content-capture)). When a receiver is listed, plan tool input captures only `failed_topics` and `vark_profile`, output captures only validated items, rendered prompts and raw completions come from the per-call collector, and the topic name attaches to the per-topic span. Without a listed receiver, traces keep structure, latency, usage, and error classes. Trace export never writes to stdout, which carries only protocol frames.
+`TRACING_CONTENT_DESTINATIONS` and `TRACING_CAPTURE_CONTENT` follow the consent rules, the captured fields, the 32 KiB cap, and the learner-identifier exclusions of HTTP (see [Content capture](configuration.md#content-capture)). Trace export never writes to stdout, which carries only protocol frames.
 
 ---
 
@@ -184,7 +187,13 @@ A hint is information, not a permission. Each client decides how to use it. The 
 
 ### New fields after an upgrade
 
-A later version can add fields to a result. The output schemas accept fields they do not describe, in every object, so a client that has the tool list of an older version keeps working after an upgrade. While replicas of two versions run, this also holds for a client with the newer list, if the new fields are optional. Ignore fields you do not know. Required fields must still be present, and described fields must have the described type. A client that has the tool list of version 0.4.0 or earlier must call `tools/list` again once, because those schemas refuse new fields. The input schemas still refuse unknown arguments.
+A later version can add fields to a result. Ignore fields you do not know.
+
+- The output schemas accept fields they do not describe, in every object, so a client that has the tool list of an older version keeps working after an upgrade.
+- While replicas of two versions run, this also holds for a client with the newer list, if the new fields are optional.
+- Required fields must still be present, and described fields must have the described type.
+- The input schemas still refuse unknown arguments.
+- A client that has the tool list of version 0.4.0 or earlier must call `tools/list` again once, because those schemas refuse new fields.
 
 ### `generate_study_plan`
 
@@ -300,7 +309,7 @@ Tool errors carry no `Retry-After` value. Error codes and causes match the HTTP 
 - `request_timeout`: Indicates the request was canceled.
 - `bad_gateway`, `gateway_timeout`, `internal_error`: Mirror the HTTP API (`internal_error` covers unexpected server errors or a recovered planner panic determining the plan failure).
 
-A recovered planner panic emits a `planner.panic` record on stderr with `error_class="internal_error"` and the tool call's request ID, including when tracing is disabled, and omits the recovered value (see [Planner panics](operations.md#planner-panics)). If cancellation, a deadline, or an earlier error from another topic determines the plan failure, the tool error carries that outcome and a late panic still logs its recovery record. A panic elsewhere in a tool also returns `internal_error`, and its record is `panic.recovered`.
+A panic in a tool returns `internal_error`, unless a cancellation, a deadline, or an earlier error from another topic determines the plan failure. The records `planner.panic` and `panic.recovered` are written also when tracing is disabled (see [Planner panics](operations.md#planner-panics)).
 
 ---
 

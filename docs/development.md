@@ -516,7 +516,7 @@ Temporary files, fixtures, and containers clean up on exit or failure. Every fai
 
 ### Release archives
 
-Distribution archives package `axiom-server-launch`, `axiom-server`, the pinned native BAML CFFI library, `LICENSE`, and `README.md`.
+[Release archives](deployment.md#release-archives) lists the files of an archive.
 
 - `make release-archive`: builds the service, verifies the native library, and creates a deterministic `.tar.gz` archive (requires GNU tar; `brew install gnu-tar` on macOS).
 - `make release-archive-smoke`: clears inherited internal tokens and `BAML_LOG`, launches the server, checks `/livez` via `./axiom-server-launch healthcheck`, and asserts exit 0 on `SIGTERM`.
@@ -586,7 +586,13 @@ Run all linters against [.golangci.yml](../.golangci.yml):
 make lint
 ```
 
-`make lint` stops early if `shellcheck` is not on PATH. It runs `shellcheck` on every shell script in the repository (listed in the `lint` target of `Makefile`; `go test ./test/ci` fails if any shell script is missing), executes `./scripts/test-release-inventory-workflow.sh` and `./scripts/test-release-provenance.sh`, runs `go vet ./...`, `go vet -tags e2e ./...`, and `go -C tools vet ./...`, runs `golangci-lint` on the root and `tools` modules, and validates workflows with `go tool -modfile=tools/go.mod actionlint`. Invalid workflow syntax or expressions fail the required `Lint` check. Enabled linters: `govet`, `errcheck`, `staticcheck`, `unused`, `ineffassign`, `bodyclose`, `noctx`, `gosec`, `revive`, `gocritic`, `misspell`, `errorlint`, `contextcheck`, `nilerr`, `prealloc`, `copyloopvar`, and `usestdlibvars`.
+`make lint` stops early if `shellcheck` is not on PATH. It runs:
+
+- `shellcheck` on every shell script in the repository, listed in the `lint` target of `Makefile`. `go test ./test/ci` fails if any shell script is missing.
+- `./scripts/test-release-inventory-workflow.sh` and `./scripts/test-release-provenance.sh`.
+- `go vet ./...`, `go vet -tags e2e ./...`, and `go -C tools vet ./...`.
+- `golangci-lint`, with the linters that `.golangci.yml` enables, on the root and `tools` modules.
+- `go tool -modfile=tools/go.mod actionlint` on the workflows. Invalid workflow syntax or expressions fail the required `Lint` check.
 
 Format maintained Go files:
 
@@ -687,15 +693,23 @@ Dry runs verify images from the OCI export; publishing jobs run in the `release`
 
 A release commit updates `CHANGELOG.md`, `CITATION.cff`, and the install examples in `README.md` and `docs/deployment.md` together, checked by `test/docs/install_version_test.go`.
 
-- **`verify`** (`Verify release`): checks publishing runs use a `v*` tag on `main`, checks `CHANGELOG.md` via `scripts/release-notes.sh` (using `CITATION.cff` on non-tag dry runs), stops via `scripts/release-state.sh` if a publishing tag is already published, and runs `make lint test` with the same Redis service container in every mode. It restores the module, race and lint caches that `ci.yml` saved on `main` (see [Go caches](#go-caches)). No job of a release saves a cache, because no other branch or tag could read it. Runs with inventories also build and smoke-test the default amd64 image; without them, `build` or `dry-run` tests that image.
+- **`verify`** (`Verify release`):
+  - Checks that publishing runs use a `v*` tag on `main`, and stops via `scripts/release-state.sh` if that tag is already published.
+  - Checks `CHANGELOG.md` via `scripts/release-notes.sh` (using `CITATION.cff` on non-tag dry runs).
+  - Runs `make lint test` with the same Redis service container in every mode. It restores the module, race and lint caches that `ci.yml` saved on `main` (see [Go caches](#go-caches)). No job of a release saves a cache, because no other branch or tag could read it.
+  - Runs with inventories also build and smoke-test the default amd64 image; without them, `build` or `dry-run` tests that image.
 - **`archives`**: builds and smoke-tests native archives on `ubuntu-24.04` (`linux/amd64`), `ubuntu-24.04-arm` (`linux/arm64`), and `macos-15` (`darwin/arm64`, whose image has GNU tar), running `release-archive-runtime-test` by default or `release-archive-test` with inventory enabled.
 - **`checksums`**: hashes all three archives into `checksums.txt` and verifies SHA-256 digests.
 - **`dry-run`** (when not publishing): installs Docker CE pinned in `.github/workflows/release.yml`, builds natively on `ubuntu-latest` (amd64) and `ubuntu-24.04-arm` (arm64) into a containerd image store for `make container-smoke`, and exports an OCI archive with SBOM and provenance. With inventories off, amd64 uses `make docker-build-release` (which runs the `docker-build` recipe with both exports) and smoke-tests the default image once; archive and checksum artifacts stay for one day and nothing is pushed or signed.
-- **`build`** (publishing): installs Docker CE pinned in `.github/workflows/release.yml`, builds and loads each native image, runs `make container-smoke`, logs in, pushes `ghcr.io/victoroide/axiom-engine:<commit SHA>-<arch>`, confirms pushed digest equals built digest, and uploads the digest artifact.
-- **`merge`**, **`attest`**, **`sign`**, **`release`**: after `checksums` passes, merges both digests into one index tagged `<tag>` and `<version>`, attests and keylessly signs that digest, and creates a draft GitHub release, marked as a prerelease for a tag with a hyphen, with notes from `scripts/release-notes.sh`, a short introduction for new readers followed by the changelog section (refreshing notes on a single existing draft, and stopping via `scripts/release-state.sh` if published or duplicated).
+- **`build`** (publishing): installs Docker CE pinned in `.github/workflows/release.yml`, builds and loads each native image, runs `make container-smoke`, logs in, pushes `ghcr.io/victoroide/axiom-engine:<commit SHA>-<arch>`, confirms pushed digest equals built digest, and uploads the digest artifact. Both architectures build natively, without QEMU.
+- **`merge`**, **`attest`**, **`sign`**, **`release`**: after `checksums` passes, merges both digests into one index tagged `<tag>` and `<version>` with `docker buildx imagetools create`, attests and keylessly signs that digest, and creates a draft GitHub release, marked as a prerelease for a tag with a hyphen, with notes from `scripts/release-notes.sh`, a short introduction for new readers followed by the changelog section (refreshing notes on a single existing draft, and stopping via `scripts/release-state.sh` if published or duplicated).
 - **`publish-archives`** (publishing): signs `checksums.txt` keylessly with Cosign (`checksums.txt.sigstore.json`), checks via `scripts/release-state.sh` that the release is a single draft, and uploads archives, checksums, and signature bundle with `--clobber`.
 - **`provenance`** (publishing): generates SLSA build provenance via `actions/attest-build-provenance` from `checksums.txt`, checks via `scripts/release-state.sh` that the release is a single draft, and attaches the Sigstore bundle (`axiom-engine_<version>.sigstore.json`) and extracted DSSE envelope (`axiom-engine_<version>.intoto.jsonl`) with `--clobber`.
-- **`publish-release`** (publishing, needs `provenance`): checks via `scripts/release-state.sh` that the release is a single draft with seven attached files, moves `latest` and `<major>.<minor>` to the merged index if `scripts/release-tags.sh` names them, and publishes the release with `gh release edit --tag "$RELEASE_TAG" --verify-tag --draft=false` and the same answer in `--latest`. The script compares the version with the published releases. The job has one concurrency group for all tags, so two releases cannot compare at the same time.
+- **`publish-release`** (publishing, needs `provenance`): checks via `scripts/release-state.sh` that the release is a single draft with seven attached files, moves `latest` and `<major>.<minor>` to the merged index if `scripts/release-tags.sh` names them, and publishes the release with `gh release edit --tag "$RELEASE_TAG" --verify-tag --draft=false` and the same answer in `--latest`. The script compares the version with the published releases.
+  - One release at a time runs this job, also when two tags are pushed together. GitHub keeps only one more waiting and cancels it when a third arrives.
+  - If it fails or is cancelled, the release stays a draft. Run the job `Publish GitHub release` again. Do not publish the draft by hand, because the shared image tags then stay behind. If that happened, run `gh release edit <tag> --draft=true` and then the job again.
+
+Archive and checksum artifacts expire after one day, so rerunning failed jobs works within one day; after that, run all jobs again, which publishes a new container image index.
 
 ### `scorecard.yml`
 
