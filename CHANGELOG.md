@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - `axiom-server mcp-http` now writes `mcp.access` for the requests that are still open when `SHUTDOWN_TIMEOUT` ends, for example of a client that reads a large answer slowly. Before, the process could end first, and the record was missing. For this it waits up to one second after it closed their connections. `HTTP_LISTENER=net-http` does the same for a plan stream whose client stopped reading. `SHUTDOWN_TIMEOUT + 5` seconds as the stop timeout of the container is still enough. See [Remote MCP endpoint](docs/deployment.md#remote-mcp-endpoint).
+- The startup error for `LLM_BASE_URL` with a `?`, a `#` or a space at the end now says where the address has to end: at the path of the API, such as `/v1`, without `/chat/completions`. It does not repeat the address. The error for `TRUSTED_PROXIES` with an IPv4-mapped network shorter than `/96`, such as `::ffff:10.0.0.0/8`, now says to write the IPv4 network, as in `10.0.0.0/8`.
 
 ## [0.6.0] - 2026-12-23
 

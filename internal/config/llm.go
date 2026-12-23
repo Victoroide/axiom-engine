@@ -104,8 +104,12 @@ func loadLLM(getenv func(string) string, c *Config) error {
 			return fmt.Errorf("LLM_BASE_URL is supported only for openai, ollama or openai-generic")
 		}
 		u, err := url.Parse(l.BaseURL)
-		if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || !endsWithPath(l.BaseURL) {
-			return fmt.Errorf("LLM_BASE_URL must be an absolute HTTP or HTTPS URL without credentials, query, fragment or a space at the end")
+		if err != nil || u.Hostname() == "" || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil {
+			return fmt.Errorf("LLM_BASE_URL must be an absolute HTTP or HTTPS URL without credentials, line breaks or a space at the start")
+		}
+		if !endsWithPath(l.BaseURL) {
+			// The value stays out of the message: it may carry a credential in its query.
+			return fmt.Errorf("LLM_BASE_URL must end at the path of the API, such as /v1: leave out /chat/completions and everything from a ? or # on, and remove a space at the end")
 		}
 		l.BaseURL = strings.TrimRight(l.BaseURL, "/")
 	}

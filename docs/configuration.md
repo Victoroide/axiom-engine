@@ -83,7 +83,7 @@ The `IDEMPOTENCY_TTL` period starts when a response completes successfully. It d
 | `LLM_PROVIDER` | `aws-bedrock` | `aws-bedrock`, `openai`, `anthropic`, `google-ai`, `ollama` or `openai-generic`. Selects the LLM provider for the reasoning planner. |
 | `OPENAI_API_KEY` | `""` (unset) | API key for OpenAI model calls. Required when `LLM_PROVIDER=openai`. See the note on API keys below. |
 
-`LLM_BASE_URL` is the custom API base URL for `openai`, `ollama` and `openai-generic`. It is required for `openai-generic`, optional for `openai` and `ollama`, and not allowed for other providers.
+`LLM_BASE_URL` is the custom API base URL for `openai`, `ollama` and `openai-generic`. It is required for `openai-generic`, optional for `openai` and `ollama`, and not allowed for other providers. Write it up to the path of the API, such as `/v1`, without `/chat/completions`: the service adds the rest, and an address with a `?` or `#`, or with a space at the end, is refused.
 
 Every request limits the reply to `LLM_MAX_OUTPUT_TOKENS`. How it does so, and whether it sets a temperature, depends on the provider:
 
