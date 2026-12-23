@@ -391,6 +391,7 @@ func registerAPI(app *fiber.App, cfg config.Config, deps Dependencies, logger *s
 		logKeyRefreshFailures(cfg.VerifiedAuth, logger)
 		app.Use("/api/v1", verified.authorize)
 	}
+	app.Use("/api/v1", receiveBody)
 	var resourceLinks *service.ResourceLinkChecker
 	if cfg.ResourceLinks.Enabled {
 		resourceLinks = service.NewResourceLinkChecker(cfg.ResourceLinks.Timeout, deps.ResourceLinkPolicy, recorder)

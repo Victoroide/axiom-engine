@@ -421,6 +421,8 @@ With `net-http`, a client disconnect cancels the request ([Go request context do
 
 The service checks the caller of such a request as always. In verified mode, it charges the address and the tenant only when the method and path name a protected operation and the token grants its scope; in shared mode, it charges the address only when the internal token is valid. The answer, the access record and the metrics keep the status of the parser, also when the caller has no valid token or no quota left.
 
+Over HTTP/2, `net-http` makes these checks before it reads the body. A request without a valid token, scope or quota gets its answer at once, also if the body would fail later. So does a request for a path that does not exist or that needs no token, such as `/health`. Two cases differ: a declared length over 64 KiB still gets 413, and in verified mode a request that announces a credential as a trailer gets 401.
+
 ### Responses sent before the application runs
 
 The opt-in HTTP/1 server handles some failures before dispatch. Its native behavior includes:
@@ -438,6 +440,8 @@ Both listeners use the transport deadlines derived in `internal/config/config.go
 - **Read timeout**. The listener has 10 seconds to read request headers and body.
 - **Write timeout**. The listener bounds response writes with `REQUEST_TIMEOUT + 10s` (default `30s`). Fiber starts the write deadline after the handler returns. The opt-in listener sets it before dispatch. Config loading rejects `REQUEST_TIMEOUT` values that would cause duration overflow.
 - **Idle timeout**. The listener waits up to 1 minute for traffic on a keep-alive connection.
+
+Over HTTP/2, a client can have 100 requests open at the same time on one connection. The service does not limit how many connections a client opens. Limit the open connections of each client address at the reverse proxy.
 
 ## AWS Credential Resolution
 

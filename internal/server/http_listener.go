@@ -20,6 +20,11 @@ import (
 
 type httpPeerKey struct{}
 
+// http2Limits applies to each HTTP/2 connection. Clients can send frames of up to
+// 16 KiB, the default of the protocol, and 100 requests at the same time, the
+// smallest number that the protocol recommends.
+var http2Limits = http.HTTP2Config{MaxReadFrameSize: 16 << 10, MaxConcurrentStreams: 100}
+
 func newHTTPServer(app *fiber.App, drain context.Context) *http.Server {
 	// Prepare the router once. The server handler also applies the application's
 	// policy for HTTP methods Fiber cannot route.
@@ -42,6 +47,7 @@ func newHTTPServer(app *fiber.App, drain context.Context) *http.Server {
 		MaxHeaderBytes:               8 * 1024,
 		DisableGeneralOptionsHandler: true,
 		Protocols:                    &protocols,
+		HTTP2:                        &http2Limits,
 		BaseContext:                  func(net.Listener) context.Context { return base },
 		ConnContext: func(ctx context.Context, conn net.Conn) context.Context {
 			socket, _ := conn.(*httpReadConn)
@@ -157,6 +163,22 @@ func (h *httpBridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			req.Header.Add(name, value)
 		}
 	}
+	// A client can read an HTTP/2 answer while it still sends, so receiveBody
+	// reads the body after the checks that need only the headers. This includes a
+	// declared length of 0, because such a body can stay open too.
+	if r.ProtoMajor == 2 && r.ContentLength <= h.limit {
+		_, internal := r.Trailer["X-Internal-Token"]
+		_, bearer := r.Trailer["Authorization"]
+		if internal || bearer {
+			fctx.SetUserValue(credentialTrailerKey{}, true)
+			defer fctx.RemoveUserValue(credentialTrailerKey{})
+		}
+		fctx.SetUserValue(unreadBodyKey{}, func() error { return readHTTPBody(req, r, h.limit, exchange.buffer[:]) })
+		defer fctx.RemoveUserValue(unreadBodyKey{})
+		h.dispatch(fctx)
+		writeHTTPResponse(w, r.Method, &fctx.Response, exchange.buffer[:])
+		return
+	}
 	socket := exchange.peer.socket
 	before := socket.readFailure()
 	err := readHTTPBody(req, r, h.limit, exchange.buffer[:])
@@ -210,6 +232,29 @@ func (h *httpBridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			_ = socket.CloseWrite()
 		}
 		_, _ = io.CopyN(io.Discard, r.Body, discardLimit)
+	}
+}
+
+// unreadBodyKey holds the function that reads the body of a request which the
+// bridge dispatched before its body.
+type unreadBodyKey struct{}
+
+// receiveBody reads a body that the bridge left unread. It runs after the caller
+// and the limits are checked, and only for a request that names a route.
+func receiveBody(c fiber.Ctx) error {
+	read, unread := c.RequestCtx().UserValue(unreadBodyKey{}).(func() error)
+	if !unread || requestRoute(c) == nil {
+		return c.Next()
+	}
+	switch err := read(); {
+	case err == nil:
+		return c.Next()
+	case errors.Is(err, fasthttp.ErrBodyTooLarge):
+		return fiber.ErrRequestEntityTooLarge
+	case httpBodyTimedOut(err):
+		return fiber.ErrRequestTimeout
+	default:
+		return fiber.ErrBadRequest
 	}
 }
 
