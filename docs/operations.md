@@ -237,6 +237,14 @@ At `WARN`, requests still succeed with the cached keys for `keys_valid_seconds`.
 
 An access record holds the request ID, HTTP method, route (`/mcp`, `metadata` or `unmatched`), status, duration and client IP. Once the token is verified and the operation is recognized, it also holds `rpc_method` and, for a tool call, `tool`. Requests then denied for scope or quota hold these fields too, so read `status` to see the outcome. It never holds tokens, issuer, tenant or caller values.
 
+`client_disconnected: true` marks an answer that did not reach the client, because a write failed or the client left before the answer was written:
+
+- Unlike the field of `http.access` ([Log format](deployment.md#log-format)), it covers every answer and not only streams, so it also marks a client that leaves during a large answer or stops reading until the write timeout.
+- A deadline or a shutdown alone does not set it, but a shutdown that closes the connection during the answer does.
+- A client that closes only its sending side counts as one that left, and its call is canceled.
+- Over HTTP/2, a client that closes just as the last bytes arrive can be marked although it has them.
+- A JSON answer of up to about 4 KB is sent after the record is written, so a failure to send it is not recorded.
+
 The answer has the same request ID in its `X-Request-ID` header, and so have the spans of a tool call and the records `planner.failed`, `planner.panic`, `panic.recovered`, `stage.validation`, `stage.output` and `mcp.tool`. A failed tool call is an HTTP 200 answer. Its error names the kind of failure, and if a model call failed, `planner.failed` with this ID gives the cause. The server makes the ID and ignores an `X-Request-ID` that the client sends.
 
 | Status | Meaning and first check |
