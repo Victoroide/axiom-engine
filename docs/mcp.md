@@ -155,6 +155,10 @@ The tracing provider flushes on stdin EOF and signal shutdown. On a signal, tool
 
 The MCP server exposes six tools. `tools/list` returns a title and hints for each, over stdio and over the [remote endpoint](#remote-endpoint).
 
+### Instructions for assistants
+
+The server also sends the field `instructions` of the protocol in the answers to `initialize` and `server/discover`. The text says that topic names come from `list_topics`, which tools give the order of study without a model, and what `generate_study_plan` costs. It is the same for every client, whatever the scopes of its token. The field is optional: a client decides whether its model sees the text.
+
 ### Titles and hints
 
 Each tool sends its title as `title` and as `annotations.title`. A client shows `title` first, then `annotations.title`, then the tool name, so one that reads only the annotations still gets a title. The table lists the hints each tool sends in `annotations`.
