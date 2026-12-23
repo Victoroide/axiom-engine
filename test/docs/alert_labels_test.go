@@ -7,6 +7,7 @@ import (
 	"os"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -20,6 +21,7 @@ import (
 
 var (
 	apiRouteRe       = regexp.MustCompile(`(?m)^  (/\S*):$`)
+	mcpRouteRe       = regexp.MustCompile(`\broute = (.+)`)
 	seriesRe         = regexp.MustCompile(`(?m)^([a-zA-Z_:][a-zA-Z0-9_:]*)(?:\{(.*)\})? \S+$`)
 	promMatcherRe    = regexp.MustCompile(`([a-zA-Z_][a-zA-Z0-9_]*)\s*(=~|!~|!=|=)\s*"([^"]*)"`)
 	promSelectorRe   = regexp.MustCompile(`([a-zA-Z_:][a-zA-Z0-9_:]*)\s*\{((?:[^{}"]|"[^"]*")*)\}`)
@@ -46,9 +48,13 @@ func metricLabels(t *testing.T) map[string]map[string][]string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, route := range append(apiRouteRe.FindAllStringSubmatch(string(api), -1), []string{"", "/metrics"}) {
+	routes := append(probeRoutes(t), "/metrics")
+	for _, route := range apiRouteRe.FindAllStringSubmatch(string(api), -1) {
+		routes = append(routes, route[1])
+	}
+	for _, route := range routes {
 		for _, status := range []int{http.StatusOK, http.StatusInternalServerError, http.StatusNotImplemented} {
-			m.ObserveHTTP(route[1], http.MethodGet, status, time.Millisecond)
+			m.ObserveHTTP(route, http.MethodGet, status, time.Millisecond)
 		}
 	}
 	rec := httptest.NewRecorder()
@@ -112,6 +118,95 @@ func alertExprProblems(expr string, known map[string]map[string][]string) (probl
 		}
 	}
 	return problems
+}
+
+// probeRoutes lists the routes that answer probes, whatever state the service is
+// in: the operations of the HTTP API with the tag System, and every route that
+// the server of mcp-http names beside the endpoint.
+func probeRoutes(t *testing.T) (routes []string) {
+	t.Helper()
+	raw, err := os.ReadFile("../../docs/swagger.yaml")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var api struct {
+		Paths map[string]map[string]struct{ Tags []string }
+	}
+	if err := yaml.Unmarshal(raw, &api); err != nil {
+		t.Fatal(err)
+	}
+	for route, operations := range api.Paths {
+		for _, operation := range operations {
+			if slices.Contains(operation.Tags, "System") {
+				routes = append(routes, route)
+			}
+		}
+	}
+	source, err := os.ReadFile("../../internal/server/mcp_http.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	remote := mcpRouteRe.FindAllStringSubmatch(string(source), -1)
+	if len(routes) == 0 || len(remote) == 0 {
+		t.Fatalf("found the probe routes %v and %v, want some of the HTTP API and of mcp-http", routes, remote)
+	}
+	for _, route := range remote {
+		if route[1] == "config.MCPEndpointPath" {
+			continue
+		}
+		name, err := strconv.Unquote(route[1])
+		if err != nil {
+			t.Fatalf("mcp-http names the route %s, want its text in quotes so that this test can read it", route[1])
+		}
+		routes = append(routes, name)
+	}
+	slices.Sort(routes)
+	return slices.Compact(routes)
+}
+
+// countedProbes finds the probe routes that a rule counts as traffic.
+func countedProbes(expr string, probes []string) (counted []string) {
+	for _, selector := range promSelectorRe.FindAllStringSubmatch(expr, -1) {
+		if !strings.HasPrefix(selector[1], "http_server_request") {
+			continue
+		}
+		for _, probe := range probes {
+			if !slices.ContainsFunc(promMatcherRe.FindAllStringSubmatch(selector[2], -1), func(m []string) bool {
+				matches, err := regexp.MatchString("^(?:"+m[3]+")$", probe)
+				return err == nil && m[1] == "route" && matches == strings.HasPrefix(m[2], "!")
+			}) {
+				counted = append(counted, probe)
+			}
+		}
+	}
+	return counted
+}
+
+func TestAlertRulesLeaveOutProbes(t *testing.T) {
+	_, raw := openRepoAndAlertRules(t)
+	var file prometheusRuleFile
+	if err := yaml.Unmarshal(raw, &file); err != nil {
+		t.Fatal(err)
+	}
+	probes := probeRoutes(t)
+	for _, rule := range file.Groups[0].Rules {
+		if counted := countedProbes(rule.Expr, probes); len(counted) > 0 {
+			t.Errorf("%s counts the probe routes %v as traffic", rule.Alert, counted)
+		}
+	}
+	for expr, want := range map[string][]string{
+		`rate(http_server_requests_total{route!~"/livez|metadata"}[10m])`:                                    nil,
+		`rate(http_server_requests_total{route!="/livez",route!="metadata"}[10m])`:                           nil,
+		`rate(http_server_requests_total{route=~"/api/.*"}[10m])`:                                            nil,
+		`rate(http_server_requests_total{route!~"/livez"}[10m])`:                                             {"metadata"},
+		`rate(http_server_requests_total{status=~"5.."}[10m])`:                                               {"/livez", "metadata"},
+		`rate(http_server_requests_total{route!~"/livez|metadata"}[10m]) / http_server_requests_total{} > 1`: {"/livez", "metadata"},
+		`axiom_circuit_breaker_state{job="axiom-engine"} > 0`:                                                nil,
+	} {
+		if got := countedProbes(expr, []string{"/livez", "metadata"}); !slices.Equal(got, want) {
+			t.Errorf("%s: counted probes = %v, want %v", expr, got, want)
+		}
+	}
 }
 
 func TestAlertRulesMatchTheMetrics(t *testing.T) {

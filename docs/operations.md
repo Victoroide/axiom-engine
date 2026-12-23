@@ -478,7 +478,7 @@ These thresholds are starting points and were not measured in operation. Adjust 
 
 Notes on how the rules behave:
 
-- `AxiomEngineServerErrors` skips health probes, `/metrics` and HTTP 501 responses, because 501 reflects an unsupported client method. Failed remote MCP tool calls and errors inside an open SSE stream keep HTTP 200 and appear under the model and queue alerts instead. A Redis outage and an outage of the key set have no metric of their own and show up here as HTTP 503.
+- `AxiomEngineServerErrors` skips health probes (for `mcp-http` that is the route `metadata`), `/metrics` and HTTP 501 responses, because 501 reflects an unsupported client method. Failed remote MCP tool calls and errors inside an open SSE stream keep HTTP 200 and appear under the model and queue alerts instead. A Redis outage and an outage of the key set have no metric of their own and show up here as HTTP 503.
 - `AxiomEngineBreakerNotClosed` matches any state above closed (`> 0`), because the breaker stays open for 15 seconds and then enters half-open, so a scrape can miss state `2`. Without traffic the breaker stays half-open and the alert stays on, which means the breaker has not closed again: no call arrived since the trip, or the two probe calls have not both succeeded.
 - `AxiomEngineReloadFailed` needs `GRAPH_RELOAD_ENABLED=true`. Without it the counter does not exist and the alert cannot fire.
 - `AxiomEngineTraceExportFailing` fires per `destination` (`otlp` or `langsmith`) while exports lose spans. It does not see the losses listed under [Exporter Error Handling and Shutdown Flushing](#exporter-error-handling-and-shutdown-flushing).
