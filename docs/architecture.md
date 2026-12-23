@@ -278,13 +278,13 @@ The service exposes these Prometheus metrics:
   - With `mcp-http`, a request with a refused `Host` or `Origin` counts as `unmatched` with status 403, even when its path is `/mcp`. If browser clients are missing under `/mcp`, check `MCP_ALLOWED_ORIGINS`.
   - With `mcp-http`, a request can end before a status is written, usually because the client left. The access record and the counter then both use 408 for a client that left, 503 for a drain that reached its deadline, and 200 otherwise.
   - With `mcp-http`, a failed tool call is an HTTP 200 response, also when it reached `REQUEST_TIMEOUT` or shutdown cut it off. `axiom_llm_calls_total` shows the failed model calls.
-- `http_server_request_duration_seconds{route}`: Histogram of HTTP request latency in seconds by route template. Its sample count gives the per-route request volume, and requests that match no registered route use `route="unmatched"`. Buckets are `0.05, 0.1, 0.25, 0.5, 1, 2, 4, 8, 12, 16, 20, 30` seconds.
+- `http_server_request_duration_seconds{route}`: Histogram of HTTP request latency in seconds by route template. Its sample count gives the per-route request volume, and requests that match no registered route use `route="unmatched"`. Buckets are `0.05, 0.1, 0.25, 0.5, 1, 2, 4, 8, 12, 16, 20, 30, 45, 60, 90, 120` seconds.
 - `axiom_auth_previous_token_total`: Counter of `/api/v1` requests authenticated with `AXIOM_INTERNAL_TOKEN_PREVIOUS`. It stays at 0 when no previous token is configured.
 - `axiom_llm_calls_total{outcome}`: Counter of dispatched upstream planner calls by classified outcome.
   - The fixed outcomes are `ok`, `throttled`, `unavailable`, `rejected`, `invalid_output`, `deadline`, `canceled`, and `error`.
   - Missing usable output for a requested topic is recorded as `invalid_output`.
   - Queue rejections and calls blocked by an open circuit breaker do not dispatch upstream calls, so these counts exclude them.
-- `axiom_llm_duration_seconds{outcome}`: Histogram of dispatched upstream call duration in seconds until completion or enforced deadline cancellation. Buckets are `0.05, 0.1, 0.25, 0.5, 1, 2, 4, 8, 12, 16, 20, 30` seconds.
+- `axiom_llm_duration_seconds{outcome}`: Histogram of dispatched upstream call duration in seconds until completion or enforced deadline cancellation. Buckets are `0.05, 0.1, 0.25, 0.5, 1, 2, 4, 8, 12, 16, 20, 30, 45, 60, 90, 120` seconds.
 - `axiom_llm_tokens_total{direction}`: Counter of the tokens that model providers report for dispatched calls. It does not need tracing. The fixed directions `input` and `output` both start at 0.
   - Each call adds its reported usage once, including a call whose output the service rejects. Attempts that the AWS SDK retries belong to one call and report no usage of their own.
   - A timeout or a cancellation cancels the provider call, which then adds nothing even if the provider bills it. Only a reply that had already arrived is still counted.

@@ -38,7 +38,7 @@ type Metrics struct {
 
 // New constructs an independent Prometheus registry.
 func New() *Metrics {
-	latencyBuckets := []float64{0.05, 0.1, 0.25, 0.5, 1, 2, 4, 8, 12, 16, 20, 30}
+	latencyBuckets := []float64{0.05, 0.1, 0.25, 0.5, 1, 2, 4, 8, 12, 16, 20, 30, 45, 60, 90, 120}
 	m := &Metrics{
 		resourceLinks:    prometheus.NewCounterVec(prometheus.CounterOpts{Name: "axiom_resource_links_checked_total", Help: "Resource link checks by bounded result."}, []string{"result"}),
 		registry:         prometheus.NewRegistry(),
