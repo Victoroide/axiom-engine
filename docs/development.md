@@ -112,8 +112,8 @@ make generate
 
 `make generate` runs these steps in order (where `<version>` is the version in `baml_src/generators.baml`):
 
-1. Runs `make native-baml` to download and verify the host native library against checksums pinned in [Dockerfile](../Dockerfile).
-2. Runs `make baml-check` to verify `baml_src/generators.baml`, `ARG BAML_LIB_VERSION` in [Dockerfile](../Dockerfile), and `github.com/boundaryml/baml` in [go.mod](../go.mod) all specify `<version>`.
+1. Runs `make baml-check` to verify `baml_src/generators.baml`, `ARG BAML_LIB_VERSION` in [Dockerfile](../Dockerfile), and `github.com/boundaryml/baml` in [go.mod](../go.mod) all specify `<version>`.
+2. Runs `make native-baml` to download and verify the host native library against checksums pinned in [Dockerfile](../Dockerfile).
 3. Compiles `baml-cli` into `bin/baml-cli-<version>` via `make tools-baml`.
 4. Runs `bin/baml-cli-<version> generate --from baml_src`.
 5. Formats generated files with `gofmt -w baml_client`.
