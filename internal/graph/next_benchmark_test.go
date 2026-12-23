@@ -62,3 +62,25 @@ func BenchmarkNextTopicsAtLimits(b *testing.B) {
 		})
 	}
 }
+
+func BenchmarkStudyOrderAtLimits(b *testing.B) {
+	g, names := largestCurriculum(b)
+	for _, tc := range []struct {
+		name    string
+		targets []string
+		want    int
+	}{
+		{"the first topic requires all others", names[:1], len(names)},
+		{"ten targets", names[:10], len(names)},
+	} {
+		b.Run(tc.name, func(b *testing.B) {
+			b.ReportAllocs()
+			for b.Loop() {
+				topics, err := g.StudyOrderContext(context.Background(), nil, tc.targets)
+				if err != nil || len(topics) != tc.want {
+					b.Fatalf("%d topics, want %d: %v", len(topics), tc.want, err)
+				}
+			}
+		})
+	}
+}

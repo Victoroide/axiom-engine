@@ -41,3 +41,21 @@ type NextTopicsResponse struct {
 	Topics []Topic `json:"topics" validate:"required"`
 	Total  int     `json:"total" validate:"required" example:"2"`
 }
+
+// StudyOrderRequest selects the topics to reach and what the learner has
+// mastered. The server stores none of it.
+type StudyOrderRequest struct {
+	// TargetTopics lists the topics to reach, for example the failed ones. At
+	// least one is required.
+	TargetTopics []string `json:"target_topics" validate:"required,min=1" example:"Design Patterns"`
+
+	// MasteredTopics lists what the learner knows. Mastering a topic does not
+	// imply mastery of its prerequisites.
+	MasteredTopics []string `json:"mastered_topics,omitempty" example:"Variables,Objects,Classes"`
+}
+
+// StudyOrderResponse lists every topic that is still to learn, each after its
+// prerequisites.
+type StudyOrderResponse struct {
+	Topics []Topic `json:"topics" validate:"required"`
+}

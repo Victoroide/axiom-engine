@@ -29,21 +29,27 @@ func (g *InMemoryGraph) TopicsContext(ctx context.Context, filter string) ([]dom
 		if !strings.Contains(Canonical(name), filter) {
 			continue
 		}
-		prerequisites, err := relatedTopics(ctx, g.forward[name], true)
+		topic, err := g.topic(ctx, name)
 		if err != nil {
 			return nil, err
 		}
-		dependents, err := relatedTopics(ctx, g.reverse[name], false)
-		if err != nil {
-			return nil, err
-		}
-		topics = append(topics, domain.Topic{Name: name, Prerequisites: prerequisites, Dependents: dependents})
+		topics = append(topics, topic)
 	}
 	slices.SortFunc(topics, func(a, b domain.Topic) int { return cmp.Compare(a.Name, b.Name) })
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 	return topics, nil
+}
+
+// topic returns a stored name with its direct prerequisites and dependents.
+func (g *InMemoryGraph) topic(ctx context.Context, name string) (domain.Topic, error) {
+	prerequisites, err := relatedTopics(ctx, g.forward[name], true)
+	if err != nil {
+		return domain.Topic{}, err
+	}
+	dependents, err := relatedTopics(ctx, g.reverse[name], false)
+	return domain.Topic{Name: name, Prerequisites: prerequisites, Dependents: dependents}, err
 }
 
 // Prerequisites returns sorted, distinct direct prerequisites for a stored name.

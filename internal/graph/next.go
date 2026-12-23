@@ -93,15 +93,11 @@ func (g *InMemoryGraph) NextTopicsContext(ctx context.Context, mastered, targets
 	}
 	topics := make([]domain.Topic, 0, min(limit, len(matches)))
 	for _, m := range matches[:min(limit, len(matches))] {
-		prerequisites, err := relatedTopics(ctx, g.forward[m.name], true)
+		topic, err := g.topic(ctx, m.name)
 		if err != nil {
 			return nil, 0, err
 		}
-		dependents, err := relatedTopics(ctx, g.reverse[m.name], false)
-		if err != nil {
-			return nil, 0, err
-		}
-		topics = append(topics, domain.Topic{Name: m.name, Prerequisites: prerequisites, Dependents: dependents})
+		topics = append(topics, topic)
 	}
 	return topics, len(matches), nil
 }
