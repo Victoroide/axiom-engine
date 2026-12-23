@@ -289,6 +289,8 @@ Each package suite runs under `make test` (or `go test -race <path>`):
 
 - `evaluation/outcomes`: verifies sample size, effects, intervals, and missing-score handling with synthetic rows; see [unaided learning outcome evaluation](../evaluation/outcomes/README.md) for the partner-run protocol and worked example.
 - `test/docs` (`test/docs/links_test.go` and `test/docs/install_version_test.go`, run directly with `go test ./test/docs`): checks relative file and anchor links across all tracked Markdown files (skipping fenced code blocks, inline code, and external URLs while accepting headings, repeated-heading suffixes, and `<a id>` targets; skipped without Git metadata) and checks that `CITATION.cff` and the install examples in `README.md` and `docs/deployment.md` name the newest released section in `CHANGELOG.md`.
+  - Alert rules: compares the labels and label values in `examples/prometheus/axiom-engine.rules.yml` with the output of `/metrics`, and checks brackets, ranges and durations (`test/docs/alert_labels_test.go`). It does not evaluate a rule, so check a new limit yourself.
+  - Settings: each name in `.env.example` must occur in the code, and each setting in the code must be in the example or in a short list in `test/docs/env_example_test.go`.
 - `internal/config`: validates environment variables, timeouts, ports, log levels, CIDR proxy allowlists, origin URLs, learner history limits (`MAX_MASTERED_TOPICS`), and resource link settings (`RESOURCE_LINK_CHECK`, `RESOURCE_LINK_TIMEOUT`).
 - `internal/graph`: tests graph construction, cycle-safe BFS, topological sort, prerequisites, JSON parsing, cognitive shadow states with and without learner history, and legacy response byte-compatibility.
 - `internal/llm`: tests BAML adapter translation, context cancellation propagation, error wrapping, and prompt exclusion of mastered prerequisites.
@@ -639,6 +641,13 @@ CI disables the automatic `actions/setup-go` cache and restores/saves caches exp
 - **Resetting**: raise `generation` in `scripts/ci-go-cache.sh` to start every cache over, for example after a corrupt save.
 
 `go test ./test/ci` (run in `make test`) verifies this cache policy, the key script, save guards, separate keys, job commands, required check names, and removal of the host build.
+
+The same tests look for checks that can no longer fail, and fail themselves on:
+
+- `continue-on-error`, an action without a full commit, or a condition on a job or step that is not in the list `allowedConditions` in `test/ci/silent_checks_test.go`. GitHub counts a skipped job as passed, so add a condition there only if a skip is right.
+- `-` or `|| true` at a command of a `Makefile` target that a workflow uses.
+- conflict markers in any text file of the repository.
+- a health check or `stop_grace_period` in `docker-compose.yml` that does not fit the server.
 
 ### `codeql.yml`
 

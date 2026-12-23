@@ -19,6 +19,17 @@ type composeServiceSpec struct {
 	ReadOnly    bool     `yaml:"read_only"`
 	CapDrop     []string `yaml:"cap_drop"`
 	SecurityOpt []string `yaml:"security_opt"`
+
+	StopGracePeriod string        `yaml:"stop_grace_period"`
+	HealthCheck     composeHealth `yaml:"healthcheck"`
+}
+
+type composeHealth struct {
+	Test     []string `yaml:"test"`
+	Interval string   `yaml:"interval"`
+	Timeout  string   `yaml:"timeout"`
+	Retries  int      `yaml:"retries"`
+	Disable  bool     `yaml:"disable"`
 }
 
 type composeFile struct {
