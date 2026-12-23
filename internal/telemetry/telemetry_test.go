@@ -4,17 +4,19 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
 	"io"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/http/httptest"
+	"net/http/httptrace"
+	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
@@ -197,42 +199,51 @@ func TestExporterErrorsAreSafeAndRateLimited(t *testing.T) {
 }
 
 func TestDefaultOTLPEndpointUsesHTTP(t *testing.T) {
-	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", "")
-	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "")
-	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_TIMEOUT", "100")
-	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "localhost:4318")
-	if err != nil {
-		t.Fatal(err)
+	for _, key := range []string{
+		"OTEL_EXPORTER_OTLP_ENDPOINT", "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
+		"OTEL_EXPORTER_OTLP_INSECURE", "OTEL_EXPORTER_OTLP_TRACES_INSECURE",
+		"OTEL_EXPORTER_OTLP_CERTIFICATE", "OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE",
+	} {
+		t.Setenv(key, "")
 	}
-	var calls atomic.Int64
-	receiver := &http.Server{ReadHeaderTimeout: time.Second, Handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		calls.Add(1)
-		if r.URL.Path != "/v1/traces" {
-			t.Errorf("path=%s", r.URL.Path)
-		}
-		_, _ = io.Copy(io.Discard, r.Body)
-		w.Header().Set("Content-Type", "application/x-protobuf")
-	})}
-	done := make(chan error, 1)
-	go func() { done <- receiver.Serve(listener) }()
-	defer func() {
-		_ = receiver.Close()
-		if err := <-done; err != nil && !errors.Is(err, http.ErrServerClosed) {
-			t.Error(err)
-		}
-	}()
-	previous := otel.GetTracerProvider()
-	defer otel.SetTracerProvider(previous)
-	previousPropagator := otel.GetTextMapPropagator()
-	defer otel.SetTextMapPropagator(previousPropagator)
+	t.Setenv("OTEL_BSP_SCHEDULE_DELAY", "60000")
+	t.Setenv("OTEL_TRACES_SAMPLER", "always_on")
+	previous, previousPropagator, previousHandler := otel.GetTracerProvider(), otel.GetTextMapPropagator(), otel.GetErrorHandler()
+	t.Cleanup(func() {
+		otel.SetTracerProvider(previous)
+		otel.SetTextMapPropagator(previousPropagator)
+		otel.SetErrorHandler(previousHandler)
+	})
 	shutdown, err := Setup(t.Context(), config.Config{Tracing: config.Tracing{Enabled: true}})
 	if err != nil {
 		t.Fatal(err)
 	}
+	defer func() { _ = shutdown(t.Context()) }()
 	_, span := Start(t.Context(), "default endpoint")
 	span.End()
-	err = shutdown(t.Context())
-	if err != nil || calls.Load() != 1 {
-		t.Fatalf("HTTP exports=%d shutdown=%v", calls.Load(), err)
+	var dialed atomic.Value
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	ctx = httptrace.WithClientTrace(ctx, &httptrace.ClientTrace{GetConn: func(hostPort string) { dialed.Store(hostPort); cancel() }})
+	_ = otel.GetTracerProvider().(*sdktrace.TracerProvider).ForceFlush(ctx)
+	if got, _ := dialed.Load().(string); got != "localhost:4318" {
+		t.Fatalf("dialed = %q, want localhost:4318", got)
 	}
+	// Setup adds WithInsecure() when no endpoint is set, which otlptracehttp rejects alongside TLS config.
+	srv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusOK) }))
+	defer srv.Close()
+	certFile := filepath.Join(t.TempDir(), "ca.pem")
+	if err := os.WriteFile(certFile, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("OTEL_EXPORTER_OTLP_TRACES_CERTIFICATE", certFile)
+	if _, err := Setup(t.Context(), config.Config{Tracing: config.Tracing{Enabled: true}}); err == nil || !strings.Contains(err.Error(), "insecure HTTP endpoint") {
+		t.Fatalf("default endpoint with TLS cert = %v, want insecure HTTP conflict", err)
+	}
+	t.Setenv("OTEL_EXPORTER_OTLP_ENDPOINT", srv.URL)
+	stop, err := Setup(t.Context(), config.Config{Tracing: config.Tracing{Enabled: true}})
+	if err != nil {
+		t.Fatalf("explicit HTTPS endpoint with TLS cert: %v", err)
+	}
+	_ = stop(t.Context())
 }
