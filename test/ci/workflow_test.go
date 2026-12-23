@@ -682,3 +682,46 @@ func TestMakeLintChecksEveryShellScript(t *testing.T) {
 		}
 	}
 }
+
+var python3Word = regexp.MustCompile(`\bpython3\b`)
+
+func python3LineOK(line string) bool {
+	trimmed := strings.TrimSpace(line)
+	if strings.HasPrefix(trimmed, "#") || strings.Contains(trimmed, "command -v python3") {
+		return true
+	}
+	for _, loc := range python3Word.FindAllStringIndex(line, -1) {
+		after := line[loc[1]:]
+		if after != " -I" && !strings.HasPrefix(after, " -I ") && !strings.HasPrefix(after, " -I\t") {
+			return false
+		}
+	}
+	return true
+}
+
+func TestShellScriptsRunPythonInIsolatedMode(t *testing.T) {
+	for _, script := range shellScripts(t) {
+		for i, line := range strings.Split(readRepoFile(t, strings.Split(script, "/")...), "\n") {
+			if !python3LineOK(line) {
+				t.Errorf("%s:%d: python3 without -I: %s", script, i+1, strings.TrimSpace(line))
+			}
+		}
+	}
+	for _, tc := range []struct {
+		line string
+		ok   bool
+	}{
+		{"python3 -I -c 'print(1)'", true},
+		{"foo | python3 -I - <<'PY'", true},
+		{"# python3 script.py", true},
+		{"command -v python3 >/dev/null", true},
+		{"host_port=$(python3_free_port)", true},
+		{"python3 -c 'print(1)'", false},
+		{"foo | python3 - <<'PY'", false},
+		{"python3 script.py -I", false},
+	} {
+		if got := python3LineOK(tc.line); got != tc.ok {
+			t.Errorf("python3LineOK(%q) = %v, want %v", tc.line, got, tc.ok)
+		}
+	}
+}

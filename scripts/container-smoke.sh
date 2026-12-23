@@ -316,7 +316,7 @@ exposed=$(docker image inspect --format '{{json .Config.ExposedPorts}}' "$image"
 
 # Remote MCP: a local HTTPS issuer, Redis and synthetic tokens on the host.
 python3_free_port() {
-  python3 -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'
+  python3 -I -c 'import socket; s = socket.socket(); s.bind(("127.0.0.1", 0)); print(s.getsockname()[1])'
 }
 
 create_network() {
@@ -332,7 +332,7 @@ create_network() {
 }
 
 fixture_value() {
-  python3 - "$smoke_dir/fixture.json" "$@" <<'PY'
+  python3 -I - "$smoke_dir/fixture.json" "$@" <<'PY'
 import json
 import sys
 value = json.load(open(sys.argv[1]))
@@ -409,7 +409,7 @@ for _ in {1..60}; do
   sleep 0.5
 done
 [[ "$status" == 200 ]] || fail "metadata status is $status"
-python3 - "$smoke_dir/metadata.json" "$mcp_url" "$(fixture_value issuer)" <<'PY'
+python3 -I - "$smoke_dir/metadata.json" "$mcp_url" "$(fixture_value issuer)" <<'PY'
 import json
 import sys
 metadata = json.load(open(sys.argv[1]))
@@ -432,7 +432,7 @@ mcp_call "$api_only" tools/list '' ''
 expect_mcp 401
 mcp_call "$full" tools/list '' ''
 expect_mcp 200
-python3 - "$smoke_dir/mcp-body.json" <<'PY'
+python3 -I - "$smoke_dir/mcp-body.json" <<'PY'
 import json
 import sys
 tools = {tool['name'] for tool in json.load(open(sys.argv[1]))['result']['tools']}
@@ -447,7 +447,7 @@ grep -qi 'insufficient_scope' "$smoke_dir/mcp-headers" || fail 'the denial names
 mcp_call "$full" tools/call generate_study_plan \
   '"name":"generate_study_plan","arguments":{"failed_topics":["Recursion"],"vark_profile":"visual"}'
 expect_mcp 200
-python3 - "$smoke_dir/mcp-body.json" <<'PY'
+python3 -I - "$smoke_dir/mcp-body.json" <<'PY'
 import json
 import sys
 result = json.load(open(sys.argv[1]))['result']
@@ -460,7 +460,7 @@ mcp_call "$graph_only" tools/call get_topic_path '"name":"get_topic_path","argum
 expect_mcp 200
 mcp_call "$graph_only" tools/call get_next_topics '"name":"get_next_topics","arguments":{"mastered_topics":["Variables","Objects","Classes"],"target_topics":["Design Patterns"]}'
 expect_mcp 200
-python3 - "$smoke_dir/mcp-body.json" <<'PY'
+python3 -I - "$smoke_dir/mcp-body.json" <<'PY'
 import json
 import sys
 result = json.load(open(sys.argv[1]))['result']
@@ -481,7 +481,7 @@ CGO_ENABLED=0 GOOS=linux GOARCH="$(docker image inspect --format '{{.Architectur
 docker run --rm --name "$prefix-scrape" --network "$network" --read-only --no-healthcheck \
   -v "$smoke_dir/scrape:/scrape:ro" --entrypoint /scrape "$image" -address "$mcp_ip:9090" \
   > "$smoke_dir/mcp-metrics"
-python3 - "$smoke_dir/mcp-metrics" "$(fixture_value issuer)" "$full" "$graph_only" "$api_only" <<'PY'
+python3 -I - "$smoke_dir/mcp-metrics" "$(fixture_value issuer)" "$full" "$graph_only" "$api_only" <<'PY'
 import sys
 text = open(sys.argv[1]).read()
 samples = text.splitlines()
@@ -499,7 +499,7 @@ PY
 
 stop_image
 docker logs "$name" > "$smoke_dir/mcp-logs" 2>&1
-python3 - "$smoke_dir/mcp-logs" "$full" "$graph_only" "$api_only" <<'PY'
+python3 -I - "$smoke_dir/mcp-logs" "$full" "$graph_only" "$api_only" <<'PY'
 import json
 import sys
 text = open(sys.argv[1]).read()
