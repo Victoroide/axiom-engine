@@ -66,8 +66,10 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
 
 FROM builder AS third-party-licenses
 WORKDIR /src/tools
+# The builder can empty the module mount between two steps, and the tool downloads nothing.
 RUN --mount=type=cache,target=/root/.cache/go-build \
     --mount=type=cache,target=/go/pkg/mod \
+    go -C /src mod download && \
     go run ./third-party-licenses /out/axiom-server > /out/THIRD_PARTY_LICENSES
 
 FROM builder AS native-inventory
