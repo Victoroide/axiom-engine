@@ -9,7 +9,7 @@ The service is packaged using a multi-stage [Dockerfile](../Dockerfile) that pro
 1. **`builder`**:
    - Copies module definitions and downloads Go dependencies.
    - Verifies that BAML version pins match across configuration and module files.
-   - Downloads the precompiled BAML CFFI native library (`libbaml_cffi.so`) for the target architecture (`linux/amd64` or `linux/arm64`) from GitHub releases and verifies its SHA256 checksum against build arguments declared in [Dockerfile](../Dockerfile).
+   - Does not fetch the native library. The separate `native` stage downloads the precompiled BAML CFFI library (`libbaml_cffi.so`) for the target architecture (`linux/amd64` or `linux/arm64`) from GitHub releases and verifies its SHA256 checksum against build arguments declared in [Dockerfile](../Dockerfile), and `runtime` copies it from there.
    - Compiles the stripped service binary with CGO enabled.
 
 2. **`runtime`**:

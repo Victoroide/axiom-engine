@@ -25,7 +25,7 @@ Developer and CI tools are declared with Go `tool` directives in `tools/go.mod`,
 | `govulncheck` | `golang.org/x/vuln/cmd/govulncheck` | Go vulnerability scanner |
 | `swag` | `github.com/swaggo/swag/cmd/swag` | Swagger 2.0 generator |
 
-Dependabot checks `/tools` weekly with a three-day cooldown. Its allowlist in `.github/dependabot.yml` selects the four tool-provider modules below plus `golang.org/x/image`, including their indirect Go requirements. Transitive libraries update with their parent tools instead of getting separate PRs. Keep the allowlist synchronized with the `tool` directives when adding or removing a tool.
+Dependabot checks `/tools` weekly with a three-day cooldown. Its allowlist in `.github/dependabot.yml` selects the four tool-provider modules below, `golang.org/x/image` and the three direct dependencies of the native inventory tool (`go-containerregistry`, `klauspost/compress` and `jsonschema`), including the indirect Go requirements of the providers. Transitive libraries update with their parent tools instead of getting separate PRs. Keep the allowlist synchronized with the `tool` directives when adding or removing a tool.
 
 | Tool package | Dependabot module name |
 | --- | --- |
@@ -49,9 +49,19 @@ go -C tools mod tidy
 
 Go marks the four provider requirements as indirect, so each allow rule keeps `dependency-type: all`. After an update, inspect the resolved dependency graph and run `go -C tools tool govulncheck -scan package -show verbose tool ./...`, `make tidy-check`, `make generate-check`, and `make lint`. Commit justified generated output with the tool upgrade. If a parent-tool release cannot fix an affected transitive dependency, document an explicit override and inspect it before committing; do not suppress alerts with permanent ignore comments.
 
-`tools/go.mod` pins an explicit `golang.org/x/net` override to fix GO-2026-7051 and GO-2026-7052, which `swag` reaches through `go-openapi/spec`, `go-openapi/jsonreference`, and `purell`. Because `.github/dependabot.yml` allows only the four tool-provider modules and `golang.org/x/image`, this transitive security fix requires an explicit requirement. After updating parent tools, check the selected version with `go -C tools list -m golang.org/x/net` and repeat the tools vulnerability scan before changing the override.
+`tools/go.mod` pins an explicit `golang.org/x/net` override to fix GO-2026-7051 and GO-2026-7052, which `swag` reaches through `go-openapi/spec`, `go-openapi/jsonreference`, and `purell`. Because `.github/dependabot.yml` allows only the modules named above, this transitive security fix requires an explicit requirement. After updating parent tools, check the selected version with `go -C tools list -m golang.org/x/net` and repeat the tools vulnerability scan before changing the override.
 
 `golangci-lint` runs via `go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)` at the version pinned in `Makefile`, following upstream guidance. `make tools-baml` installs `baml-cli` into `bin/` at the version declared in `baml_src/generators.baml`. CI restores Go caches keyed by both manifests; see [Go caches](#go-caches).
+
+### Pins without Dependabot
+
+Update these by hand, and run the check beside each one:
+
+- `golangci-lint`: `GOLANGCI_LINT_VERSION` in `Makefile`. Check: `make lint`.
+- Docker in the release workflow: `version` of `docker/setup-docker-action`, twice in `.github/workflows/release.yml`. Check: run the Release workflow with `dry_run`.
+- Redis image of the tests: `redis@sha256:` under `services` in `.github/workflows/ci.yml` and `release.yml`. Check: `make test-redis` against a container of the new image.
+- CycloneDX schemas: the tag and four digests in `scripts/native-inventory-schema.sh`, and the directory name in `scripts/test-release-archive.sh`. Check: `make release-archive-test`.
+- Minimum macOS version of the archive: `MACOS_MINIMUM` in `Makefile`. Check: after `make build`, `vtool -show-build bin/axiom-server` reports it as `minos`. At each Go update, compare it with the lowest macOS version in the Go release notes.
 
 ## Make targets
 
