@@ -130,8 +130,10 @@ type rateBucket struct {
 	maximum int
 }
 
+// ipRateBucket names the window in the key, so a changed window applies at once
+// and services with different windows do not start each other's budget again.
 func ipRateBucket(ipKey string, maximum int, window time.Duration) rateBucket {
-	return rateBucket{key: ipRatePrefix + ipKey, window: max(1, int64(window/time.Second)), maximum: maximum}
+	return rateBucket{key: ipRatePrefix + window.String() + ":" + ipKey, window: max(1, int64(window/time.Second)), maximum: maximum}
 }
 
 // Apply IP and tenant decisions in order within one Redis operation.

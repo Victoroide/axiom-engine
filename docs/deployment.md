@@ -667,6 +667,8 @@ Planner permits and circuit breakers are process-local with shared Redis. See th
 
 Upgrade Redis-backed replicas together so every replica serving traffic can read the new replay record format. Upgraded replicas can replay earlier records for the remainder of their original TTL.
 
+Versions up to 0.4.0 use other keys for the IP rate limit. While they run beside a later version, each group counts for itself, so an address can get up to twice `RATE_LIMIT_MAX` requests through in a window. The old keys expire by themselves.
+
 **Warning:** Do not roll a replica back to 0.1.1 or earlier while shared or anonymous plan records written by this version remain in Redis. The earlier reader sends the stored body unchanged, so a retry receives only `items` and `_meta`, without `student_id` and `course_id`.
 
 Before an earlier release serves retries, do one of these:

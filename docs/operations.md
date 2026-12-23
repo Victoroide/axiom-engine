@@ -124,6 +124,8 @@ The `/api/v1` routes apply a sliding-window budget per client IP after authentic
 - With verified authentication and tenant quotas enabled, the IP layer admits the request before the issuer-and-tenant layer charges it.
 - Stdio MCP bypasses HTTP rate limiting.
 - The [remote MCP endpoint](#remote-mcp-endpoint) uses the same IP and tenant budgets.
+- The key of an IP budget is `axiom:rate:<window>:<address>`, for example `axiom:rate:1m0s:192.0.2.10` or `axiom:rate:1m0s:2001:db8::/64`. A changed `RATE_LIMIT_WINDOW` therefore applies from the next request. Services share a budget only if their windows are the same.
+- Each key expires by itself, at most two windows after the last request that counted.
 
 If Redis cannot make a rate-limit decision, the API returns HTTP 503 `service_unavailable` with `Retry-After: 1` before dispatch. Look for `storage.failed` with `operation=rate_limit.consume` or `operation=tenant_quota.consume`. Local health probes can still succeed during the outage. [Replicas and shared storage](deployment.md#replicas-and-shared-storage)
 

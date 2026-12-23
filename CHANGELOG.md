@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **MCP clients:** `generate_study_plan` returns the new field `_meta.prerequisites_missing` when a plan has missing prerequisites. A client that checks results against the tool list of 0.4.0 or earlier refuses such a plan. Upgrade all `mcp-http` replicas together, then reconnect the clients or let them call `tools/list` again, once. From this version on, the output schemas accept new fields. A contract test that compares the whole `tools/list` result needs the new list.
 - **Curriculum files:** A file with a repeated key, or with a key in another case such as `Subject`, loaded before and is now refused at startup and at reload. Run `axiom-server validate-graph <file>` of the new version on your `GRAPH_FILE` before the upgrade.
+- **IP rate limit with Redis:** While instances of this version and of 0.4.0 or earlier run together, each group counts for itself. An address can then get up to twice `RATE_LIMIT_MAX` requests through in a window. You do not have to do anything, and the old keys expire by themselves.
 
 ### Added
 
@@ -33,6 +34,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - In verified mode and `mcp-http`, a valid access token whose scope claim is missing or empty now gets HTTP 403 `insufficient_scope` with the scope to request, as the guides say. Before, it got HTTP 401, which tells a client that the token is no good. A scope claim that is not a string or is malformed still gets 401. The settings now list what an access token must have, and the steps for a 401 start with its type, `at+jwt`. See [Access token requirements](docs/configuration.md#access-token-requirements).
 - A key set without a key that the service can use, for example an empty one or one with keys for other algorithms only, is now reported: the service writes `auth.key_refresh_failed` with the class `key_set` and returns HTTP 503 with `Retry-After` until a refresh finds a usable key. Before, every token got HTTP 401 and nothing in the log named the reason. Such a set still ends the cached keys, so withdrawing the only key takes no longer than before. See [Verified access tokens](docs/deployment.md#verified-access-tokens).
 - A client that keeps sending at or above `RATE_LIMIT_MAX` is no longer refused until it slows down. Requests that the limit for the client IP refuses do not count any more, so about `RATE_LIMIT_MAX` requests pass in every window. This applies to the HTTP API, with and without Redis, and to `axiom-server mcp-http`. See [Rate limiting](docs/api.md#rate-limiting).
+- With Redis, a changed `RATE_LIMIT_WINDOW` applies from the next request. Before, an address could stay refused for the rest of the old window, for example for an hour after a change from `1h` to `1m`. Services with different windows on one Redis no longer share the budget of an address. See [HTTP Rate-Limit Storage](docs/operations.md#http-rate-limit-storage).
 
 ## [0.4.0] - 2026-12-22
 
