@@ -5,6 +5,8 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"io"
 	"log/slog"
@@ -231,22 +233,22 @@ func readStreamableBody(w http.ResponseWriter, r *http.Request) []byte {
 // The envelope check rejects trailing messages and retains the original ID
 // before SDK decoding can convert a JSON number to float64.
 type streamableEnvelope struct {
-	ID     json.RawMessage
-	Method string
-	Params json.RawMessage
+	Version string          `json:"jsonrpc"`
+	ID      json.RawMessage `json:"id"`
+	Method  string          `json:"method"`
+	Params  json.RawMessage `json:"params"`
 }
 
 func decodeStreamableEnvelope(body []byte) (streamableEnvelope, bool) {
-	var fields map[string]json.RawMessage
-	if err := json.Unmarshal(body, &fields); err != nil {
-		return streamableEnvelope{}, false
-	}
-	var version, method string
-	if json.Unmarshal(fields["jsonrpc"], &version) != nil || version != "2.0" ||
-		json.Unmarshal(fields["method"], &method) != nil || method == "" {
-		return streamableEnvelope{}, false
-	}
-	return streamableEnvelope{ID: fields["id"], Method: method, Params: fields["params"]}, true
+	var request streamableEnvelope
+	err := decodeFields(body, &request)
+	return request, err == nil && request.Version == "2.0" && request.Method != ""
+}
+
+// decodeFields reads the fields of a JSON object that target names, in exactly
+// that case, and keeps no other. The last of several equal names counts.
+func decodeFields(data []byte, target any) error {
+	return jsonv2.Unmarshal(data, target, jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
 }
 
 func validateStreamableHeaders(header http.Header, request streamableEnvelope) (string, *jsonrpc.Error) {
@@ -254,14 +256,21 @@ func validateStreamableHeaders(header http.Header, request streamableEnvelope) (
 	if len(versions) != 1 || versions[0] == "" {
 		return "", streamableHeaderMismatch(protocolVersionHeader)
 	}
-	var params, meta map[string]json.RawMessage
-	if len(request.Params) != 0 && json.Unmarshal(request.Params, &params) != nil {
+	var params struct {
+		Name json.RawMessage `json:"name"`
+		URI  json.RawMessage `json:"uri"`
+		Meta json.RawMessage `json:"_meta"`
+	}
+	var meta struct {
+		Version json.RawMessage `json:"io.modelcontextprotocol/protocolVersion"`
+	}
+	if len(request.Params) != 0 && decodeFields(request.Params, &params) != nil {
 		return "", &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "invalid MCP request parameters"}
 	}
-	if raw := params["_meta"]; len(raw) != 0 && json.Unmarshal(raw, &meta) != nil {
+	if len(params.Meta) != 0 && decodeFields(params.Meta, &meta) != nil {
 		return "", &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "invalid MCP request metadata"}
 	}
-	if declared := meta[mcp.MetaKeyProtocolVersion]; len(request.ID) != 0 || len(declared) != 0 {
+	if declared := meta.Version; len(request.ID) != 0 || len(declared) != 0 {
 		var version string
 		if json.Unmarshal(declared, &version) != nil || version == "" {
 			return "", &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "missing or invalid body protocol version"}
@@ -276,9 +285,9 @@ func validateStreamableHeaders(header http.Header, request streamableEnvelope) (
 	var name string
 	switch request.Method {
 	case "tools/call", "prompts/get", "resources/read":
-		rawName := params["name"]
+		rawName := params.Name
 		if request.Method == "resources/read" {
-			rawName = params["uri"]
+			rawName = params.URI
 		}
 		names := header.Values(nameHeader)
 		if len(names) != 1 || json.Unmarshal(rawName, &name) != nil || name == "" || !matchesStreamableName(names[0], name) {
