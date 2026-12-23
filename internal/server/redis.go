@@ -153,13 +153,13 @@ local function retryAfter(current, previous, reset, window, maximum)
  end
  return reset + window - r
 end
-local function consume(key, window, maximum, admittedOnly)
+local function consume(key, window, maximum, storesWindow)
  local values = redis.call('HMGET', key, 'current', 'previous', 'expires', 'window')
  local current = tonumber(values[1]) or 0
  local previous = tonumber(values[2]) or 0
  local expires = tonumber(values[3]) or (now + window)
  -- Reset tenant counts when their stored duration differs or is missing.
- if admittedOnly and tonumber(values[4]) ~= window then
+ if storesWindow and tonumber(values[4]) ~= window then
   current, previous, expires = 0, 0, now + window
  end
  if now >= expires then
@@ -176,10 +176,10 @@ local function consume(key, window, maximum, admittedOnly)
  local next = current + 1
  local remaining = maximum - next - math.ceil(previous * reset / window)
  local stored = current
- -- Tenant buckets count only admissions, so their counters stay bounded and
- -- repeated denials cannot extend their expiry.
- if remaining >= 0 or not admittedOnly then
-  if admittedOnly then
+ -- Only admissions count and extend the expiry, so a client that keeps sending
+ -- at its limit is not refused for longer than one that waits.
+ if remaining >= 0 then
+  if storesWindow then
    redis.call('HSET', key, 'current', next, 'previous', previous, 'expires', expires, 'window', window)
   else
    redis.call('HSET', key, 'current', next, 'previous', previous, 'expires', expires)

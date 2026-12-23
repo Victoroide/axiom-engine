@@ -43,11 +43,12 @@ func TestWireParserRejectionKeepsItsStatus(t *testing.T) {
 		redisOpen   = "available Redis budget"
 		redisDown   = "Redis failure"
 		redisSpent  = "spent Redis budget"
+		memoryOpen  = "available memory budget"
 		memorySpent = "spent memory budget"
 	)
 	for _, listener := range []config.HTTPListener{config.HTTPListenerFiber, config.HTTPListenerNetHTTP} {
 		for _, mode := range []string{"shared", "verified"} {
-			for _, limiter := range []string{redisOpen, redisDown, redisSpent, memorySpent} {
+			for _, limiter := range []string{redisOpen, redisDown, redisSpent, memoryOpen, memorySpent} {
 				t.Run(string(listener)+"/"+mode+"/"+limiter, func(t *testing.T) {
 					cfg, token := defaultConfig(t), strings.Repeat("s", 40)
 					cfg.AuthDisabled, cfg.InternalToken = false, token
@@ -58,7 +59,7 @@ func TestWireParserRejectionKeepsItsStatus(t *testing.T) {
 					headers := http.Header{"Authorization": {"Bearer " + token}}
 					cfg.HTTPListener, cfg.RateLimitMax, cfg.MetricsEnabled, cfg.Tracing.Enabled = listener, 1, true, true
 					var redis *miniredis.Miniredis
-					if limiter != memorySpent {
+					if limiter != memoryOpen && limiter != memorySpent {
 						redis = miniredis.RunT(t)
 						cfg.Redis.URL = "redis://" + redis.Addr()
 					}
@@ -66,7 +67,6 @@ func TestWireParserRejectionKeepsItsStatus(t *testing.T) {
 					var logs syncBuffer
 					addr, _, _ := startWireApp(t, cfg, nil, &logs)
 
-					charged := len(rejectedRequests)
 					switch limiter {
 					case redisDown:
 						redis.SetError("ERR unavailable")
@@ -74,7 +74,6 @@ func TestWireParserRejectionKeepsItsStatus(t *testing.T) {
 						if resp, body := addr.dial(t).exchange(t, http.MethodPost, wirePlan, wireTopicBody, headers); resp.StatusCode != http.StatusOK {
 							t.Fatalf("first request status=%d body=%s", resp.StatusCode, body)
 						}
-						charged++
 					}
 					for _, rejected := range rejectedRequests {
 						rejected.send(t, addr, headers, &logs, spans)
@@ -83,8 +82,10 @@ func TestWireParserRejectionKeepsItsStatus(t *testing.T) {
 						t.Errorf("storage.failed recorded=%t: %s", recorded, logs.String())
 					}
 					if limiter == redisOpen || limiter == redisSpent {
-						if units := redis.HGet(ipRatePrefix+"127.0.0.1", "current"); units != strconv.Itoa(charged) {
-							t.Errorf("charged units=%q, want %d", units, charged)
+						// The first request used the limit of one, and refusals do not count.
+						key := ipRateBucket("127.0.0.1", cfg.RateLimitMax, cfg.RateLimitWindow).key
+						if units := redis.HGet(key, "current"); units != "1" {
+							t.Errorf("charged units=%q, want 1", units)
 						}
 					}
 					assertRejectionMetrics(t, addr)

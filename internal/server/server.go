@@ -332,7 +332,7 @@ func registerAPI(app *fiber.App, cfg config.Config, deps Dependencies, logger *s
 	} else if cfg.VerifiedAuth == nil {
 		app.Use("/api/v1", internalTokenMiddleware(tokenDigests(cfg.InternalToken, cfg.InternalTokenPrevious), logger, recorder))
 	}
-	limitConfig := limiter.Config{Max: cfg.RateLimitMax, Expiration: cfg.RateLimitWindow, LimiterMiddleware: limiter.SlidingWindow{}, KeyGenerator: rateLimitKey, LimitReached: func(c fiber.Ctx) error {
+	limitConfig := limiter.Config{Max: cfg.RateLimitMax, Expiration: cfg.RateLimitWindow, LimiterMiddleware: memoryWindow{}, KeyGenerator: rateLimitKey, LimitReached: func(c fiber.Ctx) error {
 		return c.Status(fiber.StatusTooManyRequests).JSON(rateLimitExceeded)
 	}}
 	if admission != nil {

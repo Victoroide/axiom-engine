@@ -60,7 +60,7 @@ The `IDEMPOTENCY_TTL` period starts when a response completes successfully. It d
 
 #### Rate limits and Redis
 
-- `RATE_LIMIT_MAX` counts authenticated `/api/v1` requests, or every request when `AXIOM_AUTH_DISABLED=true`. Requests beyond it receive HTTP 429 `rate_limit_exceeded`.
+- `RATE_LIMIT_MAX` counts authenticated `/api/v1` requests, or every request when `AXIOM_AUTH_DISABLED=true`. Requests beyond it receive HTTP 429 `rate_limit_exceeded` and do not count.
 - IPv6 addresses in the same `/64` subnet share a single bucket. See [Rate Limiting](api.md#rate-limiting).
 - When `REDIS_URL` is unset, budgets and idempotency records are held in memory per process replica and are never shared across instances. An in-memory sliding window is evaluated per process replica.
 - When `REDIS_URL` is configured, sliding-window rate limit counters and adaptive plan idempotency records are stored in Redis under the `axiom:` prefix. Replicas share quotas and responses, and Redis whole-second sliding windows enforce `RATE_LIMIT_WINDOW` across all of them.
