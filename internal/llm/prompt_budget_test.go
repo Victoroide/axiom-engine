@@ -123,6 +123,8 @@ func fixturePromptText(t *testing.T, provider, body string) string {
 			t.Fatal(err)
 		}
 		outputLimit = generation[limitKey]
+	case "openai":
+		outputLimit = fields["max_completion_tokens"]
 	default:
 		outputLimit = fields["max_tokens"]
 	}

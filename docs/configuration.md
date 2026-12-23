@@ -85,6 +85,20 @@ The `IDEMPOTENCY_TTL` period starts when a response completes successfully. It d
 
 `LLM_BASE_URL` is the custom API base URL for `openai`, `ollama` and `openai-generic`. It is required for `openai-generic`, optional for `openai` and `ollama`, and not allowed for other providers.
 
+Every request limits the reply to 2,048 tokens. How it does so, and whether it sets a temperature, depends on the provider:
+
+| `LLM_PROVIDER` | Field for the reply limit | `temperature` |
+|---|---|---|
+| `anthropic` | `max_tokens` | not sent |
+| `aws-bedrock` | `maxTokens` | `0.1`, not sent to Claude and OpenAI GPT models, except `gpt-oss` |
+| `google-ai` | `maxOutputTokens` | `0.1`, which Gemini 3.6 Flash and newer ignore |
+| `ollama`, `openai-generic` | `max_tokens` | `0.1` |
+| `openai` | `max_completion_tokens` | not sent |
+
+- Claude 4.7 and later answer a `temperature` of `0.1` with HTTP 400. OpenAI reasoning models can do the same for `temperature` and for `max_tokens`. Without `temperature` the default of the model applies, and replies to the same request can vary more.
+- An OpenAI-compatible server behind `openai` must know `max_completion_tokens`. If it does not, use `openai-generic`. If a server behind `openai-generic` refuses `max_tokens` or `temperature`, because it passes them on to a model that reasons, use `openai` with `LLM_BASE_URL`.
+- On Bedrock, Claude and OpenAI GPT models are recognized by `anthropic.claude` or `openai.gpt-` in `LLM_MODEL`, also with a region prefix such as `us.` or in the ARN of an inference profile. With an ARN that does not name its model, such as that of an application inference profile or of provisioned throughput, `temperature` is sent and a current Claude or GPT model refuses the request. Use the model ID or the system inference profile instead.
+
 The key of the selected provider may contain only visible ASCII characters (`0x21`–`0x7E`). A space or a line break, for example at the end of a key from a file, fails startup. `LLM_API_KEY` may also contain spaces and other characters, but no control characters and no space at either end. Keys of other providers are not read.
 
 ### Planner and request limit settings
@@ -265,11 +279,11 @@ The table shows separate escape-heavy fixtures at their accounted limits, with e
 
 | Provider and fixture selection | Accounted bytes | Rendered UTF-8 bytes | JSON payload bytes |
 |---|---:|---:|---:|
-| `anthropic`, `claude-haiku-4-5` | 16,384 | 12,539 | 15,686 |
+| `anthropic`, `claude-haiku-4-5` | 16,384 | 12,539 | 15,668 |
 | `aws-bedrock`, `amazon.nova-micro-v1:0` | 16,384 | 12,539 | 15,714 |
 | `google-ai`, `gemini-2.5-flash` | 16,384 | 12,539 | 15,669 |
 | `ollama`, `mistral:v0.3` | 4,480 | 3,281 | 3,778 |
-| `openai`, `gpt-4.1-mini` | 16,384 | 12,539 | 15,684 |
+| `openai`, `gpt-4.1-mini` | 16,384 | 12,539 | 15,677 |
 | `openai-generic`, `meta-llama/Llama-3.1-8B-Instruct` | 16,384 | 12,539 | 15,679 |
 
 ## Tracing

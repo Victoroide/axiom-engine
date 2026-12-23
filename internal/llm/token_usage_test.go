@@ -290,6 +290,49 @@ func TestTokenUsageOfGeminiExcludesReasoning(t *testing.T) {
 	assertTokenSeries(t, scrapeMetrics(t, recorder), 17, 23)
 }
 
+// The other providers count reasoning as output and send it before the text.
+func TestTokenUsageIncludesReasoning(t *testing.T) {
+	for provider, edit := range map[string]func(map[string]any){
+		"anthropic": func(reply map[string]any) {
+			reply["content"] = append([]any{map[string]any{"type": "thinking", "thinking": "", "signature": "opaque"}}, reply["content"].([]any)...)
+			reply["stop_details"] = nil
+			reply["usage"] = map[string]any{"input_tokens": 64, "output_tokens": 505, "output_tokens_details": map[string]any{"thinking_tokens": 163}}
+		},
+		"openai": func(reply map[string]any) {
+			message := reply["choices"].([]any)[0].(map[string]any)["message"].(map[string]any)
+			message["refusal"], message["annotations"] = nil, []any{}
+			reply["service_tier"] = "default"
+			reply["usage"] = map[string]any{
+				"prompt_tokens": 64, "completion_tokens": 505, "total_tokens": 569,
+				"prompt_tokens_details":     map[string]any{"cached_tokens": 0, "audio_tokens": 0},
+				"completion_tokens_details": map[string]any{"reasoning_tokens": 163, "audio_tokens": 0, "accepted_prediction_tokens": 0, "rejected_prediction_tokens": 0},
+			}
+		},
+		"openai-generic": func(reply map[string]any) {
+			message := reply["choices"].([]any)[0].(map[string]any)["message"].(map[string]any)
+			message["reasoning_content"], message["reasoning"] = "Functions come first.", "Functions come first."
+			reply["usage"] = map[string]any{"prompt_tokens": 64, "completion_tokens": 505, "total_tokens": 569}
+		},
+		"aws-bedrock": func(reply map[string]any) {
+			message := reply["output"].(map[string]any)["message"].(map[string]any)
+			reasoning := map[string]any{"reasoningContent": map[string]any{"reasoningText": map[string]any{"text": "Functions come first.", "signature": "opaque"}}}
+			message["content"] = append([]any{reasoning}, message["content"].([]any)...)
+			reply["usage"] = map[string]any{"inputTokens": 64, "outputTokens": 505, "totalTokens": 569}
+		},
+	} {
+		t.Run(provider, func(t *testing.T) {
+			f := newProviderFixture(t, provider, "ok")
+			f.setEditReply(edit)
+			recorder := metrics.New()
+			plan, err := meteredService(New(f.settings), recorder, 10*time.Second).GeneratePlan(t.Context(), recursionPlan())
+			if err != nil || len(plan.Items) != 1 || plan.Items[0].Explanation != "Practice recursion." {
+				t.Fatalf("plan = %+v, error = %v", plan, err)
+			}
+			assertTokenSeries(t, scrapeMetrics(t, recorder), 64, 505)
+		})
+	}
+}
+
 func TestTokenCountersOverHTTP(t *testing.T) {
 	for _, tracing := range []bool{false, true} {
 		t.Run(fmt.Sprintf("tracing=%t", tracing), func(t *testing.T) {

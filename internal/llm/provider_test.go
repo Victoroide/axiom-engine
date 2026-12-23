@@ -29,7 +29,11 @@ func TestAdapterUsesConfiguredOpenAIEndpoint(t *testing.T) {
 						if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 							t.Error(err)
 						}
-						if body["model"] != "local-planner" || body["max_tokens"] != float64(2048) || body["temperature"] != 0.1 {
+						limit, temperature := "max_tokens", any(0.1)
+						if provider == "openai" {
+							limit, temperature = "max_completion_tokens", nil
+						}
+						if body["model"] != "local-planner" || body[limit] != float64(2048) || body["temperature"] != temperature {
 							t.Errorf("request settings = %v", body)
 						}
 						if r.Header.Get("Authorization") != "Bearer test-key" {

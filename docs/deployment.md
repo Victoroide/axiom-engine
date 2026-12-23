@@ -181,7 +181,7 @@ The container stays healthy when the model server does not answer. Plan requests
 
 ### Generic OpenAI-compatible endpoints
 
-For vLLM, LM Studio, or self-hosted model gateways:
+For vLLM, LM Studio, or self-hosted model gateways. Use `openai-generic` rather than `openai` with `LLM_BASE_URL`, unless the server knows `max_completion_tokens` (see [Model provider settings](configuration.md#model-provider-settings)):
 
 ```sh
 export LLM_PROVIDER=openai-generic

@@ -41,7 +41,10 @@ func newBAML(cfg config.LLM, generate nativeGenerateFunc, newCollector newCollec
 	registry.SetPrimaryClient("Planner")
 	return &BAML{generate: func(ctx context.Context, g []types.GraphTuple, t string, p []string, v string) (types.AdaptiveStudyPlan, error) {
 		ctx, span := telemetry.Start(ctx, "chat "+cfg.Model,
-			attribute.String("gen_ai.operation.name", "chat"), attribute.String("gen_ai.provider.name", providerConvention(cfg.Provider)), attribute.String("gen_ai.system", providerConvention(cfg.Provider)), attribute.String("gen_ai.request.model", cfg.Model), attribute.Int("gen_ai.request.max_tokens", config.PlannerOutputTokens), attribute.Float64("gen_ai.request.temperature", 0.1))
+			attribute.String("gen_ai.operation.name", "chat"), attribute.String("gen_ai.provider.name", providerConvention(cfg.Provider)), attribute.String("gen_ai.system", providerConvention(cfg.Provider)), attribute.String("gen_ai.request.model", cfg.Model), attribute.Int("gen_ai.request.max_tokens", config.PlannerOutputTokens))
+		if sendsTemperature(cfg) {
+			span.SetAttributes(attribute.Float64("gen_ai.request.temperature", plannerTemperature))
+		}
 		telemetry.Annotate(ctx, span, "llm", "chat "+cfg.Model)
 		defer span.End()
 		opts := []baml.CallOptionFunc{baml.WithClientRegistry(registry), baml.WithEnv(nativeTraceOverrides())}
@@ -114,6 +117,24 @@ func nativeTraceOverrides() map[string]string {
 	return overrides
 }
 
+const plannerTemperature = 0.1
+
+// sendsTemperature reports whether requests carry plannerTemperature. OpenAI
+// reasoning models and Claude 4.7 and later refuse it. On Bedrock, these are the
+// Claude and GPT models, but not gpt-oss.
+func sendsTemperature(cfg config.LLM) bool {
+	switch cfg.Provider {
+	case "openai", "anthropic":
+		return false
+	case "aws-bedrock":
+		// Prefixes of a region and the ARN of its inference profile keep these parts.
+		gpt := strings.Contains(cfg.Model, "openai.gpt-") && !strings.Contains(cfg.Model, "openai.gpt-oss")
+		return !gpt && !strings.Contains(cfg.Model, "anthropic.claude")
+	default:
+		return true
+	}
+}
+
 func clientOptions(cfg config.LLM) map[string]any {
 	opts := map[string]any{"model": cfg.Model}
 	reason := "length"
@@ -122,17 +143,23 @@ func clientOptions(cfg config.LLM) map[string]any {
 		if cfg.BedrockRegion != "" {
 			opts["region"] = cfg.BedrockRegion
 		}
-		opts["inference_configuration"] = map[string]any{"max_tokens": config.PlannerOutputTokens, "temperature": 0.1}
+		inference := map[string]any{"max_tokens": config.PlannerOutputTokens}
+		if sendsTemperature(cfg) {
+			inference["temperature"] = plannerTemperature
+		}
+		opts["inference_configuration"] = inference
 		reason = "max_tokens"
 	case "google-ai":
-		opts["generationConfig"] = map[string]any{"maxOutputTokens": config.PlannerOutputTokens, "temperature": 0.1}
+		opts["generationConfig"] = map[string]any{"maxOutputTokens": config.PlannerOutputTokens, "temperature": plannerTemperature}
 		reason = "MAX_TOKENS"
+	case "openai":
+		opts["max_completion_tokens"] = config.PlannerOutputTokens
+	case "anthropic":
+		opts["max_tokens"] = config.PlannerOutputTokens
+		reason = "max_tokens"
 	default:
 		opts["max_tokens"] = config.PlannerOutputTokens
-		opts["temperature"] = 0.1
-		if cfg.Provider == "anthropic" {
-			reason = "max_tokens"
-		}
+		opts["temperature"] = plannerTemperature
 	}
 	opts["finish_reason_deny_list"] = []string{reason}
 	if cfg.BaseURL != "" {
