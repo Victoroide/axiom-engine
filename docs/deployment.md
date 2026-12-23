@@ -634,10 +634,10 @@ scrape_configs:
 scrape_configs:
   - job_name: axiom-engine-mcp
     static_configs:
-      - targets: ['172.20.0.10:9090']
+      - targets: ['10.77.0.10:9090']
 ```
 
-`172.20.0.10` is the container address from [Remote endpoint in Docker](mcp.md#remote-endpoint-in-docker). Replace it and the port with your `MCP_METRICS_ADDR`.
+`10.77.0.10` is the container address from [Remote endpoint in Docker](mcp.md#remote-endpoint-in-docker). Replace it and the port with your `MCP_METRICS_ADDR`.
 
 - The response holds no token, issuer, tenant, caller or learner value.
 - Scrapes use no request budget and write no access record.
