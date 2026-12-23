@@ -141,6 +141,7 @@ var (
 	versionRefDefRe    = regexp.MustCompile(`^\[(Unreleased|[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?)\]: https://\S+$`)
 	inlineLinkDestRe   = regexp.MustCompile(`\]\(([^)]+)\)`)
 	absoluteOrAnchorRe = regexp.MustCompile(`^(?:[A-Za-z][A-Za-z0-9+.-]*:|//|#)`)
+	registryImageRe    = regexp.MustCompile(`(?m)^  REGISTRY_IMAGE: (\S+)$`)
 	codeSpanRe         = regexp.MustCompile("`[^`]*`")
 )
 
@@ -155,15 +156,38 @@ func TestReleaseNotesScriptAndChangelog(t *testing.T) {
 	if len(matches) < 7 {
 		t.Fatalf("found %d released sections, want at least 7", len(matches))
 	}
+	registryImage := registryImageRe.FindStringSubmatch(readRepoFile(t, ".github/workflows/release.yml"))
+	if registryImage == nil {
+		t.Fatal("the release workflow names no registry image")
+	}
+	candidate := filepath.Join(t.TempDir(), "CHANGELOG.md")
+	if err := os.WriteFile(candidate, []byte("## [1.2.0-rc.1] - 2026-01-02\n\n- One change\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	versions := map[string]string{"1.2.0-rc.1": candidate}
 	for _, m := range matches {
-		out, _, _, err := runReleaseStep(t, `./scripts/release-notes.sh "$RELEASE_TAG"`, []string{"RELEASE_TAG=v" + m[1]})
-		if err != nil || strings.TrimSpace(out) == "" || strings.HasPrefix(out, "## [") || strings.HasSuffix(out, "\n\n") || strings.Contains(out, "[Unreleased]:") ||
-			(m[1] == "0.3.1" && !strings.HasPrefix(out, "**Upgrade considerations:**\n")) {
-			t.Fatalf("v%s notes invalid (err=%v):\n%s", m[1], err, out)
+		versions[m[1]] = "CHANGELOG.md"
+	}
+	for version, file := range versions {
+		out, _, _, err := runReleaseStep(t, `./scripts/release-notes.sh "$RELEASE_TAG" "$NOTES_CHANGELOG"`,
+			[]string{"RELEASE_TAG=v" + version, "NOTES_CHANGELOG=" + file})
+		introduction, notes, _ := strings.Cut(out, "\n\n")
+		if err != nil || strings.TrimSpace(notes) == "" || strings.HasPrefix(notes, "## [") || strings.HasSuffix(notes, "\n\n") || strings.Contains(notes, "[Unreleased]:") ||
+			(version == "0.3.1" && !strings.HasPrefix(notes, "**Upgrade considerations:**\n")) {
+			t.Fatalf("v%s notes invalid (err=%v):\n%s", version, err, out)
+		}
+		files := "https://github.com/Victoroide/axiom-engine/blob/v" + version + "/"
+		for _, want := range []string{
+			"AxiomEngine is a service", "`" + registryImage[1] + ":v" + version + "`",
+			"](" + files + "README.md#installation)", "](" + files + "docs/deployment.md#verify-a-release)",
+		} {
+			if !strings.Contains(introduction, want) {
+				t.Errorf("v%s introduction lacks %q:\n%s", version, want, introduction)
+			}
 		}
 		for _, lm := range inlineLinkDestRe.FindAllStringSubmatch(out, -1) {
 			if !absoluteOrAnchorRe.MatchString(lm[1]) {
-				t.Errorf("v%s output still has relative link %q", m[1], lm[1])
+				t.Errorf("v%s output still has relative link %q", version, lm[1])
 			}
 		}
 	}
@@ -323,10 +347,10 @@ func TestReleaseWorkflowBehavior(t *testing.T) {
 		{"release", "gh release create",
 			func(c []string, n string) bool {
 				f := strings.Fields(c[1])
-				return paginated(c) && len(c) == 2 && slices.Contains(f, "--verify-tag") && slices.Contains(f, "--draft") && slices.Contains(f, "--title") && strings.HasPrefix(n, "**Upgrade considerations:**\n")
+				return paginated(c) && len(c) == 2 && slices.Contains(f, "--verify-tag") && slices.Contains(f, "--draft") && slices.Contains(f, "--title") && strings.HasPrefix(n, "AxiomEngine is a service") && strings.Contains(n, "\n\n**Upgrade considerations:**\n")
 			},
 			func(c []string, n string) bool {
-				return paginated(c) && len(c) == 2 && strings.HasPrefix(c[1], "release edit v0.3.2 --notes-file ") && strings.HasPrefix(n, "**Upgrade considerations:**\n")
+				return paginated(c) && len(c) == 2 && strings.HasPrefix(c[1], "release edit v0.3.2 --notes-file ") && strings.HasPrefix(n, "AxiomEngine is a service") && strings.Contains(n, "\n\n**Upgrade considerations:**\n")
 			}},
 		{"publish-archives", "gh release upload", nil, uploadOK("a.tar.gz", "checksums.txt", "checksums.txt.sigstore.json")},
 		{"provenance", "gh release upload", nil, uploadOK("axiom-engine_0.3.2.sigstore.json", "axiom-engine_0.3.2.intoto.jsonl")},
