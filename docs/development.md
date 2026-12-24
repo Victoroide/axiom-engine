@@ -564,7 +564,7 @@ go test ./internal/graph -run='^$' -fuzz='^FuzzDecode$' -fuzztime=30s
 - `FuzzCanonical` (`internal/graph/loader_fuzz_test.go`): checks idempotency (`Canonical(Canonical(s)) == Canonical(s)`).
 - `FuzzLoad` (`internal/config/config_fuzz_test.go`): mutates env lookup values and asserts that accepted configurations keep the timeout invariants (`0 < LLMQueueTimeout < LLMTimeout <= RequestTimeout`, `ShutdownTimeout >= 11s`, `WriteTimeout == RequestTimeout + 10s`).
 - `FuzzStrictJSON` (`internal/api/decode_fuzz_test.go`): checks strict JSON decoding never panics, keeps error messages <= 1024 bytes, and round-trips accepted payloads unchanged.
-- `FuzzOutputPolicy` (`internal/service/output_fuzz_test.go`): checks resource URLs, types, counts, valid UTF-8, 200- and 1,000-code-point bounds, whitespace, and control removal across both display policies, plus joiner contexts and whole-grapheme truncation in the opt-in policy.
+- `FuzzOutputPolicy` (`internal/service/output_fuzz_test.go`): checks resource URLs, types (those of the learning style, or all twelve without one), counts, valid UTF-8, 200- and 1,000-code-point bounds, whitespace, and control removal across both display policies, plus joiner contexts and whole-grapheme truncation in the opt-in policy.
 
 Scheduled fuzzing runs each target in its own job; see [`security-scan.yml`](#security-scanyml). Seed corpora in `testdata/fuzz/` run during `go test`; commit crasher reproducers under `testdata/fuzz/<TargetName>/` alongside their fix.
 
