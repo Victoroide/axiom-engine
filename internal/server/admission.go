@@ -22,11 +22,23 @@ var (
 	admissionUnavailable = domain.ErrorResponse{Error: "service_unavailable", Details: "rate limit storage temporarily unavailable"}
 )
 
+// The reason that an access record gives for an answer 429: the budget of the
+// client address or the quota of the tenant. The answer to the caller is the
+// same for both.
+const (
+	limitReasonAddress = "address"
+	limitReasonTenant  = "tenant"
+)
+
+type limitReasonKey struct{}
+
 // AdmissionDecision reports whether a request may proceed. Refusal is the
 // response body for every status other than 200. The IP header values are
-// present if the IP admitted the request. Delays are in seconds.
+// present if the IP admitted the request. Reason names the budget behind a 429
+// for the access record. Delays are in seconds.
 type AdmissionDecision struct {
 	Status      int
+	Reason      string
 	IPLimit     int
 	IPRemaining int64
 	IPReset     int64

@@ -288,6 +288,9 @@ func mcpAccess(id, method, route string, status int, elapsed time.Duration, ip s
 	if info.tool != "" {
 		attrs = append(attrs, "tool", info.tool)
 	}
+	if info.reason != "" {
+		attrs = append(attrs, "reason", info.reason)
+	}
 	if disconnected {
 		attrs = append(attrs, "client_disconnected", true)
 	}

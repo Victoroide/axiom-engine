@@ -113,6 +113,7 @@ func (a *verifiedAccess) admit(c fiber.Ctx, principal auth.Principal) error {
 	decision := a.admission.Admit(c.Context(), c.IP(), principal)
 	decision.writeHeaders(c)
 	if decision.Status != fiber.StatusOK {
+		c.Locals(limitReasonKey{}, decision.Reason)
 		return c.Status(decision.Status).JSON(decision.Refusal)
 	}
 	return c.Next()
