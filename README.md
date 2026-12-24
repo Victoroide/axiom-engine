@@ -241,7 +241,7 @@ To run it from the source instead, follow the steps below. Without a model accou
    openssl rand -hex 32
    ```
 
-3. In `.env`, uncomment and set the credentials for your model provider. For the default `aws-bedrock` provider, set `AWS_REGION`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. For other providers, set `LLM_PROVIDER`, `LLM_MODEL` and the matching API key, such as `OPENAI_API_KEY`. Many current models reason before they answer and need [a higher reply limit and longer timeouts](docs/configuration.md#planner-and-request-limit-settings). For Ollama or another model server on the same machine, which needs no account or key, follow [Ollama with Docker Compose](docs/deployment.md#ollama-with-docker-compose).
+3. In `.env`, uncomment and set the credentials for your model provider. For the default `aws-bedrock` provider, set `AWS_REGION`, `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`. For other providers, set `LLM_PROVIDER`, `LLM_MODEL` and the matching API key, such as `OPENAI_API_KEY`. The defaults for the [reply limit and the timeouts](docs/configuration.md#planner-and-request-limit-settings) leave room for models that reason before they answer. For Ollama or another model server on the same machine, which needs no account or key, follow [Ollama with Docker Compose](docs/deployment.md#ollama-with-docker-compose).
 
 4. Build and start the container:
 
@@ -294,10 +294,10 @@ The service reads environment variables. The table lists the most important ones
 | `LANGSMITH_TRACING` | `false` | `true` exports model traces to LangSmith and requires `LANGSMITH_API_KEY`. |
 | `LLM_BASE_URL` | `""` (`http://localhost:11434/v1` for `ollama`) | Custom API base URL for `openai`, `ollama` or `openai-generic`. Required for `openai-generic`. |
 | `LLM_MAX_CONCURRENCY` | `16` | Maximum simultaneous in-flight provider calls across the process. |
-| `LLM_MAX_OUTPUT_TOKENS` | `2048` | Maximum tokens of one model reply, including reasoning. |
+| `LLM_MAX_OUTPUT_TOKENS` | `4096` (`aws-bedrock`) | Maximum tokens of one model reply, including reasoning. The default [depends on the model](docs/configuration.md#default-reply-limit). |
 | `LLM_MODEL` | `amazon.nova-micro-v1:0` (`aws-bedrock`) | Model identifier passed to the provider. Required for providers other than `aws-bedrock`. |
 | `LLM_PROVIDER` | `aws-bedrock` | `aws-bedrock`, `openai`, `anthropic`, `google-ai`, `ollama` or `openai-generic`. |
-| `LLM_TIMEOUT` | `15s` | Maximum wait for an individual planner result after dispatch. |
+| `LLM_TIMEOUT` | `45s` | Maximum wait for an individual planner result after dispatch. |
 | `LOG_LEVEL` | `info` | Minimum level of the structured JSON log: `debug`, `info`, `warn` or `error`. |
 | `METRICS_ENABLED` | `false` | `true` serves Prometheus metrics at `GET /metrics` without authentication. |
 | `PORT` | `8080` | TCP port on which the HTTP server listens. |
@@ -305,7 +305,7 @@ The service reads environment variables. The table lists the most important ones
 | `RATE_LIMIT_MAX` | `50` | Maximum requests from a client IP within `RATE_LIMIT_WINDOW`. |
 | `RATE_LIMIT_WINDOW` | `1m` | Sliding window of the IP rate limit. |
 | `REDIS_URL` | `""` (unset) | Redis URL for rate limits and plan idempotency shared across replicas. |
-| `REQUEST_TIMEOUT` | `20s` | Maximum deadline for servicing an incoming HTTP reasoning request. |
+| `REQUEST_TIMEOUT` | `55s` | Maximum deadline for servicing an incoming HTTP reasoning request. |
 | `RESOURCE_LINK_CHECK` | `false` | `true` verifies recommended resource URLs with outbound HTTP checks before plans are returned. |
 | `RESOURCE_LINK_APPROVED_ONLY` | `false` | `true` keeps links of the model out of the `resources` of a plan, so that they have only [approved links](docs/knowledge-graph.md#approved-links). |
 | `SWAGGER_ENABLED` | `true` | `true` serves Swagger UI and OpenAPI documentation at `/swagger/*`. |

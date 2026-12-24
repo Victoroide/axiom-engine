@@ -129,7 +129,7 @@ func TestPlanTraceTree(t *testing.T) {
 			for _, a := range call.Attributes() {
 				attrs[string(a.Key)] = a.Value.AsInterface()
 			}
-			for k, want := range map[string]any{"gen_ai.operation.name": "chat", "gen_ai.provider.name": "aws.bedrock", "gen_ai.system": "aws.bedrock", "gen_ai.request.model": "amazon.nova-micro-v1:0", "gen_ai.request.max_tokens": int64(2048), "gen_ai.request.temperature": 0.1} {
+			for k, want := range map[string]any{"gen_ai.operation.name": "chat", "gen_ai.provider.name": "aws.bedrock", "gen_ai.system": "aws.bedrock", "gen_ai.request.model": "amazon.nova-micro-v1:0", "gen_ai.request.max_tokens": int64(4096), "gen_ai.request.temperature": 0.1} {
 				if attrs[k] != want {
 					t.Errorf("%s=%v want %v", k, attrs[k], want)
 				}

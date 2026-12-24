@@ -215,7 +215,7 @@ func localPlanner(t *testing.T) (*httptest.Server, *atomic.Int64) {
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			t.Error(err)
 		}
-		if r.URL.Path != "/v1/chat/completions" || request["model"] != "local-planner" || request["max_tokens"] != float64(2048) || request["temperature"] != 0.1 {
+		if r.URL.Path != "/v1/chat/completions" || request["model"] != "local-planner" || request["max_tokens"] != float64(4096) || request["temperature"] != 0.1 {
 			t.Errorf("request=%s %v", r.URL.Path, request)
 		}
 		content := `{"items":[{"topic":"Recursion","priority":1,"prerequisite_chain":[],"explanation":"Practice recursion.","resources":[]}]}`

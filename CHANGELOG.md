@@ -8,7 +8,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 **Upgrade considerations:**
 
+- **Default limits:** Nothing to do if you set `LLM_MAX_OUTPUT_TOKENS`, `LLM_TIMEOUT` and `REQUEST_TIMEOUT` yourself. `LLM_MAX_OUTPUT_TOKENS=2048`, `LLM_TIMEOUT=15s` and `REQUEST_TIMEOUT=20s` keep the old way.
+  - Stop times: a container, systemd unit or pod now needs at least 65 seconds before it is killed. Otherwise a stop can cut plans that run longer than your old limit. `docker-compose.yml` has the new time.
+  - Clients and proxies: if the provider does not answer, a plan now fails after up to 55 seconds instead of 20. Check that they wait that long.
+  - `openai-generic`: a server that refuses a request when the prompt and the reply limit together exceed its context can refuse it now. With a context below about 8,192 tokens, set `LLM_MAX_OUTPUT_TOKENS=2048`.
+  - Costs: the limit is a maximum, and only written tokens are billed. A plan with ten topics can now write up to 160,000 tokens at OpenAI, Anthropic and Google.
 - **Log records:** Nothing to do. `auth.key_refresh_failed` has a new `error_class`, `tls`, for a certificate that cannot be verified, so an alert on `connection` for that case needs `tls` too. The access records of a 429 have a `reason`, and the lines of the Redis client are JSON records now.
+
+### Changed
+
+- The default limits now fit models that reason before they answer. In a test with stored replies of two Anthropic models, 15 of 26 plans failed with the defaults of 0.12.2 and none with the new ones. A value that you set still wins.
+  - `LLM_MAX_OUTPUT_TOKENS` was 2,048 and now depends on the model: 16,000 for the models of Anthropic, Google and OpenAI, 4,096 for Amazon Nova and OpenAI-compatible servers, and still 2,048 for Ollama and other models on Bedrock. See [Default reply limit](docs/configuration.md#default-reply-limit).
+  - `REQUEST_TIMEOUT` is 55 seconds instead of 20, and `LLM_TIMEOUT` 45 seconds instead of 15, or less if you set a shorter `REQUEST_TIMEOUT`. `SHUTDOWN_TIMEOUT` follows with 60 seconds.
+- The guides name current models. `gpt-4.1-mini`, which was in the example for assistants, is shut down on 14 January 2027.
 
 ### Fixed
 

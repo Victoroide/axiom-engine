@@ -19,15 +19,15 @@ import (
 
 func TestPromptBudgetProviderRequests(t *testing.T) {
 	for _, tc := range []struct {
-		provider, selection string
-		capBytes, edges     int
+		provider, selection           string
+		capBytes, edges, outputTokens int
 	}{
-		{"aws-bedrock", "amazon.nova-micro-v1:0", 16_384, 60},
-		{"openai", "gpt-4.1-mini", 16_384, 60},
-		{"anthropic", "claude-haiku-4-5", 16_384, 60},
-		{"google-ai", "gemini-2.5-flash", 16_384, 60},
-		{"ollama", "mistral:v0.3", 4480, 6},
-		{"openai-generic", "meta-llama/Llama-3.1-8B-Instruct", 16_384, 60},
+		{"aws-bedrock", "amazon.nova-micro-v1:0", 16_384, 60, 4096},
+		{"openai", "gpt-6-luna", 16_384, 60, 16_000},
+		{"anthropic", "claude-haiku-5-5", 16_384, 60, 16_000},
+		{"google-ai", "gemini-3.5-flash-lite", 16_384, 60, 16_000},
+		{"ollama", "mistral:v0.3", 4480, 6, 2048},
+		{"openai-generic", "meta-llama/Llama-3.1-8B-Instruct", 16_384, 60, 4096},
 	} {
 		t.Run(tc.provider, func(t *testing.T) {
 			env := map[string]string{
@@ -64,7 +64,7 @@ func TestPromptBudgetProviderRequests(t *testing.T) {
 			if len(got) != 1 {
 				t.Fatalf("at-cap requests = %d, want 1", len(got))
 			}
-			text := fixturePromptText(t, tc.provider, got[0], 2048)
+			text := fixturePromptText(t, tc.provider, got[0], tc.outputTokens)
 			if tc.provider == "ollama" {
 				checkMistralContext(t, text, "fe86ec97fc0d97aa11572646410b38517840c715647cbb1a0d2145fc5e773d1c", 1099, 2048)
 			}

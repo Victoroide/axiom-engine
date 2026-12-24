@@ -8,11 +8,13 @@ import (
 )
 
 func TestAdapterRequestsConfiguredReplyLimit(t *testing.T) {
+	// The fixture model names no Bedrock family.
+	defaults := map[string]string{"anthropic": "16000", "aws-bedrock": "2048", "google-ai": "16000", "ollama": "2048", "openai": "16000", "openai-generic": "4096"}
 	for _, provider := range nativeProviders {
 		for _, tc := range []struct {
 			name, setting, want string
 		}{
-			{"default", "", "2048"},
+			{"default", "", defaults[provider]},
 			{"configured", "4096", "4096"},
 			{"smallest", "256", "256"},
 			{"largest", "65536", "65536"},
@@ -38,7 +40,11 @@ func TestAdapterRequestsConfiguredReplyLimit(t *testing.T) {
 		// Callers that build the settings by hand leave the limit at zero.
 		t.Run(provider+"/zero value", func(t *testing.T) {
 			f := newProviderFixture(t, provider, "ok")
-			checkRequestedReplyLimit(t, f, f.settings, "2048")
+			want := defaults[provider]
+			if provider == "openai" {
+				want = "4096" // The fixture has a base URL.
+			}
+			checkRequestedReplyLimit(t, f, f.settings, want)
 		})
 	}
 }

@@ -18,7 +18,9 @@ import (
 
 func TestPromptBudgetPreservesPromptBytes(t *testing.T) {
 	upstream := bedrockEndpoint(t, "ok")
-	svc := service.NewReasoningService(graph.NewInMemoryGraph(), New(), service.Options{LLMTimeout: 5 * time.Second, MaxFailedTopics: 10})
+	settings := config.DefaultLLM()
+	settings.MaxOutputTokens = 2048 // The digests cover the reply limit too.
+	svc := service.NewReasoningService(graph.NewInMemoryGraph(), New(settings), service.Options{LLMTimeout: 5 * time.Second, MaxFailedTopics: 10})
 	for i, tc := range []struct {
 		mastered []string
 		digest   string
@@ -46,7 +48,7 @@ func TestPromptBudgetMaximumRender(t *testing.T) {
 	topic := strings.Repeat("𐌰", 128)
 	baseURL, bodies := promptFixtureEndpoint(t, "openai", topic)
 	planner := New(config.LLM{Provider: "openai", Model: "gpt-4.1-mini", BaseURL: baseURL, APIKey: "fixture-key"})
-	checkMaximumRender(t, planner, config.DefaultPromptBudget(), bodies, "openai", topic, 2048, 16_384, 15_545, 13)
+	checkMaximumRender(t, planner, config.DefaultPromptBudget(), bodies, "openai", topic, 4096, 16_384, 15_545, 13)
 }
 
 func TestPromptBudgetOllamaContext(t *testing.T) {
