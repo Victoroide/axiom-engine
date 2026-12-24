@@ -336,6 +336,10 @@ Adaptive plan items and learning resources follow an output validation and sanit
 - **Approved Links**: A topic with [approved links](knowledge-graph.md#approved-links) has only these, unchanged. The item has all that fit `vark_profile`. If none fits, or without a `vark_profile`, it has the first three of the topic. The rules above for dropped, additional and unreachable resources apply to links of the model.
   - With `RESOURCE_LINK_APPROVED_ONLY=true`, a topic without approved links has `"resources": []`.
   - `explanation` is always text of the model. The service does not look for addresses in it. If learners should see only approved links, do not turn an address in this text into a link.
+- **Origin**: `explanation_source` and `resources_source` say where the content of an item comes from: `model` for a language model, `approved` for links that the operator approved in the curriculum file. Show learners which text a model wrote, and keep the fields if you store or pass on the items.
+  - `explanation_source` is `model` in every item. `resources_source` is absent if `resources` is empty. All links of an item have the same origin.
+  - Other values can follow, for example for text that a person approved. Do not treat an unknown value as `model` or `approved`.
+  - A missing `explanation_source` means that an earlier version wrote the plan, not that a person wrote it. Such a plan can come from an `Idempotency-Key` that was used before the upgrade, until its time ends. The OpenAPI description therefore does not list the field as required.
 - **Titles and Explanations**: Whitespace runs collapse to one space, leading and trailing whitespace is removed, and invalid UTF-8 bytes become U+FFFD. Titles are limited to 200 Unicode code points and explanations to 1,000. Without `PRESERVE_DISPLAY_JOINS=true`, the service strips other control and format characters (`Cc`, `Cf`) and truncates at code-point boundaries.
 - **Opt-In Display Joins**: With `PRESERVE_DISPLAY_JOINS=true`, the service removes other `Cc` and `Cf` characters (including bidi controls) and returns the longest prefix of complete extended grapheme clusters within the code-point limit ending in neither a space nor a ZWNJ, using Unicode 17.0.0 data ([Unicode Text Segmentation](https://www.unicode.org/reports/tr29/tr29-47.html)).
   - If no eligible cluster fits, or a title or explanation cleans to empty, the field is returned as `""` and the item or resource still follows all other validation rules.
@@ -389,13 +393,15 @@ X-RateLimit-Reset: 60
         "Classes"
       ],
       "explanation": "Understanding class hierarchies is required before applying dynamic dispatch.",
+      "explanation_source": "model",
       "resources": [
         {
           "title": "Visual Guide to Class Inheritance",
           "url": "https://example.com/inheritance-diagram",
           "resource_type": "diagram"
         }
-      ]
+      ],
+      "resources_source": "model"
     },
     {
       "topic": "Polymorphism",
@@ -407,13 +413,15 @@ X-RateLimit-Reset: 60
         "Inheritance"
       ],
       "explanation": "Mastering method overriding and dynamic polymorphism allows flexible design.",
+      "explanation_source": "model",
       "resources": [
         {
           "title": "Polymorphism Animation Walkthrough",
           "url": "https://example.com/polymorphism-video",
           "resource_type": "video"
         }
-      ]
+      ],
+      "resources_source": "model"
     }
   ],
   "_meta": {
@@ -487,7 +495,7 @@ Emitted on successful completion after all topics are processed, merged, sanitiz
 
 ```text
 event: plan
-data: {"student_id":"student-42","course_id":"cs101","items":[{"topic":"Functions","priority":1,"prerequisite_chain":[],"explanation":"Understanding functions is fundamental.","resources":[]},{"topic":"Recursion","priority":2,"prerequisite_chain":["Functions"],"explanation":"Recursion solves a problem through smaller cases of itself.","resources":[]}],"_meta":{"subgraph_tuples":3,"topics_processed":1,"items_generated":2,"items_after_validation":2,"items_dropped":0,"llm_latency_ms":900,"total_latency_ms":920}}
+data: {"student_id":"student-42","course_id":"cs101","items":[{"topic":"Functions","priority":1,"prerequisite_chain":[],"explanation":"Understanding functions is fundamental.","explanation_source":"model","resources":[]},{"topic":"Recursion","priority":2,"prerequisite_chain":["Functions"],"explanation":"Recursion solves a problem through smaller cases of itself.","explanation_source":"model","resources":[]}],"_meta":{"subgraph_tuples":3,"topics_processed":1,"items_generated":2,"items_after_validation":2,"items_dropped":0,"llm_latency_ms":900,"total_latency_ms":920}}
 
 ```
 
@@ -541,7 +549,7 @@ event: topic
 data: {"topic":"Recursion","index":0,"items_generated":2}
 
 event: plan
-data: {"student_id":"student-42","course_id":"cs101","items":[{"topic":"Functions","priority":1,"prerequisite_chain":[],"explanation":"Reviewing pure functions and call stacks precedes recursion.","resources":[{"title":"Functions Visualized","url":"https://example.com/functions","resource_type":"diagram"}]},{"topic":"Recursion","priority":2,"prerequisite_chain":["Functions"],"explanation":"Mastering base cases and recurrence relations.","resources":[{"title":"Recursive Tracing","url":"https://example.com/recursion","resource_type":"video"}]}],"_meta":{"subgraph_tuples":3,"topics_processed":1,"items_generated":2,"items_after_validation":2,"items_dropped":0,"llm_latency_ms":840,"total_latency_ms":855}}
+data: {"student_id":"student-42","course_id":"cs101","items":[{"topic":"Functions","priority":1,"prerequisite_chain":[],"explanation":"Reviewing pure functions and call stacks precedes recursion.","explanation_source":"model","resources":[{"title":"Functions Visualized","url":"https://example.com/functions","resource_type":"diagram"}],"resources_source":"model"},{"topic":"Recursion","priority":2,"prerequisite_chain":["Functions"],"explanation":"Mastering base cases and recurrence relations.","explanation_source":"model","resources":[{"title":"Recursive Tracing","url":"https://example.com/recursion","resource_type":"video"}],"resources_source":"model"}],"_meta":{"subgraph_tuples":3,"topics_processed":1,"items_generated":2,"items_after_validation":2,"items_dropped":0,"llm_latency_ms":840,"total_latency_ms":855}}
 
 ```
 

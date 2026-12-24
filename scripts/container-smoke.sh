@@ -269,6 +269,8 @@ import sys
 body = json.load(open(sys.argv[1]))
 assert body['student_id'] == 'student-42', body
 assert body['items'] and body['items'][0]['topic'] == 'Recursion', body
+assert body['items'][0]['explanation_source'] == 'model', body
+assert body['items'][0]['resources_source'] == 'model', body
 PY
 stop_image
 printf 'Success response, private JSON logs, and clean stop verified\n'

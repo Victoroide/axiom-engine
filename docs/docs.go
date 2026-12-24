@@ -2695,6 +2695,11 @@ const docTemplate = `{
                     "maxLength": 1000,
                     "example": "Polymorphism allows objects to be treated as instances of their parent class."
                 },
+                "explanation_source": {
+                    "description": "ExplanationSource says who wrote the explanation: \"model\" for a language model.\nOther values can follow. A plan always has it, except one that a version\nbefore 0.10.0 stored for an Idempotency-Key.",
+                    "type": "string",
+                    "example": "model"
+                },
                 "prerequisite_chain": {
                     "description": "PrerequisiteChain lists the ordered prerequisite path leading to this\ntopic, extracted from the knowledge graph via topological sort.",
                     "type": "array",
@@ -2720,6 +2725,11 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/domain.Resource"
                     }
+                },
+                "resources_source": {
+                    "description": "ResourcesSource says where the links come from: \"approved\" for links that the\noperator approved in the curriculum, \"model\" for links of a language model.\nOther values can follow. It is absent if the item has no links.",
+                    "type": "string",
+                    "example": "model"
                 },
                 "topic": {
                     "description": "Topic is the knowledge-graph node name this item targets.",

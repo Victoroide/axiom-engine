@@ -227,6 +227,11 @@ func TestBenchmarkSuiteAndShippedGraphServability(t *testing.T) {
 
 func verifyRatedItems(t *testing.T, id string, want, got []domain.PlanItem) {
 	t.Helper()
+	// The rated material was recorded before a plan named its origin.
+	got = slices.Clone(got)
+	for i := range got {
+		got[i].ExplanationSource, got[i].ResourcesSource = "", ""
+	}
 	if !reflect.DeepEqual(got, want) {
 		t.Errorf("case %s material differs from its reference graph response: got %+v, want %+v", id, got, want)
 	}

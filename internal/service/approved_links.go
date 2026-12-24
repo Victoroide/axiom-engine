@@ -17,12 +17,17 @@ func clearModelLinks(items []domain.PlanItem, g *graph.InMemoryGraph, approvedOn
 	}
 }
 
-// addApprovedLinks gives the items their approved links, unchanged. It runs after
-// the link check, which refuses the private addresses that an operator may approve.
+// addApprovedLinks gives the items their approved links, unchanged, and names the
+// origin of every explanation and of the links that are left. It runs after the
+// link check, which refuses the private addresses that an operator may approve.
 func addApprovedLinks(items []domain.PlanItem, g *graph.InMemoryGraph, profile string) {
 	for i := range items {
-		if links := selectApprovedLinks(g.ApprovedLinks(items[i].Topic), profile); len(links) > 0 {
-			items[i].Resources = links
+		item := &items[i]
+		item.ExplanationSource, item.ResourcesSource = domain.SourceModel, ""
+		if links := selectApprovedLinks(g.ApprovedLinks(item.Topic), profile); len(links) > 0 {
+			item.Resources, item.ResourcesSource = links, domain.SourceApproved
+		} else if len(item.Resources) > 0 {
+			item.ResourcesSource = domain.SourceModel
 		}
 	}
 }

@@ -107,7 +107,7 @@ func TestPlanWithoutMasteryKeepsResponseBytes(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	const want = `{"student_id":"student-42","course_id":"cs101","items":[{"topic":"Recursion","priority":1,"prerequisite_chain":["Functions"],"explanation":"","resources":[]}],"_meta":{"subgraph_tuples":3,"topics_processed":1,"items_generated":1,"items_after_validation":1,"items_dropped":0,"prerequisites_missing":1,"llm_latency_ms":0,"total_latency_ms":0}}`
+	const want = `{"student_id":"student-42","course_id":"cs101","items":[{"topic":"Recursion","priority":1,"prerequisite_chain":["Functions"],"explanation":"","explanation_source":"model","resources":[]}],"_meta":{"subgraph_tuples":3,"topics_processed":1,"items_generated":1,"items_after_validation":1,"items_dropped":0,"prerequisites_missing":1,"llm_latency_ms":0,"total_latency_ms":0}}`
 	if string(data) != want {
 		t.Fatalf("response=%s", data)
 	}

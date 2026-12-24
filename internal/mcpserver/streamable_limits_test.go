@@ -54,6 +54,8 @@ func TestHandlersAcceptEveryTopicTheSettingsAllow(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := streamableConfig(t)
 			cfg.MaxFailedTopics, cfg.Mastery.MaxTopics = tc.failed, tc.mastered
+			// Only the sizes count here, so a slow machine must not reach a time limit.
+			cfg.RequestTimeout, cfg.WriteTimeout = time.Hour, 2*time.Hour
 			g, names := graphOfLongestNames(t, tc.failed+tc.mastered, 2*tc.mastered)
 			remote, err := NewRemoteHandler(cfg, graph.StaticCurriculum(g), &countingPlanner{}, streamableLogger(), "test-version", RemoteOptions{Gate: &recordingGate{}})
 			if err != nil {

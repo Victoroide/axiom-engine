@@ -104,8 +104,8 @@ func TestResourceLinkConfigurationControlsOutboundChecks(t *testing.T) {
 				}
 				if !tc.enabled {
 					stable := resourcelinkfixture.NormalizePlanLatency(string(data))
-					want := fmt.Sprintf(`{"student_id":"","course_id":"","items":[{"topic":"Recursion","priority":1,"prerequisite_chain":["Functions"],"explanation":"","resources":[`+
-						`{"title":"First","url":%[1]q,"resource_type":"video"},{"title":"Second","url":%[1]q,"resource_type":"diagram"}]}],`+
+					want := fmt.Sprintf(`{"student_id":"","course_id":"","items":[{"topic":"Recursion","priority":1,"prerequisite_chain":["Functions"],"explanation":"","explanation_source":"model","resources":[`+
+						`{"title":"First","url":%[1]q,"resource_type":"video"},{"title":"Second","url":%[1]q,"resource_type":"diagram"}],"resources_source":"model"}],`+
 						`"_meta":{"subgraph_tuples":3,"topics_processed":1,"items_generated":1,"items_after_validation":1,"items_dropped":0,"prerequisites_missing":1,"llm_latency_ms":0,"total_latency_ms":0}}`, fixture.URL)
 					if stable != want {
 						t.Errorf("disabled response=%s\nwant=%s", stable, want)
