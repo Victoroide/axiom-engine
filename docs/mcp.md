@@ -364,7 +364,7 @@ If the arguments do not match the input schema, `details` names the wrong argume
 
 Tool errors carry no `Retry-After` value. Error codes and causes match the HTTP API (see [Error codes and HTTP statuses](api.md#error-codes-and-http-statuses)), with these MCP-specific details:
 - `validation_error`: Also covers arguments that do not match the input schema, unsupported VARK profiles, unknown curriculum concepts, and exceeded topic limits.
-- `curriculum_context_too_large`: `details` is `curriculum context exceeds the prompt budget`.
+- `curriculum_context_too_large`: `details` is `curriculum context exceeds the prompt budget; send fewer failed_topics, or mastered_topics that the learner already knows`.
 - `service_unavailable`: Also covers new tool calls rejected during shutdown and, with `mcp-http`, calls that shutdown cuts off (`"server shutting down"`).
 - `request_timeout`: Indicates the request was canceled.
 - `bad_gateway`, `gateway_timeout`, `internal_error`: Mirror the HTTP API (`internal_error` covers unexpected server errors or a recovered planner panic determining the plan failure).

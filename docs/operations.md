@@ -113,7 +113,7 @@ AxiomEngine limits concurrent planner calls in each HTTP, stdio MCP or `mcp-http
 1. Compare `axiom_llm_inflight` against `LLM_MAX_CONCURRENCY`. If the gauge stays at the limit, check `axiom_llm_inflight_after_cancel` to see how many slots are still occupied after callers stopped waiting.
 2. Check queue wait and timeout metrics alongside `axiom_circuit_breaker_state`. Queue timeouts indicate admission pressure. An open breaker rejects work after it acquires a slot.
 3. Check provider latency and quotas before increasing local limits or adding replicas.
-4. Compare the load with what the process can manage: about `LLM_MAX_CONCURRENCY` × 60 / (seconds per call) model calls a minute, for example 480 with the default of 16 and calls of 2 seconds. `RATE_LIMIT_MAX` and tenant quotas count requests, not model calls: a plan counts once and makes one call for each failed topic.
+4. Compare the load with what the process can manage: about `LLM_MAX_CONCURRENCY` × 60 / (seconds per call) model calls a minute, for example 480 with the default of 16 and calls of 2 seconds. `RATE_LIMIT_MAX` and tenant quotas count requests, not model calls: a plan counts once and makes one call for each failed topic, or several for a [long topic](configuration.md#long-topics).
 5. If waits time out while the provider has capacity left, raise `LLM_MAX_CONCURRENCY` first, as far as the provider quota allows for all processes together. With Ollama, leave it at its default, see [Settings in `.env`](deployment.md#settings-in-env). When you raise `RATE_LIMIT_MAX`, check `LLM_MAX_CONCURRENCY` again. A longer `LLM_QUEUE_TIMEOUT` can avoid some timeouts, but callers wait longer.
 
 ### Replica concurrency budget
@@ -310,7 +310,7 @@ The reasoning pipeline produces the following span hierarchy for `POST /api/v1/a
 - **Server span**: Named after the HTTP method and parameterized route template (for example, `POST /api/v1/adaptive-plan` or `GET /api/v1/tutor/student/:student_id/cognitive-graph`). Tagged with `http.request.method`, `http.route`, `http.response.status_code`, and `request_id`. Unknown HTTP methods are normalized to `http.request.method="_OTHER"`, their span is named `HTTP`, and the raw method is preserved in `http.request.method_original`. HTTP 5xx responses mark the span with status `Error` and error classification.
 - **`plan.validate`**: Measures incoming payload validation and topic graph membership checks. Failures record `error.type="validation_error"`.
 - **`plan.subgraph`**: Measures local bidirectional subgraph extraction around failed topics.
-- **`plan.topic`**: Spawned for each requested topic during concurrent fan-out. While the breaker is not closed, a failed topic ends the plan before its later topics get a span. Tagged with:
+- **`plan.topic`**: Spawned for each requested topic during concurrent fan-out. A [long topic](configuration.md#long-topics) has one for each of its calls, with the same tags. While the breaker is not closed, a failed topic ends the plan before its later topics get a span. Tagged with:
   - `axiom.topic`: Name of the evaluated topic.
   - `axiom.topic.index`: Original index of the topic in the request.
   - `axiom.queue_wait_ms`: Duration in milliseconds spent waiting in the concurrency semaphore queue.
