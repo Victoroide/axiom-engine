@@ -41,7 +41,7 @@ func TestArgumentErrorsNameTheArgument(t *testing.T) {
 		{"text for a list", "generate_study_plan", `{"failed_topics":"Recursion","vark_profile":"visual"}`, `invalid tool arguments: validating /properties/failed_topics: type: Recursion has type "string", want one of "null, array"`},
 		{"missing argument", "generate_study_plan", `{"vark_profile":"visual"}`, `invalid tool arguments: required: missing properties: ["failed_topics"]`},
 		{"unknown argument", "generate_study_plan", `{"failed_topics":["Recursion"],"vark_profile":"visual","telemetry":{}}`, `invalid tool arguments: unexpected additional properties ["telemetry"]`},
-		{"null", "generate_study_plan", `{"failed_topics":["Recursion"],"vark_profile":"visual","student_id":null}`, `invalid tool arguments: validating /properties/student_id: type: null has type "null", want "string"`},
+		{"null in a list", "generate_study_plan", `{"failed_topics":["Recursion",null],"vark_profile":"visual"}`, `invalid tool arguments: validating /properties/failed_topics: validating /properties/failed_topics/items: type: null has type "null", want "string"`},
 		{"wrong type", "list_topics", `{"q":42}`, `invalid tool arguments: validating /properties/q: type: 42 has type "integer", want "string"`},
 		{"value that is not accepted", "generate_study_plan", `{"failed_topics":["Recursion"],"vark_profile":"Visual"}`, `invalid tool arguments: validating /properties/vark_profile: enum: Visual does not equal any of: [visual auditory read_write kinesthetic]`},
 		// The range of limit is not part of the schema, so its own text stays.
