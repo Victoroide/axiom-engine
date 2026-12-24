@@ -287,6 +287,18 @@ func writeProviderResponse(w http.ResponseWriter, provider, mode string) {
 	_, _ = io.WriteString(w, completionResponse(provider, text, finish, mode == "no-content"))
 }
 
+// normalEnd is the finish reason of a complete reply.
+func normalEnd(provider string) string {
+	switch provider {
+	case "anthropic":
+		return "end_turn"
+	case "google-ai":
+		return "STOP"
+	default:
+		return "stop"
+	}
+}
+
 func completionResponse(provider, text, finish string, empty bool) string {
 	var content, envelope string
 	switch provider {
