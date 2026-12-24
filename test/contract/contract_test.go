@@ -57,6 +57,11 @@ func successfulPlan(_ context.Context, req service.TopicRequest) ([]domain.PlanI
 
 func newApp(t *testing.T, configure func(*config.Config), planner plannerFunc) *fiber.App {
 	t.Helper()
+	return newAppWithGraph(t, graph.NewInMemoryGraph(), configure, planner)
+}
+
+func newAppWithGraph(t *testing.T, g *graph.InMemoryGraph, configure func(*config.Config), planner plannerFunc) *fiber.App {
+	t.Helper()
 	cfg, err := config.Load(func(key string) string {
 		if key == "AXIOM_INTERNAL_TOKEN" {
 			return "contract-internal-token-0123456789"
@@ -72,7 +77,7 @@ func newApp(t *testing.T, configure func(*config.Config), planner plannerFunc) *
 	if planner == nil {
 		planner = successfulPlan
 	}
-	return server.New(cfg, server.Dependencies{Graph: graph.NewInMemoryGraph(), Planner: planner, Logger: slog.New(slog.NewJSONHandler(io.Discard, nil))})
+	return server.New(cfg, server.Dependencies{Graph: g, Planner: planner, Logger: slog.New(slog.NewJSONHandler(io.Discard, nil))})
 }
 
 func request(method, path, body string) *http.Request {

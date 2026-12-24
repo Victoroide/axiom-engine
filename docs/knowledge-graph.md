@@ -188,7 +188,7 @@ The object of a topic can also have an `explanation`, a short text about the top
 ]
 ```
 
-A study plan then has this text, unchanged, with `"explanation_source": "approved"`, also if the model leaves the topic out of its reply. The [study order](api.md#post-apiv1topicsorder) and the [next topics](api.md#post-apiv1topicsnext) return it as `explanation` without calling a model, over HTTP and MCP.
+A study plan then has this text, unchanged, with `"explanation_source": "approved"`. The [study order](api.md#post-apiv1topicsorder) and the [next topics](api.md#post-apiv1topicsnext) return it as `explanation` without calling a model, over HTTP and MCP.
 
 - **Form**: One paragraph of plain text with 1 to 1,000 characters (Unicode code points). Spaces at both ends are removed. Line breaks, also U+2028 and U+2029, and other control characters are refused, and so are format characters, except the two joiners U+200C and U+200D, which Persian, Indic scripts and joined emoji need.
 - **What to write**: Write what the topic is, not why it matters for another one: the same text appears in every plan.
@@ -198,7 +198,7 @@ A study plan then has this text, unchanged, with `"explanation_source": "approve
 - **Assistants**: The MCP tools ask the assistant to give the text whole, but a language model can still shorten or reword it. An application that must show the exact text takes it from the answer of the HTTP API.
 - **Files of others**: Read a curriculum from somebody else before you use it. Learners and assistants see its texts.
 - **Links**: A topic with an approved explanation has no links of the model. Add approved links if it should have some.
-- **The model**: Approved explanations are never sent to the model provider. The model is still called for each failed topic, and a plan still fails without a usable reply.
+- **The model**: Approved explanations are never sent to the model provider. If all topics of a plan have one, or are mastered, the plan calls no model and works [without a model account](../README.md#without-a-model-account). If another topic needs a text and the model does not give a usable reply, the whole plan fails.
 
 Versions up to 0.11.0 refuse a file with approved explanations. See [Curriculum rollout](operations.md#curriculum-rollout).
 

@@ -111,14 +111,14 @@ The key of the selected provider may contain only visible ASCII characters (`0x2
 | `LLM_MAX_CONCURRENCY` | `16` | `1` to `1024`. Maximum simultaneous in-flight provider calls across the entire process. |
 | `LLM_MAX_CONTEXT_EDGES` | `256` | Positive integer. Maximum distinct tuples in the shared local neighborhood, including edges touching depth-two nodes. |
 | `LLM_MAX_OUTPUT_TOKENS` | `2048` | Integer from `256` to `65536`. Maximum tokens of one model reply, which covers one topic. The model must allow the value. For Ollama, it also sets the part of the context that is reserved for the reply. |
-| `LLM_MAX_PREREQUISITES` | `12` | Positive integer. Maximum prerequisite entries in one model call, after excluding mastered prerequisites. A topic with more gets several calls, see [Long topics](#long-topics). |
+| `LLM_MAX_PREREQUISITES` | `12` | Positive integer. Maximum prerequisite entries in one model call, after excluding mastered prerequisites and those with an [approved explanation](knowledge-graph.md#approved-explanations). A topic with more gets several calls, see [Long topics](#long-topics). |
 | `LLM_MAX_REQUEST_INPUT_BYTES` | `131072` | Integer at least `LLM_MAX_TOPIC_INPUT_BYTES`. Maximum combined accounted input bytes across the calls of one plan request, without second tries. |
 | `LLM_MAX_RETRIES_PER_PLAN` | `1` | Integer from `0` to `100`. Maximum second tries of one plan for topics whose model reply cannot be used. Each topic gets at most one. `0` turns them off. See the notes below. |
 | `LLM_MAX_TOPIC_INPUT_BYTES` | `16384` (`4480` for Ollama at `4096` context tokens) | Integer at least `3094`. Maximum accounted input bytes for one model call. Ollama also applies its context ceiling. |
 | `LLM_OLLAMA_CONTEXT_TOKENS` | `4096` | Integer at least `LLM_MAX_OUTPUT_TOKENS` plus `662`, which is `2710` by default. Provisioned Ollama context that bounds the topic budget when `LLM_PROVIDER=ollama`. Set the same context on the Ollama server. |
 | `LLM_QUEUE_TIMEOUT` | `min(2s, LLM_TIMEOUT / 2)` (`2s` with the default `LLM_TIMEOUT`) | Positive duration less than `LLM_TIMEOUT` when set. Maximum wait for a topic's concurrency permit. See the notes below. |
 | `LLM_TIMEOUT` | `15s` | Positive duration. Maximum wait for an individual planner result after dispatch. Must fit within `REQUEST_TIMEOUT`. See the notes below. |
-| `MAX_FAILED_TOPICS` | `10` | Positive integer. Maximum unique failed topics accepted in a single adaptive plan or cognitive graph request, and unique `target_topics` in a next-topics request. It also limits the model calls of a plan: a failed topic needs one, a [long topic](#long-topics) several. `LLM_MAX_RETRIES_PER_PLAN` can add more. A study order accepts as many `target_topics`, and a topic check as many `failed_topics`, as the larger of this value and `MAX_MASTERED_TOPICS`. |
+| `MAX_FAILED_TOPICS` | `10` | Positive integer. Maximum unique failed topics accepted in a single adaptive plan or cognitive graph request, and unique `target_topics` in a next-topics request. It also limits the model calls of a plan: a failed topic needs one, a [long topic](#long-topics) several, and a topic without a missing text [none](knowledge-graph.md#approved-explanations). `LLM_MAX_RETRIES_PER_PLAN` can add more. A study order accepts as many `target_topics`, and a topic check as many `failed_topics`, as the larger of this value and `MAX_MASTERED_TOPICS`. |
 | `MAX_MASTERED_TOPICS` | `500` | Positive integer. Maximum unique mastered topics accepted in a single adaptive plan, cognitive graph, next-topics, study-order or topic-check request. It is also the maximum of unique `target_topics` in a study-order request and of unique `failed_topics` in a topic-check request, unless `MAX_FAILED_TOPICS` is higher. With `MAX_FAILED_TOPICS`, it also sets the [body limit of `mcp-http`](mcp.md#limits). |
 
 - On a queue timeout the JSON plan route returns HTTP 503 `service_unavailable` with `Retry-After: 1`. See [Queue Saturation](operations.md#queue-saturation).
@@ -258,7 +258,7 @@ Set `AXIOM_TENANT_QUOTA_ENABLED=true` with `AXIOM_AUTH_MODE=verified` and a work
 
 ## Curriculum prompt budget
 
-JSON, SSE and MCP use the configured provider's inclusive limits. Each topic includes the shared neighborhood, target, learning style if the request has one, and full prerequisite order after mastery filtering.
+JSON, SSE and MCP use the configured provider's inclusive limits. Each topic includes the shared neighborhood, target, learning style if the request has one, and full prerequisite order without mastered topics and those with an [approved explanation](knowledge-graph.md#approved-explanations). A topic that needs no model call does not count.
 
 - Accounting includes UTF-8 bytes, JSON escaping, graph lines, numbered prerequisite lines and a 3,072-byte allowance for instructions, the output schema and chat framing.
 - The general defaults are 16,384 accounted bytes per model call (`LLM_MAX_TOPIC_INPUT_BYTES`, lower for Ollama as described below) and 131,072 accounted bytes per request (`LLM_MAX_REQUEST_INPUT_BYTES`), for up to ten unique failed topics by default. The request limit applies even when each call fits individually.
@@ -270,11 +270,11 @@ JSON, SSE and MCP use the configured provider's inclusive limits. Each topic inc
 
 ### Long topics
 
-A topic that fits into one model call gets one, with the shared neighborhood and its full prerequisite order. The service divides a topic into several calls if it has more than `LLM_MAX_PREREQUISITES` open prerequisites, or if the call would exceed the byte or edge limits.
+A topic that fits into one model call gets one, with the shared neighborhood and its full prerequisite order. The service divides a topic into several calls if it has more than `LLM_MAX_PREREQUISITES` open prerequisites, which are those that are not mastered and have no [approved explanation](knowledge-graph.md#approved-explanations), or if the call would exceed the byte or edge limits.
 
 - Each call asks for up to 7 prerequisites in study order, or fewer if `LLM_MAX_PREREQUISITES` is lower. In a test with a small model, lists of up to 7 were almost complete, while longer ones lacked about half of their entries.
 - Instead of the neighborhood, each call carries only the relations between its prerequisites, the topic and the other prerequisites of the topic. A topic without prerequisites keeps one call, with only the relations to its direct neighbors.
-- A divided topic does not ask again for prerequisites that an earlier topic of the same plan covers.
+- A divided topic does not ask again for prerequisites that an earlier topic of the same plan covers. If it has an approved explanation and nothing is left to ask for, it makes no call.
 - All calls count against `LLM_MAX_REQUEST_INPUT_BYTES`, and a plan makes at most `MAX_FAILED_TOPICS` calls, plus second tries. With the default, a single topic can have up to 70 open prerequisites. A plan that needs more calls returns `curriculum_context_too_large`: send fewer failed topics, or the topics that the learner has mastered.
 - The calls run at the same time, each with its own concurrency permit. If one fails, the plan fails.
 - With an `LLM_MAX_CONCURRENCY` below the number of calls, or a model server that answers one call after the other, the times add up. Four calls of 6 seconds then exceed a `REQUEST_TIMEOUT` of 20 seconds, and the plan returns HTTP 504 after it has paid for calls. Raise the timeouts, or raise `LLM_MAX_PREREQUISITES` so that long topics keep one call.
