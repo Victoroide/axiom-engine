@@ -159,7 +159,7 @@ The shortest way is the published image. Only the plan routes call a model provi
    }
    ```
 
-3. Try the [curriculum topic](#curriculum-topics) and [cognitive shadow graph](#cognitive-shadow-graph) requests.
+3. [Which request to use](#which-request-to-use) lists the others. All but the study plan work without a model account.
 
 4. To stop the service and free the port, run `docker rm -f axiom-engine`. For plans, start it again with each setting of your [model provider](docs/configuration.md#model-provider-settings) as `-e`.
 
@@ -260,6 +260,20 @@ The examples send the token from the shell variable `AXIOM_INTERNAL_TOKEN`. In e
 ```sh
 export AXIOM_INTERNAL_TOKEN="your-internal-token"
 ```
+
+### Which Request to Use
+
+Only the study plan calls a model. The other requests read the curriculum.
+
+| You want to know | Request |
+|---|---|
+| Which topics there are | [`GET /api/v1/topics`](#curriculum-topics) |
+| What one topic requires, whatever the learner knows | [`GET /api/v1/topics/{topic}/path`](#curriculum-topics) |
+| Everything a learner still has to study for certain topics, in order | [`POST /api/v1/topics/order`](docs/api.md#post-apiv1topicsorder) |
+| What a learner can study right now | [`POST /api/v1/topics/next`](docs/api.md#post-apiv1topicsnext) |
+| Which prerequisite is missing after a failure, if nobody knows it: one topic to test at a time | [`POST /api/v1/topics/check`](docs/api.md#post-apiv1topicscheck) |
+| How the failed topics and their neighbors are connected, for a picture | [`GET /api/v1/tutor/student/{student_id}/cognitive-graph`](#cognitive-shadow-graph) |
+| The study order with an explanation and links for each topic | [`POST /api/v1/adaptive-plan`](#adaptive-study-plan) |
 
 ### Health Check
 
@@ -419,8 +433,6 @@ List curriculum concepts with their direct prerequisites and dependents:
 curl -i "http://localhost:8080/api/v1/topics?q=poly" \
   -H "X-Internal-Token: $AXIOM_INTERNAL_TOKEN"
 ```
-
-List the topics a learner can study now with `POST /api/v1/topics/next`; the [API reference](docs/api.md#post-apiv1topicsnext) has the request and an example. Get everything that is still to learn for several topics, in study order, with [`POST /api/v1/topics/order`](docs/api.md#post-apiv1topicsorder). If a learner failed a topic and nobody knows which prerequisite is missing, [`POST /api/v1/topics/check`](docs/api.md#post-apiv1topicscheck) names one topic to test at a time.
 
 Inspect the study-ordered prerequisite chain for a concept:
 
