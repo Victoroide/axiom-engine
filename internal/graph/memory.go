@@ -31,12 +31,14 @@ type bfsEntry struct {
 //   - reverse: object  -> []GraphTuple (incoming edges)
 //   - nodes:   set of all unique node names
 //   - canonical: normalized names -> stored node names
+//   - loose:   second keys -> all stored node names that have them
 //   - links:   stored node name -> approved links
 type InMemoryGraph struct {
 	forward   map[string][]domain.GraphTuple // subject → tuples
 	reverse   map[string][]domain.GraphTuple // object  → tuples
 	nodes     map[string]bool                // all unique node names
 	canonical map[string]string
+	loose     map[string][]string
 	all       []domain.GraphTuple
 	links     map[string][]domain.Resource
 
@@ -68,6 +70,8 @@ func (g *InMemoryGraph) add(t domain.GraphTuple) error {
 		}
 		g.nodes[name] = true
 		g.canonical[key] = name
+		second := looseKey(key)
+		g.loose[second] = append(g.loose[second], name)
 	}
 	g.forward[t.Subject] = append(g.forward[t.Subject], t)
 	g.reverse[t.Object] = append(g.reverse[t.Object], t)
@@ -90,10 +94,31 @@ func (g *InMemoryGraph) NodeExists(name string) bool {
 	return g.nodes[name]
 }
 
-// Resolve returns the stored node name for a canonical topic match.
+// Resolve returns the stored node name for a canonical topic match. Without one,
+// it returns the only node that has the same name in another character width or
+// with the digits of another script.
 func (g *InMemoryGraph) Resolve(name string) (string, bool) {
-	node, ok := g.canonical[Canonical(name)]
-	return node, ok
+	return g.ResolveAmong(name, nil)
+}
+
+// ResolveAmong is Resolve for a name that probably means one of the expected
+// nodes. They decide if several nodes differ only in width or digits.
+func (g *InMemoryGraph) ResolveAmong(name string, expected []string) (string, bool) {
+	key := Canonical(name)
+	if node, ok := g.canonical[key]; ok {
+		return node, true
+	}
+	if !hasSecondKey(name) {
+		return "", false
+	}
+	nodes := g.loose[looseKey(key)]
+	if len(nodes) > 1 {
+		nodes = slices.DeleteFunc(slices.Clone(nodes), func(node string) bool { return !slices.Contains(expected, node) })
+	}
+	if len(nodes) != 1 {
+		return "", false
+	}
+	return nodes[0], true
 }
 
 // GetPrerequisiteChain performs a depth-first post-order traversal of the

@@ -8,6 +8,20 @@ import (
 	"github.com/Victoroide/axiom-engine/internal/graph"
 )
 
+// useStoredNames gives the items of a reply the names of the curriculum, so that a
+// topic has one name in all replies of a plan. A name that fits several topics means
+// the one that the call asked for. Unknown names stay for validateAgainstGraph.
+func useStoredNames(items []domain.PlanItem, request TopicRequest, g *graph.InMemoryGraph) []domain.PlanItem {
+	items = slices.Clone(items)
+	asked := append(slices.Clone(request.PrerequisiteOrder), request.Topic)
+	for i := range items {
+		if name, ok := g.ResolveAmong(items[i].Topic, asked); ok {
+			items[i].Topic = name
+		}
+	}
+	return items
+}
+
 func mergeAndDeduplicate(plans [][]domain.PlanItem) []domain.PlanItem {
 	seen := make(map[string]bool)
 	merged := make([]domain.PlanItem, 0)

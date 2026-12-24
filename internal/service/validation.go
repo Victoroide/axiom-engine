@@ -43,16 +43,24 @@ func ValidateTopics(field string, topics []string, maxTopics int, g *graph.InMem
 	for _, topic := range topics {
 		topic = strings.TrimSpace(topic)
 		key := graph.Canonical(topic)
-		if key != "" && !seen[key] {
-			if len(normalized) == maxTopics {
-				return nil, &ValidationError{Details: fmt.Sprintf("%s must contain at most %d unique topics", field, maxTopics)}
-			}
-			if resolved, ok := g.Resolve(topic); ok {
-				topic = resolved
-			}
-			normalized = append(normalized, topic)
-			seen[key] = true
+		if key == "" || seen[key] {
+			continue
 		}
+		seen[key] = true
+		if resolved, ok := g.Resolve(topic); ok {
+			topic = resolved
+			// The topic can be in the list already, in another character width.
+			if stored := graph.Canonical(resolved); stored != key {
+				if seen[stored] {
+					continue
+				}
+				seen[stored] = true
+			}
+		}
+		if len(normalized) == maxTopics {
+			return nil, &ValidationError{Details: fmt.Sprintf("%s must contain at most %d unique topics", field, maxTopics)}
+		}
+		normalized = append(normalized, topic)
 	}
 	if len(normalized) == 0 {
 		return nil, &ValidationError{Details: field + " must contain at least one topic"}

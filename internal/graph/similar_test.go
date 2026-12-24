@@ -76,6 +76,13 @@ func TestSimilarNames(t *testing.T) {
 		"digits of another script":         {[]string{"Level ١", "Level ٢"}, []Warning{}},
 		"Roman numerals are letters":       {[]string{"Calculus I", "Calculus II"}, []Warning{similar("Calculus I", "Calculus II")}},
 		"circled numbers are no digits":    {[]string{"Part ①", "Part ②"}, []Warning{similar("Part ①", "Part ②")}},
+		"other width":                      {[]string{"圆（第２４章）", "圆(第24章)"}, []Warning{similar("圆(第24章)", "圆（第２４章）")}},
+		"one digit of another script":      {[]string{"الدرس ٢", "الدرس 2"}, []Warning{similar("الدرس 2", "الدرس ٢")}},
+		"other form of a short name":       {[]string{"m²", "m2"}, []Warning{similar("m2", "m²")}},
+		"other width of one letter":        {[]string{"Part A", "Part Ａ"}, []Warning{similar("Part A", "Part Ａ")}},
+		"Chinese numeral replaced":         {[]string{"一元一次方程", "一元二次方程"}, []Warning{}},
+		"Chinese numeral added":            {[]string{"函数第十章", "函数第十一章"}, []Warning{}},
+		"Chinese numeral and a letter":     {[]string{"一次函数", "高次函数"}, []Warning{similar("一次函数", "高次函数")}},
 		"all three similar":                {[]string{"Rats", "Cats", "Bats"}, []Warning{similar("Bats", "Cats"), similar("Bats", "Rats"), similar("Cats", "Rats")}},
 		"added and replaced together":      {[]string{"Loop", "Loops", "Poops"}, []Warning{similar("Loop", "Loops"), similar("Loops", "Poops")}},
 	} {

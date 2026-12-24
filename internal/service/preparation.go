@@ -82,9 +82,9 @@ func (p *PreparedPlan) prepareCurriculum(ctx context.Context, requested []string
 	}
 	indices := make(map[string]int, len(req.FailedTopics))
 	for index, topic := range requested {
-		key := graph.Canonical(topic)
-		if _, found := indices[key]; !found {
-			indices[key] = index
+		name, _ := g.Resolve(topic)
+		if _, found := indices[name]; !found {
+			indices[name] = index
 		}
 	}
 	remainingBytes := budget.MaxRequestBytes
@@ -138,7 +138,7 @@ func (p *PreparedPlan) prepareCurriculum(ctx context.Context, requested []string
 			open := slices.DeleteFunc(calls[0].request.PrerequisiteOrder, func(prerequisite string) bool { return failed[prerequisite] })
 			calls[0].request.PrerequisiteOrder = open
 			if len(open) == 0 {
-				p.finished = append(p.finished, domain.TopicProgress{Topic: topic, Index: indices[graph.Canonical(topic)], ItemsGenerated: approved + 1})
+				p.finished = append(p.finished, domain.TopicProgress{Topic: topic, Index: indices[topic], ItemsGenerated: approved + 1})
 				continue
 			}
 		}
@@ -155,7 +155,7 @@ func (p *PreparedPlan) prepareCurriculum(ctx context.Context, requested []string
 				return &PromptBudgetError{}
 			}
 			remainingBytes -= callBytes
-			call.index = indices[graph.Canonical(topic)]
+			call.index = indices[topic]
 			call.topicOptional = call.topicOptional || hasText
 			p.topics = append(p.topics, call)
 		}
