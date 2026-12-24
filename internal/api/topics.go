@@ -6,6 +6,7 @@ import (
 	"github.com/gofiber/fiber/v3"
 
 	"github.com/Victoroide/axiom-engine/internal/domain"
+	"github.com/Victoroide/axiom-engine/internal/graph"
 	"github.com/Victoroide/axiom-engine/internal/service"
 )
 
@@ -38,7 +39,16 @@ import (
 // @Router /api/v1/topics [get]
 func (h *Handler) handleTopics(c fiber.Ctx) error {
 	ctx := c.Context()
-	topics, err := h.curriculum.Current().Graph().TopicsContext(ctx, c.Query("q"))
+	snapshot, filter := h.curriculum.Current(), c.Query("q")
+	if graph.Canonical(filter) == "" {
+		list, err := snapshot.TopicList(ctx)
+		if err != nil {
+			return writeRead(c, ctx, nil, err)
+		}
+		c.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSONCharsetUTF8)
+		return c.Send(list)
+	}
+	topics, err := snapshot.Graph().TopicsContext(ctx, filter)
 	return writeRead(c, ctx, domain.TopicsResponse{Topics: topics}, err)
 }
 
