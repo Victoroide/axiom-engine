@@ -14,7 +14,7 @@ import (
 	"github.com/Victoroide/axiom-engine/internal/service"
 )
 
-// The file holds what version 0.9.2 sends to each provider for a request with a
+// The file holds what the service sends to each provider for a request with a
 // learning style. Such a request must keep its prompt to the byte. The library
 // writes the fields of a body in a random order, so only their values count.
 func TestLearningStyleRequestBodies(t *testing.T) {

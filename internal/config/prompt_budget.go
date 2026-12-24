@@ -23,7 +23,7 @@ const (
 	// prerequisites, and the shortest learning style.
 	minTopicInputBytes  = PromptScaffoldingBytes + len(`B -[is_a]-> A\n`) + len("Avisual")
 	ollamaContextTokens = 4096
-	// Mistral v0.3 uses 614 tokens for the fixed spans, including chat framing.
+	// Mistral v0.3 uses 630 tokens for the fixed spans, including chat framing.
 	// Reserve additional space for token boundaries around curriculum fields.
 	ollamaScaffoldingTokens = 640
 )
