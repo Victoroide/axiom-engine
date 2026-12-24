@@ -12,6 +12,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- The error for an approved explanation that is too long now gives its length (`explanation has 1176 characters, at most 1000 are allowed`) and says characters instead of runes.
 - Study plans for a curriculum in another language than English often came back in English, and the prompt said that every curriculum is about computer science. It now fits every subject and asks for explanations and resource titles in the language of the topic names. In a test with a Spanish curriculum, 51 of 88 explanations of one model were in English before and none after. A small model that always answered in English still did so for 11 of 44. See [Language](docs/knowledge-graph.md#language).
 
 ## [0.12.0] - 2026-12-24

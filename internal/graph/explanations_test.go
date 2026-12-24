@@ -37,7 +37,7 @@ func TestExplanationErrors(t *testing.T) {
 		"null":                     {linkFile(`{"topic":"Recursion","explanation":null}`), at + "has an empty explanation"},
 		"empty with links":         {linkFile(textEntry("Recursion", "", goodLink)), at + "has an empty explanation"},
 		"null with links":          {linkFile(`{"explanation":null,"topic":"Recursion","resources":[` + goodLink + `]}`), at + "has an empty explanation"},
-		"too long":                 {linkFile(textEntry("Recursion", "hunter2"+strings.Repeat("界", 994))), at + "explanation exceeds 1000 runes"},
+		"too long":                 {linkFile(textEntry("Recursion", "hunter2"+strings.Repeat("界", 994))), at + "explanation has 1001 characters, at most 1000 are allowed"},
 		"line break":               {linkFile(textEntry("Recursion", "hunter2\nhunter2")), at + "explanation contains a control character"},
 		"tab":                      {linkFile(textEntry("Recursion", "hunter2\thunter2")), at + "explanation contains a control character"},
 		"line separator":           {linkFile(textEntry("Recursion", "hunter2\u2028hunter2")), at + "explanation contains a line or paragraph separator"},
