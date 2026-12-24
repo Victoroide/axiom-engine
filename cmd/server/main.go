@@ -44,6 +44,7 @@ const usage = `usage: axiom-server [command]
 Without a command, axiom-server serves the HTTP API.
 
 commands:
+  check-model     make one model call and print whether the model fits
   healthcheck     probe the HTTP API on this host and exit
   mcp             serve the MCP tools over stdio
   mcp-http        serve the MCP tools over protected HTTP
@@ -67,6 +68,8 @@ func run(args []string, stdout io.Writer) error {
 		}
 	case "validate-graph":
 		return runValidateGraph(args[1:], stdout)
+	case "check-model":
+		return runCheckModel(args[1:], stdout)
 	case "mcp":
 		return runMCP(args[1:])
 	case "mcp-http":

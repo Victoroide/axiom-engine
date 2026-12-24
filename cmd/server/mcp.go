@@ -18,30 +18,15 @@ import (
 )
 
 func runMCP(args []string) (err error) {
-	var level slog.LevelVar
-	logger := slog.New(telemetry.LogHandler(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: &level})))
-	slog.SetDefault(logger)
+	cfg, logger, err := startStdio("mcp", args)
 	defer func() {
 		if err != nil {
 			logger.Error("server.failed", "error", err)
 		}
 	}()
-	if len(args) != 0 {
-		return fmt.Errorf("usage: axiom-server mcp")
-	}
-	if err := config.ValidateBAMLLog(os.LookupEnv); err != nil {
-		return err
-	}
-	cfg, err := config.LoadMCP(os.Getenv)
 	if err != nil {
 		return err
 	}
-	if cfg.LLM.Provider == "aws-bedrock" {
-		if err := config.ValidateAWSRetry(os.LookupEnv); err != nil {
-			return err
-		}
-	}
-	level.Set(cfg.LogLevel)
 	traces, err := prepareTracing(cfg, logger)
 	if err != nil {
 		return err
@@ -112,6 +97,26 @@ func runMCP(args []string) (err error) {
 		// appending another protocol frame to a possibly incomplete response.
 		return fmt.Errorf("shutdown: %w", context.DeadlineExceeded)
 	}
+}
+
+// startStdio prepares a command that needs no token. Its log goes to standard error.
+// The logger is usable after an error too.
+func startStdio(command string, args []string) (cfg config.Config, logger *slog.Logger, err error) {
+	var level slog.LevelVar
+	logger = slog.New(telemetry.LogHandler(slog.NewJSONHandler(os.Stderr, &slog.HandlerOptions{Level: &level})))
+	slog.SetDefault(logger)
+	if len(args) != 0 {
+		return cfg, logger, fmt.Errorf("usage: axiom-server %s", command)
+	}
+	if err := config.ValidateBAMLLog(os.LookupEnv); err != nil {
+		return cfg, logger, err
+	}
+	cfg, err = config.LoadMCP(os.Getenv)
+	if err == nil && cfg.LLM.Provider == "aws-bedrock" {
+		err = config.ValidateAWSRetry(os.LookupEnv)
+	}
+	level.Set(cfg.LogLevel)
+	return cfg, logger, err
 }
 
 // sessionError keeps the first 128 characters of an error of the MCP library.
