@@ -6,6 +6,15 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+**Upgrade considerations:**
+
+- **Requests to the model:** Nothing to do. With `openai`, `openai-generic` and `google-ai` they are slightly different now, so a test that compares whole requests needs the new one.
+
+### Fixed
+
+- With `LLM_PROVIDER=openai-generic`, every plan failed if the server ran a Qwen 3.5 or 3.6 model, with `No user query found in messages`, and the chat template of Gemma 3 dropped the prompt. For `openai` and `openai-generic` the prompt is now a message with the role `user` instead of `system`, as for the other providers. A model that reasons before it answers can still reach the reply limit, and the plan fails with the reason `token_limit`. Switching off the reasoning at the model server prevents that.
+- Requests to `google-ai` no longer have a `temperature`, because Google asks to remove it and later Gemini models can refuse it. The default of the model applies instead. The trace span has no `gen_ai.request.temperature` for them.
+
 ## [0.12.1] - 2026-12-24
 
 **Upgrade considerations:**

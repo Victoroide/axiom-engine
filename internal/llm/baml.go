@@ -124,11 +124,11 @@ const plannerTemperature = 0.1
 const nativeLimitMargin = 5 * time.Second
 
 // sendsTemperature reports whether requests carry plannerTemperature. OpenAI
-// reasoning models and Claude 4.7 and later refuse it. On Bedrock, these are the
-// Claude and GPT models, but not gpt-oss.
+// reasoning models and Claude 4.7 and later refuse it, and later Gemini models can.
+// On Bedrock, these are the Claude and GPT models, but not gpt-oss.
 func sendsTemperature(cfg config.LLM) bool {
 	switch cfg.Provider {
-	case "openai", "anthropic":
+	case "openai", "anthropic", "google-ai":
 		return false
 	case "aws-bedrock":
 		// Prefixes of a region and the ARN of its inference profile keep these parts.
@@ -151,6 +151,11 @@ func clientOptions(cfg config.LLM) map[string]any {
 	// The native client returns what it can read of an unfinished reply, so only a
 	// normal end passes, and a missing finish reason except on Bedrock.
 	const complete = "finish_reason_allow_list"
+	if cfg.Provider == "openai" || cfg.Provider == "openai-generic" {
+		// By default these two get the prompt as a system message, which the chat
+		// templates of some models refuse or drop. This option is not in the request.
+		opts["default_role"] = "user"
+	}
 	switch cfg.Provider {
 	case "aws-bedrock":
 		if cfg.BedrockRegion != "" {
@@ -163,7 +168,7 @@ func clientOptions(cfg config.LLM) map[string]any {
 		opts["inference_configuration"] = inference
 		opts[complete] = []string{"end_turn", "stop_sequence"}
 	case "google-ai":
-		opts["generationConfig"] = map[string]any{"maxOutputTokens": cfg.OutputTokens(), "temperature": plannerTemperature}
+		opts["generationConfig"] = map[string]any{"maxOutputTokens": cfg.OutputTokens()}
 		opts[complete] = []string{"STOP"}
 	case "openai":
 		opts["max_completion_tokens"] = cfg.OutputTokens()
