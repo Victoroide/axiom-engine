@@ -103,7 +103,16 @@ func newServer(cfg config.Config, curriculum *graph.Curriculum, planner service.
 		return nil, out, toolError(ctx, err)
 	})
 	addTool(s, readOnlyTool("list_topics", "List topics", "List curriculum topics with their direct prerequisites and dependents. The other tools accept these names."), func(ctx context.Context, _ *mcp.CallToolRequest, in ListTopicsInput) (*mcp.CallToolResult, domain.TopicsResponse, error) {
-		topics, err := curriculum.Current().Graph().TopicsContext(ctx, in.Q)
+		snapshot := curriculum.Current()
+		if graph.Canonical(in.Q) == "" {
+			list, err := snapshot.SortedTopicList(ctx)
+			if err != nil {
+				return nil, domain.TopicsResponse{}, toolError(ctx, err)
+			}
+			result, err := toolAnswer(ctx, list, true)
+			return result, domain.TopicsResponse{}, toolError(ctx, err)
+		}
+		topics, err := snapshot.Graph().TopicsContext(ctx, in.Q)
 		return nil, domain.TopicsResponse{Topics: topics}, toolError(ctx, err)
 	})
 	addTool(s, readOnlyTool("get_topic_path", "Get topic path", "Get a topic's prerequisite chain in study order"), func(ctx context.Context, _ *mcp.CallToolRequest, in TopicPathInput) (*mcp.CallToolResult, domain.TopicPathResponse, error) {

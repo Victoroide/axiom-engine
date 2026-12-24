@@ -6,6 +6,8 @@ import (
 
 	"github.com/google/jsonschema-go/jsonschema"
 	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/Victoroide/axiom-engine/internal/domain"
 )
 
 // addTool adds a tool whose output schema accepts fields it does not describe.
@@ -19,10 +21,21 @@ func addTool[In, Out any](s *mcp.Server, tool *mcp.Tool, handler mcp.ToolHandler
 	}
 	acceptNewFields(schema)
 	tool.OutputSchema = schema
-	mcp.AddTool(s, tool, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, Out, error) {
+	// The SDK would check the answer against the schema that is made from its own
+	// type, for up to 20 times the memory of the answer.
+	mcp.AddTool(s, tool, func(ctx context.Context, req *mcp.CallToolRequest, in In) (*mcp.CallToolResult, any, error) {
 		ctx, cancel := startTool(ctx)
 		defer cancel()
-		return handler(ctx, req, in)
+		result, out, err := handler(ctx, req, in)
+		if err != nil || result != nil {
+			return result, nil, err
+		}
+		data, err := domain.MarshalSorted(out)
+		if err != nil {
+			return nil, nil, err
+		}
+		result, err = toolAnswer(ctx, data, false)
+		return result, nil, toolError(ctx, err)
 	})
 }
 
