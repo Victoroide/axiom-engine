@@ -14,6 +14,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - With `LLM_PROVIDER=openai-generic`, every plan failed if the server ran a Qwen 3.5 or 3.6 model, with `No user query found in messages`, and the chat template of Gemma 3 dropped the prompt. For `openai` and `openai-generic` the prompt is now a message with the role `user` instead of `system`, as for the other providers. A model that reasons before it answers can still reach the reply limit, and the plan fails with the reason `token_limit`. Switching off the reasoning at the model server prevents that.
 - Requests to `google-ai` no longer have a `temperature`, because Google asks to remove it and later Gemini models can refuse it. The default of the model applies instead. The trace span has no `gen_ai.request.temperature` for them.
+- `axiom-server-launch` now uses the native library beside it when `BAML_LIBRARY_PATH` is unset or empty and exactly one `libbaml_cffi*.so` or `libbaml_cffi*.dylib` lies there, and sets `BAML_LIBRARY_DISABLE_DOWNLOAD=true` unless it is set. Before, an extracted archive downloaded the library again (48 MB) when `HOME` was set, and ended with a Go stack trace that did not name the setting without a usable home directory, as under a service manager. A value that you set stays, and with no such file or with two the launcher changes nothing. The guides no longer ask for the two settings.
 
 ## [0.12.1] - 2026-12-24
 

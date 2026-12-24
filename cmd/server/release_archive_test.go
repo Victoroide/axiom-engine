@@ -275,6 +275,176 @@ func TestReleaseArchiveLauncher(t *testing.T) {
 	}
 }
 
+// archiveCopy builds a folder with a space in its name that holds the launcher
+// of the extracted archive, the server and the given number of copies of the
+// native library, so that each case sees a different folder.
+func archiveCopy(t *testing.T, archive string, libraries ...string) string {
+	t.Helper()
+	dir := filepath.Join(t.TempDir(), "extracted archive")
+	if err := os.Mkdir(dir, 0o755); err != nil { //nolint:gosec // The folder is a fixture that the test runs from.
+		t.Fatal(err)
+	}
+	launcher, err := os.ReadFile(filepath.Join(archive, "axiom-server-launch")) //nolint:gosec // Copy the launcher that the archive carries.
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "axiom-server-launch"), launcher, 0o755); err != nil { //nolint:gosec // The launcher must be executable.
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join(archive, "axiom-server"), filepath.Join(dir, "axiom-server")); err != nil {
+		t.Fatal(err)
+	}
+	real, err := filepath.Glob(filepath.Join(archive, "libbaml_cffi*"))
+	if err != nil || len(real) != 1 {
+		t.Fatalf("expected one native library in the archive: %v (%v)", real, err)
+	}
+	for _, name := range libraries {
+		if err := os.Symlink(real[0], filepath.Join(dir, name)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return dir
+}
+
+func TestReleaseArchiveLauncherLibrary(t *testing.T) {
+	archive := os.Getenv("RELEASE_ARCHIVE_TEST_INSTALL")
+	if archive == "" {
+		t.Skip("run make release-archive-test to exercise an extracted archive")
+	}
+	matches, err := filepath.Glob(filepath.Join(archive, "libbaml_cffi*"))
+	if err != nil || len(matches) != 1 {
+		t.Fatalf("expected one native library in the archive: %v (%v)", matches, err)
+	}
+	library := filepath.Base(matches[0])
+	run := func(t *testing.T, dir string, env ...string) (string, string, int) {
+		t.Helper()
+		cmd := exec.CommandContext(t.Context(), filepath.Join(dir, "axiom-server-launch"), "version") //nolint:gosec // Exercise the launcher of the extracted archive.
+		cmd.Dir = t.TempDir()
+		cmd.Env = env
+		var stdout, stderr bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &stdout, &stderr
+		status := 0
+		var exit *exec.ExitError
+		if err := cmd.Run(); errors.As(err, &exit) {
+			status = exit.ExitCode()
+		} else if err != nil {
+			t.Fatal(err)
+		}
+		return stdout.String(), stderr.String(), status
+	}
+	const noHome = "baml: failed to determine or create cache directory"
+	t.Run("found beside the launcher without HOME", func(t *testing.T) {
+		stdout, stderr, status := run(t, archiveCopy(t, archive, library), "PATH=/usr/bin:/bin")
+		if status != 0 || !strings.HasPrefix(stdout, "v") {
+			t.Fatalf("exit %d, stdout %q, stderr %q", status, stdout, stderr)
+		}
+	})
+	t.Run("found beside the launcher downloads nothing", func(t *testing.T) {
+		home := t.TempDir()
+		stdout, stderr, status := run(t, archiveCopy(t, archive, library), "PATH=/usr/bin:/bin", "HOME="+home)
+		// The runtime may create its cache folder, but a download leaves a file in it.
+		var files []string
+		err := filepath.WalkDir(home, func(path string, entry os.DirEntry, err error) error {
+			if err == nil && !entry.IsDir() {
+				files = append(files, path)
+			}
+			return err
+		})
+		if status != 0 || err != nil || len(files) != 0 {
+			t.Fatalf("exit %d, stdout %q, stderr %q, files in HOME %v (%v)", status, stdout, stderr, files, err)
+		}
+	})
+	t.Run("a relative call from another folder", func(t *testing.T) {
+		dir := archiveCopy(t, archive, library)
+		cmd := exec.CommandContext(t.Context(), "./extracted archive/axiom-server-launch", "version") //nolint:gosec // Exercise the launcher of the extracted archive.
+		cmd.Dir = filepath.Dir(dir)
+		cmd.Env = []string{"PATH=/usr/bin:/bin"}
+		if output, err := cmd.CombinedOutput(); err != nil || !strings.HasPrefix(string(output), "v") {
+			t.Fatalf("%v: %s", err, output)
+		}
+	})
+	t.Run("a set path wins", func(t *testing.T) {
+		dir := archiveCopy(t, archive, library)
+		missing := filepath.Join(t.TempDir(), library)
+		_, stderr, status := run(t, dir, "PATH=/usr/bin:/bin", "HOME="+t.TempDir(), "BAML_LIBRARY_PATH="+missing, "BAML_LIBRARY_DISABLE_DOWNLOAD=true")
+		if status != 2 || !strings.Contains(stderr, "baml: failed loading shared library") || !strings.Contains(stderr, missing) {
+			t.Fatalf("the library beside the launcher replaced the set path: exit %d, stderr %q", status, stderr)
+		}
+	})
+	t.Run("a set path in another folder works", func(t *testing.T) {
+		elsewhere := archiveCopy(t, archive, library)
+		stdout, stderr, status := run(t, archiveCopy(t, archive), "PATH=/usr/bin:/bin", "BAML_LIBRARY_PATH="+filepath.Join(elsewhere, library), "BAML_LIBRARY_DISABLE_DOWNLOAD=true")
+		if status != 0 || !strings.HasPrefix(stdout, "v") {
+			t.Fatalf("exit %d, stdout %q, stderr %q", status, stdout, stderr)
+		}
+	})
+	t.Run("two libraries stay as before", func(t *testing.T) {
+		_, stderr, status := run(t, archiveCopy(t, archive, library, "libbaml_cffi-second.so"), "PATH=/usr/bin:/bin")
+		if status != 2 || !strings.Contains(stderr, noHome) {
+			t.Fatalf("exit %d, stderr %q", status, stderr)
+		}
+	})
+	t.Run("no library stays as before", func(t *testing.T) {
+		_, stderr, status := run(t, archiveCopy(t, archive), "PATH=/usr/bin:/bin")
+		if status != 2 || !strings.Contains(stderr, noHome) {
+			t.Fatalf("exit %d, stderr %q", status, stderr)
+		}
+	})
+	t.Run("the server is live without HOME", func(t *testing.T) {
+		dir := archiveCopy(t, archive, library)
+		port := freePort(t)
+		cmd := exec.CommandContext(t.Context(), filepath.Join(dir, "axiom-server-launch")) //nolint:gosec // Exercise the launcher of the extracted archive.
+		cmd.Dir = t.TempDir()
+		cmd.Env = []string{"PATH=/usr/bin:/bin", "AXIOM_AUTH_DISABLED=true", "AWS_EC2_METADATA_DISABLED=true", "PORT=" + port}
+		var logs bytes.Buffer
+		cmd.Stdout, cmd.Stderr = &logs, &logs
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
+		}
+		var waitErr error
+		exited := make(chan struct{})
+		go func() {
+			waitErr = cmd.Wait()
+			close(exited)
+		}()
+		t.Cleanup(func() {
+			_ = cmd.Process.Signal(syscall.SIGKILL)
+			select {
+			case <-exited:
+			case <-time.After(10 * time.Second):
+			}
+		})
+		deadline := time.After(30 * time.Second)
+		for {
+			request, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "http://127.0.0.1:"+port+"/livez", nil)
+			if err != nil {
+				t.Fatal(err)
+			}
+			request.Close = true // An idle connection would hold the shutdown back.
+			if response, err := http.DefaultClient.Do(request); err == nil {
+				_ = response.Body.Close()
+				if response.StatusCode == http.StatusOK {
+					break
+				}
+			}
+			select {
+			case <-exited:
+				t.Fatalf("the server ended before it was live: %v\n%s", waitErr, logs.String())
+			case <-deadline:
+				t.Fatalf("the server was not live in 30 seconds\n%s", logs.String())
+			case <-time.After(100 * time.Millisecond):
+			}
+		}
+		if err := cmd.Process.Signal(syscall.SIGTERM); err != nil {
+			t.Fatal(err)
+		}
+		<-exited
+		if waitErr != nil {
+			t.Fatalf("the server did not stop cleanly: %v\n%s", waitErr, logs.String())
+		}
+	})
+}
+
 type archiveTraceCollector struct {
 	server  *httptest.Server
 	resume  func()
