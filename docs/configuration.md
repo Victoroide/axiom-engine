@@ -111,7 +111,7 @@ The key of the selected provider may contain only visible ASCII characters (`0x2
 | `LLM_MAX_CONCURRENCY` | `16` | `1` to `1024`. Maximum simultaneous in-flight provider calls across the entire process. |
 | `LLM_MAX_CONTEXT_EDGES` | `256` | Positive integer. Maximum distinct tuples in the shared local neighborhood, including edges touching depth-two nodes. |
 | `LLM_MAX_OUTPUT_TOKENS` | `2048` | Integer from `256` to `65536`. Maximum tokens of one model reply, which covers one topic. The model must allow the value. For Ollama, it also sets the part of the context that is reserved for the reply. |
-| `LLM_MAX_PREREQUISITES` | `12` | Positive integer. Maximum prerequisite entries in one model call, after excluding mastered prerequisites and those with an [approved explanation](knowledge-graph.md#approved-explanations). A topic with more gets several calls, see [Long topics](#long-topics). |
+| `LLM_MAX_PREREQUISITES` | `12` (`7` for Ollama) | Positive integer. Maximum prerequisite entries in one model call, after excluding mastered prerequisites and those with an [approved explanation](knowledge-graph.md#approved-explanations). A topic with more gets several calls, see [Long topics](#long-topics). |
 | `LLM_MAX_REQUEST_INPUT_BYTES` | `131072` | Integer at least `LLM_MAX_TOPIC_INPUT_BYTES`. Maximum combined accounted input bytes across the calls of one plan request, without second tries. |
 | `LLM_MAX_RETRIES_PER_PLAN` | `1` | Integer from `0` to `100`. Maximum second tries of one plan for topics whose model reply cannot be used. Each topic gets at most one. `0` turns them off. See the notes below. |
 | `LLM_MAX_TOPIC_INPUT_BYTES` | `16384` (`4480` for Ollama at `4096` context tokens) | Integer at least `3094`. Maximum accounted input bytes for one model call. Ollama also applies its context ceiling. |
@@ -272,7 +272,8 @@ JSON, SSE and MCP use the configured provider's inclusive limits. Each topic inc
 
 A topic that fits into one model call gets one, with the shared neighborhood and its full prerequisite order. The service divides a topic into several calls if it has more than `LLM_MAX_PREREQUISITES` open prerequisites, which are those that are not mastered and have no [approved explanation](knowledge-graph.md#approved-explanations), or if the call would exceed the byte or edge limits.
 
-- Each call asks for up to 7 prerequisites in study order, or fewer if `LLM_MAX_PREREQUISITES` is lower. In a test with a small model, lists of up to 7 were almost complete, while longer ones lacked about half of their entries.
+- Each call asks for up to 7 prerequisites in study order, or fewer if `LLM_MAX_PREREQUISITES` is lower. In a test with a small model, lists of up to 7 were almost complete, while those with 8 to 12 lacked more than half of their entries.
+- With Ollama, `LLM_MAX_PREREQUISITES` is 7 by default, so no call has a longer list. For a small model behind `openai-generic`, set it to 7 yourself.
 - Instead of the neighborhood, each call carries only the relations between its prerequisites, the topic and the other prerequisites of the topic. A topic without prerequisites keeps one call, with only the relations to its direct neighbors.
 - A divided topic does not ask again for prerequisites that an earlier topic of the same plan covers. If it has an approved explanation and nothing is left to ask for, it makes no call.
 - All calls count against `LLM_MAX_REQUEST_INPUT_BYTES`, and a plan makes at most `MAX_FAILED_TOPICS` calls, plus second tries. With the default, a single topic can have up to 70 open prerequisites. A plan that needs more calls returns `curriculum_context_too_large`: send fewer failed topics, or the topics that the learner has mastered.
@@ -281,10 +282,10 @@ A topic that fits into one model call gets one, with the shared neighborhood and
 
 ### Effect of the default limits
 
-- The 12-entry prerequisite limit keeps the requested output of one call to at most 13 study items by default.
+- The 12-entry prerequisite limit keeps the requested output of one call to at most 13 study items by default. With Ollama, the limit of 7 keeps it to 8.
 - The [example curriculum](../examples/graphs/computer-science.json) has a longest path of 11 prerequisites, while a full order also includes distinct prerequisites from other branches.
 - With the general byte limits, all 130 single-topic requests without mastery are accepted. 113 need one model call and 17 need two to four. `Write Ahead Logging` has 13 prerequisites and two calls, `Sharding` has 24 and four.
-- With the 4,480 bytes of Ollama at 4,096 context tokens, all 130 are accepted too. 36 exceed the byte limit with their neighborhood and get smaller calls.
+- With the 4,480 bytes of Ollama at 4,096 context tokens, all 130 are accepted too. 36 exceed the byte limit with their neighborhood and get smaller calls. 77 need one model call and 53 need two to four: 197 calls for one plan of each topic, or 171 with `LLM_MAX_PREREQUISITES=12`.
 - With `LLM_MAX_PREREQUISITES=24`, each of the 130 topics gets one call. Check completion length before raising the limit for production traffic, and raise `LLM_MAX_OUTPUT_TOKENS` if replies do not fit.
 
 ### Derivation and fixtures

@@ -1,6 +1,7 @@
 package config
 
 import (
+	"maps"
 	"strings"
 	"testing"
 )
@@ -88,5 +89,34 @@ func TestPromptBudgetOllamaContextConfiguration(t *testing.T) {
 				})
 			}
 		})
+	}
+}
+
+func TestPrerequisiteLimitByProvider(t *testing.T) {
+	providers := map[string]map[string]string{
+		"aws-bedrock":    {},
+		"openai":         {"OPENAI_API_KEY": "key"},
+		"openai-generic": {"LLM_BASE_URL": "http://localhost:8000/v1"},
+		"anthropic":      {"ANTHROPIC_API_KEY": "key"},
+		"google-ai":      {"GOOGLE_API_KEY": "key"},
+		"ollama":         {},
+	}
+	for name, load := range map[string]func(func(string) string) (Config, error){"HTTP": Load, "MCP": LoadMCP} {
+		for provider, settings := range providers {
+			for _, set := range []string{"", "5", "12", "24"} {
+				t.Run(name+" "+provider+" "+set, func(t *testing.T) {
+					want := map[string]int{"": 12, "5": 5, "12": 12, "24": 24}[set]
+					if provider == "ollama" && set == "" {
+						want = 7
+					}
+					env := map[string]string{"AXIOM_AUTH_DISABLED": "true", "LLM_PROVIDER": provider, "LLM_MODEL": "model", "LLM_MAX_PREREQUISITES": set}
+					maps.Copy(env, settings)
+					cfg, err := load(func(key string) string { return env[key] })
+					if err != nil || cfg.PromptBudget.MaxPrerequisites != want {
+						t.Errorf("limit = %d, error = %v, want %d", cfg.PromptBudget.MaxPrerequisites, err, want)
+					}
+				})
+			}
+		}
 	}
 }

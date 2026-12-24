@@ -142,7 +142,7 @@ func (p *PreparedPlan) prepareCurriculum(ctx context.Context, requested []string
 			}
 		}
 		if divided {
-			calls, err = divideTopic(ctx, g, calls[0].request, chain, min(partPrerequisites, budget.MaxPrerequisites), p.service.maxFailedTopics-len(p.topics))
+			calls, err = divideTopic(ctx, g, calls[0].request, chain, min(config.PartPrerequisites, budget.MaxPrerequisites), p.service.maxFailedTopics-len(p.topics))
 			if err != nil {
 				return err
 			}
