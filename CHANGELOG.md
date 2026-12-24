@@ -6,11 +6,23 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.9.2] - 2026-12-23
+
+**Upgrade considerations:**
+
+- **`SWAGGER_ENABLED=true`, the default:** Upgrade promptly if clients that you do not fully trust can reach the service. If you cannot upgrade yet, set `SWAGGER_ENABLED=false`.
+- **`axiom-server mcp-http`:** A caller that has more than 64 MiB of request bodies in open requests gets HTTP 503, now also while its requests wait, run or are answered. With the default rate limit, one client address cannot reach this.
+
 ### Changed
 
 - In `mcp-http`, the body of a request now counts until the request ends toward the 64 MiB that one caller can have at the same time, and toward the 128 MiB of all callers together. Before, a body counted only while it was arriving. Each caller always has room for one body of the largest size, or for several smaller ones. A further request gets HTTP 503 `service_unavailable` with `Retry-After: 1`, as before. See [Limits](docs/mcp.md#limits).
 - With `SWAGGER_ENABLED=true`, the API reference page needs less memory and processor time. The answers are the same.
 - With `HTTP_LISTENER=net-http`, a client that reads a large answer slowly over HTTP/1.1 costs less processor time.
+
+### Security
+
+- With `SWAGGER_ENABLED=true`, which is the default, a client without a token could make the service use up its memory with requests for the files of the API reference page. On the default listener this took more than a hundred connections and affected versions 0.1.0 to 0.9.1. With `HTTP_LISTENER=net-http`, a few HTTP/2 connections were enough, in versions 0.1.1 to 0.9.1. All requests for a file now share one copy.
+- In `axiom-server mcp-http`, versions 0.2.0 to 0.9.1, a caller with a valid token and several client addresses could do the same with many large requests at the same time. A request now counts toward the limits for request bodies until it ends.
 
 ## [0.9.1] - 2026-12-23
 
@@ -505,7 +517,8 @@ The next points correct or complete the notes of 0.7.1 and 0.9.0.
 - Require `golang.org/x/crypto v0.58.1-0.20261009181718-2f1f834330b2`, removing the module-version finding for GO-2026-5932; the affected OpenPGP package is not imported by the service.
 - Pin the distroless runtime base to a digest that ships zlib1g 1:1.3.dfsg+really1.3.1-1+deb13u1, fixing CVE-2026-76844, CVE-2026-85091 and CVE-2026-27171.
 
-[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.9.1...HEAD
+[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.9.2...HEAD
+[0.9.2]: https://github.com/Victoroide/axiom-engine/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/Victoroide/axiom-engine/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/Victoroide/axiom-engine/compare/v0.8.0...v0.9.0
 [0.8.0]: https://github.com/Victoroide/axiom-engine/compare/v0.7.1...v0.8.0
