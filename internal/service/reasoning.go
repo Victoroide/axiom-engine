@@ -434,20 +434,31 @@ func (s *ReasoningService) logPlannerFailure(ctx context.Context, topic string, 
 		slog.String("topic", fmt.Sprintf("%.128s", topic)),
 		slog.String("outcome", outcome),
 	)
-	var upstream *UpstreamError
-	if errors.As(err, &upstream) {
-		if upstream.Reason != "" {
-			attrs = append(attrs, slog.String("reason", upstream.Reason))
-		}
-		if upstream.Exception != "" {
-			attrs = append(attrs, slog.String("exception", upstream.Exception))
-		}
-		if upstream.Reason == "" && upstream.Exception == "" && upstream.Status != 0 {
-			attrs = append(attrs, slog.Int("status", upstream.Status))
-		}
+	reason, exception, status := failureDetail(err)
+	if reason != "" {
+		attrs = append(attrs, slog.String("reason", reason))
+	}
+	if exception != "" {
+		attrs = append(attrs, slog.String("exception", exception))
+	}
+	if status != 0 {
+		attrs = append(attrs, slog.Int("status", status))
 	}
 	attrs = append(attrs, slog.Float64("duration_ms", float64(elapsed.Microseconds())/1000))
 	s.logger.LogAttrs(ctx, slog.LevelWarn, "planner.failed", attrs...)
+}
+
+// failureDetail returns what is safe to report about a failure. The status counts
+// only if nothing else explains the failure.
+func failureDetail(err error) (reason, exception string, status int) {
+	var upstream *UpstreamError
+	if !errors.As(err, &upstream) {
+		return "", "", 0
+	}
+	if upstream.Reason == "" && upstream.Exception == "" {
+		status = upstream.Status
+	}
+	return upstream.Reason, upstream.Exception, status
 }
 
 func countTotalItems(plans [][]domain.PlanItem) int {

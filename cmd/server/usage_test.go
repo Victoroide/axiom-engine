@@ -9,7 +9,7 @@ import (
 	"testing"
 )
 
-var commandNames = []string{"healthcheck", "mcp", "mcp-http", "validate-graph", "version", "help"}
+var commandNames = []string{"check-model", "healthcheck", "mcp", "mcp-http", "validate-graph", "version", "help"}
 
 // runEntryPoint starts the real entry point without any AXIOM_ setting, so a
 // command that read the settings first would fail on the missing token.
