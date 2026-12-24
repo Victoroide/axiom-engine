@@ -114,7 +114,8 @@ func TestPlansWithoutAnyCall(t *testing.T) {
 }
 
 // Whatever has a text, is mastered or has to be divided: the calls ask for topics
-// without a text only, none is without need, and every failed topic has one event.
+// without a text only, none is without need, none for a topic with a text asks for
+// another failed topic, and every failed topic has one event.
 func TestCallsAskOnlyForMissingTextsProperty(t *testing.T) {
 	rapid.Check(t, func(t *rapid.T) {
 		names, g := drawCurriculum(t, 9)
@@ -157,7 +158,7 @@ func TestCallsAskOnlyForMissingTextsProperty(t *testing.T) {
 				t.Fatalf("a call without need: %+v", r)
 			}
 			for _, prerequisite := range r.PrerequisiteOrder {
-				if !missing[prerequisite] {
+				if !missing[prerequisite] || !missing[r.Topic] && slices.Contains(failed, prerequisite) {
 					t.Fatalf("asked for %q in %+v", prerequisite, r)
 				}
 			}
@@ -189,6 +190,63 @@ func TestCallsAskOnlyForMissingTextsProperty(t *testing.T) {
 			t.Fatalf("events = %+v, want one for each of %v", log.events, failed)
 		}
 	})
+}
+
+// The call for Functions must explain Functions, so the call for Recursion, which has
+// a text, does not ask for it again. Without another prerequisite there is no such call.
+func TestTopicWithTextLeavesOutFailedTopics(t *testing.T) {
+	plain := [][2]string{{"Recursion", "Functions"}}
+	branched := [][2]string{{"Recursion", "Functions"}, {"Recursion", "Stacks"}}
+	long := [][2]string{
+		{"Recursion", "Functions"}, {"Functions", "Step 5"}, {"Step 5", "Step 4"}, {"Step 4", "Step 3"},
+		{"Step 3", "Step 2"}, {"Step 2", "Step 1"}, {"Step 1", "Step 0"},
+	}
+	full := [][2]string{{"Recursion", "Functions"}, {"Functions", "Step 2"}, {"Step 2", "Step 1"}, {"Step 1", "Step 0"}}
+	for name, tc := range map[string]struct {
+		relations [][2]string
+		failed    []string
+		calls     []string // the topic and the prerequisites of each call
+		items     int
+	}{
+		"prerequisite first":         {plain, []string{"Functions", "Recursion"}, []string{"Functions []"}, 2},
+		"topic with text first":      {plain, []string{"Recursion", "Functions"}, []string{"Functions []"}, 2},
+		"another prerequisite":       {branched, []string{"Functions", "Recursion"}, []string{"Functions []", "Recursion [Stacks]"}, 3},
+		"another prerequisite, last": {branched, []string{"Recursion", "Functions"}, []string{"Functions []", "Recursion [Stacks]"}, 3},
+		"divided prerequisite":       {long, []string{"Functions", "Recursion"}, []string{"Functions [Step 0 Step 1 Step 2]", "Functions [Step 3 Step 4 Step 5]"}, 8},
+		"divided prerequisite, last": {long, []string{"Recursion", "Functions"}, []string{"Functions []", "Recursion [Step 0 Step 1 Step 2]", "Recursion [Step 3 Step 4 Step 5]"}, 8},
+		"full prerequisite":          {full, []string{"Functions", "Recursion"}, []string{"Functions [Step 0 Step 1 Step 2]"}, 5},
+	} {
+		t.Run(name, func(t *testing.T) {
+			tuples := make([]any, len(tc.relations))
+			for i, r := range tc.relations {
+				tuples[i] = domain.GraphTuple{Subject: r[0], Relation: "depends_on", Object: r[1]}
+			}
+			g := withExplanations(t, decodeObjects(t, tuples), "Recursion")
+			budget := config.DefaultPromptBudget()
+			budget.MaxPrerequisites = 3
+			planner, log := &partPlanner{}, &planLog{}
+			svc := longTopicService(g, planner, Options{Logger: slog.New(slog.DiscardHandler), PromptBudget: budget})
+			plan, err := svc.GeneratePlan(t.Context(), request(tc.failed...), WithProgress(log.report))
+			if err != nil {
+				t.Fatal(err)
+			}
+			calls := make([]string, 0, len(planner.requests))
+			for _, r := range planner.requests {
+				calls = append(calls, fmt.Sprint(r.Topic, " ", r.PrerequisiteOrder))
+			}
+			slices.Sort(calls)
+			if !slices.Equal(calls, tc.calls) || len(plan.Items) != tc.items || plan.Meta.PrerequisitesMissing != 0 {
+				t.Errorf("calls = %q for %v, want %q for %d topics", calls, itemTopics(plan.Items), tc.calls, tc.items)
+			}
+			if len(log.events) != 2 {
+				t.Errorf("events = %+v, want one for each failed topic", log.events)
+			}
+			called := slices.ContainsFunc(planner.requests, func(r TopicRequest) bool { return r.Topic == "Recursion" })
+			if own := (domain.TopicProgress{Topic: "Recursion", Index: slices.Index(tc.failed, "Recursion"), ItemsGenerated: 1}); !called && log.events[0] != own {
+				t.Errorf("events = %+v, want first %+v", log.events, own)
+			}
+		})
+	}
 }
 
 // The reply for a failed topic with a text needs one of the wanted prerequisites,
