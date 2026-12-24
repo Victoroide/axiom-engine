@@ -146,6 +146,8 @@ Use the launcher as the client command, because native diagnostics can appear on
 
 With the image, set `command` to `docker` and `args` to `["run", "--rm", "-i", "axiom-engine:local", "mcp"]`, without `env`. Build that image first, or write the name of the published one ([Container image](deployment.md#container-image)).
 
+For your own curriculum, add `"GRAPH_FILE": "/absolute/path/course.json"` to `env`. Without it the tools use the built-in computer science topics. With the image, mount the file and pass its path in the container: add `"-v", "/absolute/path/course.json:/course.json:ro", "-e", "GRAPH_FILE=/course.json"` to `args` before the image name.
+
 `generate_study_plan` calls a model. Add the settings of your [model provider](configuration.md#model-provider-settings), here with an API key:
 
 ```json
