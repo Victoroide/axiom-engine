@@ -28,7 +28,7 @@ func TestAdapterOmitsCredentialsAtNativeCall(t *testing.T) {
 		t.Setenv(key, "dummy-native-trace-value")
 	}
 	called := false
-	adapter := newBAML(config.DefaultLLM(), func(_ context.Context, _ []types.GraphTuple, _ string, _ []string, _ string, opts ...baml.CallOptionFunc) (types.AdaptiveStudyPlan, error) {
+	adapter := newBAML(config.DefaultLLM(), func(_ context.Context, _ []types.GraphTuple, _ string, _ []string, _ string, opts ...baml.CallOptionFunc) (string, error) {
 		called = true
 		if len(opts) == 0 {
 			t.Fatal("native call options are missing")
@@ -49,7 +49,7 @@ func TestAdapterOmitsCredentialsAtNativeCall(t *testing.T) {
 				t.Errorf("native call did not remove %s", key)
 			}
 		}
-		return types.AdaptiveStudyPlan{}, nil
+		return `{"items": []}`, nil
 	}, baml.NewCollector)
 	if _, err := adapter.GenerateTopic(t.Context(), topicRequest()); err != nil || !called {
 		t.Fatalf("native call reached = %t, error = %v", called, err)
@@ -77,7 +77,7 @@ func TestAdapterDisablesNativeTraceExport(t *testing.T) {
 	registry := runtime.NewClientRegistry()
 	registry.AddLlmClient("Fixture", f.settings.Provider, clientOptions(f.settings))
 	registry.SetPrimaryClient("Fixture")
-	_, err = baml.GenerateTopicPlan(ctx, nil, nativeTraceControlTopic, nil, "visual", baml.WithClientRegistry(registry))
+	_, err = baml.GenerateTopicReply(ctx, nil, nativeTraceControlTopic, nil, "visual", baml.WithClientRegistry(registry))
 	if err == nil || !strings.Contains(err.Error(), providerText) || f.count() != 2 {
 		t.Fatalf("control error = %v, attempts = %d", err, f.count())
 	}
