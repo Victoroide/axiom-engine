@@ -34,7 +34,7 @@ func addTool[In, Out any](s *mcp.Server, tool *mcp.Tool, handler mcp.ToolHandler
 		if err != nil {
 			return nil, nil, err
 		}
-		result, err = toolAnswer(ctx, data, false)
+		result, err = toolAnswer(ctx, data, toolScopes[tool.Name] == ScopePlanGenerate)
 		return result, nil, toolError(ctx, err)
 	})
 }

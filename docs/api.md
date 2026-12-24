@@ -86,6 +86,14 @@ With [shared tenant quotas](configuration.md#shared-tenant-quotas) enabled:
 - Once admitted, client errors, cancellation, and provider failures retain their charges.
 - A tenant storage failure returns HTTP 503 `service_unavailable` with details `rate limit storage temporarily unavailable`, `Retry-After: 1`, and the admitted IP headers.
 
+## Large Answers
+
+An answer of 256 KiB or more counts toward a limit: one caller can have up to 64 MiB of them open at the same time, and all callers together up to 128 MiB. An answer is open until the client has read it, or until the write timeout: `REQUEST_TIMEOUT` plus 10 seconds, so 30 seconds by default. Each caller always has room for one. Smaller answers, the whole topic list and new study plans never count. A stored plan that is sent again for its `Idempotency-Key` counts.
+
+Answers this large need a curriculum of about a thousand topics, or of several hundred with long names or approved links. With the default rate limit, one client address can reach the limit only with answers of more than about 1.3 MB. If you raise the rate limit, divide 64 MiB by the size of your answers. For example, one caller can have about 15 searches open that each find all 20,000 topics of a curriculum.
+
+With verified access tokens, a caller is one subject or [registered client](configuration.md#verified-http-authentication) of a tenant. All users of a platform that has one registered client share the room of that client. In shared mode a caller is a client address, as for the rate limit. A further large answer is refused with HTTP 503 `service_unavailable` and `Retry-After: 1`. Read the answers, or ask for fewer at the same time.
+
 ---
 
 ## Common Headers
@@ -170,6 +178,7 @@ Unknown topic values echoed in validation error details follow bounded quoting r
   - Access token keys unavailable (verified mode): `Retry-After` from 1 to 30, the seconds until the next key refresh may start; details `access token keys temporarily unavailable`; no `WWW-Authenticate`.
   - Circuit breaker open after consecutive upstream failures: `Retry-After: 15`, details `reasoning temporarily unavailable` (`Retry-After: 1` while half-open and probe requests are in flight).
   - Concurrency limit reached (`LLM_QUEUE_TIMEOUT` exceeded): `Retry-After: 1`, details `reasoning temporarily unavailable`.
+  - Too many [large answers](#large-answers) open: `Retry-After: 1`, details `reasoning temporarily unavailable`.
   - Upstream capacity limit or rate throttling: `Retry-After: 5`, details `upstream throttled`.
   - In-flight request canceled during graceful shutdown: `Retry-After: 1`, details `server shutting down`.
 - **504 `gateway_timeout`**: details `reasoning exceeded deadline`; no `Retry-After`.

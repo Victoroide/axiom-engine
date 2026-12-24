@@ -21,7 +21,10 @@ import (
 	"github.com/Victoroide/axiom-engine/internal/domain"
 )
 
-type verifiedReplayKey struct{}
+type (
+	verifiedReplayKey    struct{}
+	verifiedPrincipalKey struct{}
+)
 type credentialTrailerKey struct{}
 
 // Fiber discards trailers before routing. Capture only credential presence
@@ -96,6 +99,7 @@ func (a *verifiedAccess) authorize(c fiber.Ctx) error {
 		c.Set("WWW-Authenticate", "Bearer")
 		return c.Status(fiber.StatusUnauthorized).JSON(domain.ErrorResponse{Error: "unauthorized", Details: "missing or invalid access token"})
 	}
+	c.Locals(verifiedPrincipalKey{}, principal)
 	if len(c.Request().Header.PeekAll("Idempotency-Key")) != 0 {
 		c.Locals(verifiedReplayKey{}, verifiedNamespace(principal))
 	}

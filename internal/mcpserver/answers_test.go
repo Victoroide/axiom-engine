@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -138,8 +139,8 @@ func (w *heldWriter) Write(p []byte) (int, error) {
 }
 
 // TestOpenAnswersAreLimitedForEachCaller leaves large answers unread. Their caller
-// is refused another one, but still gets small and shared ones, and another caller
-// gets a large one.
+// is refused another one, but still gets small and shared ones and plans, and
+// another caller gets a large one.
 func TestOpenAnswersAreLimitedForEachCaller(t *testing.T) {
 	const fit = 3 // Answers of 21 MiB within 64 MiB. Another MiB still fits, two do not.
 	type out struct {
@@ -155,6 +156,10 @@ func TestOpenAnswersAreLimitedForEachCaller(t *testing.T) {
 		})
 	}
 	addTool(s, &mcp.Tool{Name: "typed"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, out, error) {
+		return nil, typed, nil
+	})
+	// A plan is never refused, because its model calls are done.
+	addTool(s, &mcp.Tool{Name: "generate_study_plan"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, out, error) {
 		return nil, typed, nil
 	})
 	addTool(s, &mcp.Tool{Name: "small"}, func(context.Context, *mcp.CallToolRequest, struct{}) (*mcp.CallToolResult, out, error) {
@@ -184,7 +189,7 @@ func TestOpenAnswersAreLimitedForEachCaller(t *testing.T) {
 			t.Errorf("one %s answer too many: %.300s", tool, answer)
 		}
 	}
-	for _, tc := range [][2]string{{"first", "small"}, {"first", "shared"}, {"second", "large"}} {
+	for _, tc := range [][2]string{{"first", "small"}, {"first", "shared"}, {"first", "generate_study_plan"}, {"second", "large"}} {
 		if answer := ask(tc[0], tc[1]); answer == "" || strings.Contains(answer, refused) {
 			t.Errorf("%s caller, %s answer: %.300s", tc[0], tc[1], answer)
 		}
@@ -196,6 +201,43 @@ func TestOpenAnswersAreLimitedForEachCaller(t *testing.T) {
 	for i := range fit + 1 {
 		if answer := ask("first", "large"); strings.Contains(answer, refused) {
 			t.Errorf("answer %d after the others were read: %.300s", i+1, answer)
+		}
+	}
+}
+
+// brokenWriter fails from one of its writes on.
+type brokenWriter struct {
+	http.ResponseWriter
+	left, writes int
+}
+
+func (w *brokenWriter) Write(p []byte) (int, error) {
+	if w.writes++; w.writes > w.left {
+		return 0, io.ErrClosedPipe
+	}
+	return len(p), nil
+}
+
+// TestLargeAnswerReportsAFailedWrite lets each write of a large answer fail. The
+// answer ends there, and the library learns of it.
+func TestLargeAnswerReportsAFailedWrite(t *testing.T) {
+	complete := false
+	for left := 0; !complete; left++ {
+		broken := &brokenWriter{left: left}
+		w := &answerWriter{ResponseWriter: broken}
+		result, err := toolAnswer(context.WithValue(t.Context(), answerKey{}, w), bytes.Repeat([]byte("1"), LargeAnswerBytes), false)
+		if err != nil {
+			t.Fatal(err)
+		}
+		message, err := json.Marshal(result)
+		if err != nil || len(message) >= LargeAnswerBytes {
+			t.Fatalf("a message of %d bytes: %v", len(message), err)
+		}
+		n, err := w.Write(message)
+		if complete = err == nil; complete && (n != len(message) || broken.writes != left || left < 5) {
+			t.Errorf("%d writes: %d of %d bytes", broken.writes, n, len(message))
+		} else if !complete && (n != 0 || !errors.Is(err, io.ErrClosedPipe) || broken.writes != left+1) {
+			t.Errorf("after %d good writes: %d bytes, %d writes, %v", left, n, broken.writes, err)
 		}
 	}
 }

@@ -10,6 +10,10 @@ import (
 	"github.com/Victoroide/axiom-engine/internal/service"
 )
 
+// SharedAnswer is the key of a local that marks an answer whose body all requests
+// share. Such an answer needs no memory of its own.
+type SharedAnswer struct{}
+
 // handleTopics lists curriculum concepts without generating a study plan.
 // @Summary List curriculum topics
 // @ID listTopics
@@ -29,7 +33,7 @@ import (
 // @Failure 429 {object} domain.ErrorResponse "IP or tenant rate limit exceeded"
 // @Failure 431 {object} domain.ErrorResponse
 // @Failure 500 {object} domain.ErrorResponse
-// @Failure 503 {object} domain.ErrorResponse "Shared storage or access token keys unavailable, or server shutdown"
+// @Failure 503 {object} domain.ErrorResponse "Shared storage or access token keys unavailable, too many large answers open, or server shutdown"
 // @Header 503 {integer} Retry-After "Seconds to wait before retrying"
 // @Header all {string} X-Request-ID "Resolved request correlation identifier"
 // @Header 200,400,408,413,429,431,503 {integer} X-RateLimit-Limit "Maximum requests per IP window"
@@ -45,6 +49,7 @@ func (h *Handler) handleTopics(c fiber.Ctx) error {
 		if err != nil {
 			return writeRead(c, ctx, nil, err)
 		}
+		c.Locals(SharedAnswer{}, true)
 		c.Set(fiber.HeaderContentType, fiber.MIMEApplicationJSONCharsetUTF8)
 		return c.Send(list)
 	}
@@ -72,7 +77,7 @@ func (h *Handler) handleTopics(c fiber.Ctx) error {
 // @Failure 429 {object} domain.ErrorResponse "IP or tenant rate limit exceeded"
 // @Failure 431 {object} domain.ErrorResponse
 // @Failure 500 {object} domain.ErrorResponse
-// @Failure 503 {object} domain.ErrorResponse "Shared storage or access token keys unavailable, or server shutdown"
+// @Failure 503 {object} domain.ErrorResponse "Shared storage or access token keys unavailable, too many large answers open, or server shutdown"
 // @Header 503 {integer} Retry-After "Seconds to wait before retrying"
 // @Header all {string} X-Request-ID "Resolved request correlation identifier"
 // @Header 200,400,408,413,422,429,431,503 {integer} X-RateLimit-Limit "Maximum requests per IP window"

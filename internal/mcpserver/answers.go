@@ -57,15 +57,15 @@ type answerWriter struct {
 func (w *answerWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
 
 // hold keeps the answer until it is written. It reports false if there is no room
-// for it. A shared answer needs none.
-func (w *answerWriter) hold(data []byte, shared bool) bool {
+// for it. A free answer needs none.
+func (w *answerWriter) hold(data []byte, free bool) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	if w.ended {
 		// The client has left, so nobody reads the answer.
 		return true
 	}
-	if !shared && w.admit != nil {
+	if !free && w.admit != nil {
 		release, ok := w.admit(len(data))
 		if !ok {
 			return false
@@ -131,13 +131,14 @@ func writeQuoted(w http.ResponseWriter, data []byte) error {
 }
 
 // toolAnswer builds the result of a tool from its encoded answer. The text repeats
-// the structured content for clients that read only text.
-func toolAnswer(ctx context.Context, data []byte, shared bool) (*mcp.CallToolResult, error) {
+// the structured content for clients that read only text. A free answer is never
+// refused: all requests share it, or model calls were made for it.
+func toolAnswer(ctx context.Context, data []byte, free bool) (*mcp.CallToolResult, error) {
 	text, structured := textMark, `"`+structuredMark+`"`
 	if w, ok := ctx.Value(answerKey{}).(*answerWriter); !ok || len(data) < LargeAnswerBytes {
 		text = string(data)
 		structured = text
-	} else if !w.hold(data, shared) {
+	} else if !w.hold(data, free) {
 		return nil, &service.UnavailableError{RetryAfter: time.Second}
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}, StructuredContent: json.RawMessage(structured)}, nil

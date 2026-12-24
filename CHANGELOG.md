@@ -15,6 +15,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Without the list `mastered`, the cognitive graph route and `get_cognitive_graph` now give a topic with no evidence the state `unassessed`, as they do with an empty list. Before, it was `mastered`, although nobody assessed it. The `[]` that 0.9.0 asked for still works, but is no longer needed. See [`get_cognitive_graph`](docs/mcp.md#get_cognitive_graph).
+- With a curriculum of thousands of topics, the answers need less memory and processor time. All requests for the whole topic list share one copy, and the MCP tools no longer encode an answer several times. The answers are the same.
+- One caller can have up to 64 MiB of large answers open at the same time, and all callers together up to 128 MiB. A further one gets HTTP 503 `service_unavailable` with `Retry-After: 1`, or the same error from an MCP tool. Only answers of 256 KiB or more count, and the whole topic list and new study plans never do. With the default rate limit, one client address can reach the limit only with answers of more than about 1.3 MB, which need a curriculum of several thousand topics. Each caller always has room for one. See [Large answers](docs/api.md#large-answers).
 
 ## [0.9.2] - 2026-12-23
 
