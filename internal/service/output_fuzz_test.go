@@ -15,7 +15,7 @@ import (
 )
 
 func FuzzOutputPolicy(f *testing.F) {
-	for _, pair := range [][2]string{{"visual", "video"}, {"auditory", "podcast"}, {"read_write", "article"}, {"kinesthetic", "exercise"}, {"unknown", "video"}} {
+	for _, pair := range [][2]string{{"visual", "video"}, {"auditory", "podcast"}, {"read_write", "article"}, {"kinesthetic", "exercise"}, {"unknown", "video"}, {"", "podcast"}, {"", "coding-challenge"}} {
 		f.Add("https://example.com/a?q=é'", "Title", "Explanation", pair[1], pair[0], uint8(5))
 	}
 	for _, raw := range []string{"javascript:alert(1)", "/relative", "https://user@example.com", "https://example.com/\u202e", "http://[::1]/", "https://example.com/" + strings.Repeat("é", 2048)} {
@@ -48,6 +48,8 @@ func FuzzOutputPolicy(f *testing.F) {
 			"read_write":  {"article", "textbook", "documentation"},
 			"kinesthetic": {"exercise", "lab", "coding-challenge"},
 		}
+		// Without a learning style every one of the twelve types is allowed.
+		allowed[""] = slices.Concat(allowed["visual"], allowed["auditory"], allowed["read_write"], allowed["kinesthetic"])
 		for i, resource := range items[0].Resources {
 			u, err := url.Parse(resource.URL)
 			if err != nil || !u.IsAbs() || u.Hostname() == "" || u.User != nil || (u.Scheme != "http" && u.Scheme != "https") || utf8.RuneCountInString(resource.URL) > 2048 {
