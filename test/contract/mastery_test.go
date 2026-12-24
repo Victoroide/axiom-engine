@@ -28,4 +28,18 @@ func TestMasteryContract(t *testing.T) {
 	req = request(http.MethodGet, graphPath+"&mastered=Functions", "")
 	resp = call(t, app, req, 200, "")
 	validateResponse(t, router, req, resp)
+	req = request(http.MethodGet, graphPath, "")
+	resp = call(t, app, req, 200, "")
+	validateResponse(t, router, req, resp)
+	var graph domain.CognitiveGraphResponse
+	if err := json.Unmarshal(resp.Body, &graph); err != nil {
+		t.Fatal(err)
+	}
+	states := map[string]string{}
+	for _, node := range graph.Nodes {
+		states[node.ID] = node.CognitiveState
+	}
+	if states["Recursion"] != "failed" || states["Functions"] != "learning" || states["Merge Sort"] != "unassessed" || states["Dynamic Programming"] != "unassessed" {
+		t.Fatalf("a graph without mastered: states=%v", states)
+	}
 }

@@ -204,14 +204,16 @@ func (g *InMemoryGraph) localSubgraph(failedTopics []string, depth int, canceled
 //   - "learning": the node is a transitive prerequisite of at least one
 //     failed topic (determined via GetPrerequisiteChain) but is not itself
 //     in the failed set.
-//   - "mastered": all remaining nodes for which no deficit evidence exists.
+//   - "mastered": the node name appears in the mastered topics, which also
+//     override "learning".
+//   - "unassessed": all remaining nodes. Nothing is known about them, with or
+//     without a list of mastered topics.
 //
 // The targetTopic parameter selects which failed topic's local neighborhood
 // to visualize. If targetTopic is empty, all failedTopics are used as BFS
 // seeds. The subgraph covers depth 1: it contains every edge of a seed and
 // every edge of its direct neighbors, so nodes two steps from a seed appear
 // as the far end of those edges.
-// Optional mastered topics override learning; other unevidenced nodes become unassessed.
 func (g *InMemoryGraph) GenerateCognitiveShadow(failedTopics []string, targetTopic string, masteredTopics ...[]string) domain.CognitiveGraphResponse {
 	graph, _ := g.GenerateCognitiveShadowContext(context.Background(), failedTopics, targetTopic, masteredTopics...)
 	return graph
@@ -290,10 +292,7 @@ func (g *InMemoryGraph) GenerateCognitiveShadowContext(ctx context.Context, fail
 		if err := ctx.Err(); err != nil {
 			return domain.CognitiveGraphResponse{}, err
 		}
-		state := "mastered"
-		if len(masteredTopics) > 0 {
-			state = "unassessed"
-		}
+		state := "unassessed"
 		switch {
 		case failedSet[name]:
 			state = "failed"

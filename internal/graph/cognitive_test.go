@@ -33,10 +33,10 @@ func TestGenerateCognitiveShadow_TargetTopic(t *testing.T) {
 		t.Errorf("Functions cognitive_state = %q, want \"learning\"", statusMap["Functions"])
 	}
 
-	// Verify dependent topics are marked as "mastered" (not failed, not prereqs)
+	// Verify dependent topics are marked as "unassessed" (not failed, not prereqs, no history)
 	for _, topic := range []string{"Merge Sort", "Dynamic Programming"} {
-		if statusMap[topic] != "mastered" {
-			t.Errorf("%s cognitive_state = %q, want \"mastered\"", topic, statusMap[topic])
+		if statusMap[topic] != "unassessed" {
+			t.Errorf("%s cognitive_state = %q, want \"unassessed\"", topic, statusMap[topic])
 		}
 	}
 
@@ -50,7 +50,7 @@ func TestGenerateCognitiveShadow_TargetTopic(t *testing.T) {
 	// Verify only valid cognitive states
 	for _, n := range resp.Nodes {
 		switch n.CognitiveState {
-		case "failed", "learning", "mastered":
+		case "failed", "learning", "unassessed":
 			// ok
 		default:
 			t.Errorf("node %q has invalid cognitive_state %q", n.ID, n.CognitiveState)
