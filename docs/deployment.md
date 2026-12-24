@@ -750,6 +750,14 @@ Before an earlier release serves retries, do one of these:
 
 Draining or isolating the records ends replay for them. A retry with the same `Idempotency-Key` then runs a new model inference.
 
+### Text written by a model
+
+The explanations of a study plan, and links that you have not approved, come from a language model and can be wrong. Tell learners so where they read them. The fields `explanation_source` and `resources_source` of each item say what comes from a model (see [Response contract](api.md#response-contract)).
+
+In the European Union, the AI Act (Regulation (EU) 2024/1689, Article 50) has rules for telling people about AI systems and for marking generated text. Whether and how they apply to your service depends on how you offer it. These fields give your application the information; they are not a watermark, and they do not make your service compliant. Ask a lawyer.
+
+The study order, the next topics and the topic paths come from your curriculum without a model.
+
 ### Production settings
 
 If the container has a memory limit:

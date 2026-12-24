@@ -14,6 +14,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Study plan without `vark_profile`:** Nothing to do. A request that has the field gets the same plan from the same prompt. Client code generated from the OpenAPI description can turn the field into an optional type.
   - Several replicas: until all of them run this version, a request without the field can still get HTTP 400, or a tool error over MCP.
   - MCP tool list: `generate_study_plan` no longer requires `vark_profile` and has a new text for it.
+- **Origin fields in a study plan:** Act only if a client refuses unknown fields. Each item of a plan has the new field `explanation_source`, and `resources_source` if it has links. Let such a client accept them. A plan stored under an `Idempotency-Key` before the upgrade is replayed without them until its time ends.
+  - Several replicas: until all of them run this version, a new plan can come with or without the fields. After a return to an earlier version, plans that this version stored are still replayed with them.
+  - MCP tool list: the output schema of `generate_study_plan` describes both fields as optional.
+
+### Added
+
+- Each item of a study plan says where its content comes from, in the JSON answer, in the stream and in `generate_study_plan`. `explanation_source` is `model`, because a language model writes every explanation. `resources_source` is `approved` for links of the curriculum file and `model` for links of the model, and absent if the item has no links. Show learners which text a model wrote. See [Response contract](docs/api.md#response-contract) and [Text written by a model](docs/deployment.md#text-written-by-a-model).
 
 ### Changed
 
