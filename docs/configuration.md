@@ -59,7 +59,7 @@ The service reads its settings once at startup in `internal/config`. The AWS SDK
 
 The `IDEMPOTENCY_TTL` period starts when a response completes successfully. It does not time out a running reservation.
 
-Without Redis, the plans stored for an `Idempotency-Key` stay in the memory of the process. Each one takes two to three times the size of its response. At the default of `10000` plans with explanations of one sentence, that is about 100 MB for plans with one topic and 300 MB for plans with ten, and more with longer explanations. In a container with a small memory limit, lower `IDEMPOTENCY_MAX_ENTRIES` or set `REDIS_URL`. A retry whose plan is no longer stored calls the model again.
+Without Redis, the plans stored for an `Idempotency-Key` stay in the memory of the process. They are compressed there. At the default of `10000` plans with explanations of one sentence, they need up to about 20 MB for plans with one topic and 60 MB for plans with ten, and more with longer explanations. In a container with a small memory limit, lower `IDEMPOTENCY_MAX_ENTRIES` or set `REDIS_URL`. A retry whose plan is no longer stored calls the model again.
 
 With Redis, `IDEMPOTENCY_MAX_ENTRIES` does not apply. Every plan stays until `IDEMPOTENCY_TTL` ends and takes about 1.4 times the size of its response, so give Redis enough memory for the plans of that time, or lower `IDEMPOTENCY_TTL`.
 

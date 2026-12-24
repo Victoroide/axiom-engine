@@ -1,8 +1,11 @@
 package idempotency
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"math/rand/v2"
+	"reflect"
 	"slices"
 	"sync"
 	"testing"
@@ -292,4 +295,45 @@ func mustAcquire(t *testing.T, store *Memory, key string) Reservation {
 		t.Fatalf("begin %s: state=%d err=%v", key, state, err)
 	}
 	return reservation
+}
+
+func TestMemoryKeepsResponsesCompressed(t *testing.T) {
+	t.Parallel()
+	var plan bytes.Buffer
+	for i := range 20 {
+		fmt.Fprintf(&plan, `{"topic":"Topic %d","explanation":"Draw the call stack of example %d and mark each frame.","resources":[]}`, i, i*i)
+	}
+	random := make([]byte, 5000)
+	_, _ = rand.NewChaCha8([32]byte{}).Read(random)
+	for name, body := range map[string][]byte{"plan": plan.Bytes(), "short": []byte(`{}`), "random": random} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			store := NewMemory(time.Hour, 2)
+			reservation, _, err := store.Begin(t.Context(), "key", "body")
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := Response{Status: 200, Body: bytes.Clone(body), ContentType: "application/json", Format: "plan-v1"}
+			if err := store.Complete(t.Context(), "key", reservation.Token, want); err != nil {
+				t.Fatal(err)
+			}
+			kept := len(store.entries["key"].Response.Body)
+			if name == "plan" && kept > len(body)/3 {
+				t.Errorf("the store keeps %d bytes of a plan with %d", kept, len(body))
+			}
+			if kept > len(body)+32 {
+				t.Errorf("the store keeps %d bytes of a body with %d", kept, len(body))
+			}
+			var replays sync.WaitGroup
+			for range 4 {
+				replays.Go(func() {
+					got, state, err := store.Begin(t.Context(), "key", "body")
+					if err != nil || state != Replay || !reflect.DeepEqual(got.Response, want) {
+						t.Errorf("replay = %v, %v, equal %t", state, err, reflect.DeepEqual(got.Response, want))
+					}
+				})
+			}
+			replays.Wait()
+		})
+	}
 }
