@@ -109,7 +109,7 @@ The key of the selected provider may contain only visible ASCII characters (`0x2
 | Variable | Default | Meaning and bounds |
 |---|---|---|
 | `LLM_MAX_CONCURRENCY` | `16` | `1` to `1024`. Maximum simultaneous in-flight provider calls across the entire process. |
-| `LLM_MAX_CONTEXT_EDGES` | `256` | Positive integer. Maximum distinct tuples in the shared local neighborhood, including edges touching depth-two nodes. |
+| `LLM_MAX_CONTEXT_EDGES` | `256` | Positive integer. Maximum distinct tuples in one model call: the shared local neighborhood, including edges touching depth-two nodes, and added relations of [distant prerequisites](#distant-prerequisites). |
 | `LLM_MAX_OUTPUT_TOKENS` | `4096` for the default model, see [Default reply limit](#default-reply-limit) | Integer from `256` to `65536`. Maximum tokens of one model reply, which covers one topic. The model must allow the value. For Ollama, it also sets the part of the context that is reserved for the reply. |
 | `LLM_MAX_PREREQUISITES` | `12` (`7` for Ollama) | Positive integer. Maximum prerequisite entries in one model call, after excluding mastered prerequisites and those with an [approved explanation](knowledge-graph.md#approved-explanations). A topic with more gets several calls, see [Long topics](#long-topics). |
 | `LLM_MAX_REQUEST_INPUT_BYTES` | `131072` | Integer at least `LLM_MAX_TOPIC_INPUT_BYTES`. Maximum combined accounted input bytes across the calls of one plan request, without second tries. |
@@ -270,7 +270,7 @@ Set `AXIOM_TENANT_QUOTA_ENABLED=true` with `AXIOM_AUTH_MODE=verified` and a work
 
 ## Curriculum prompt budget
 
-JSON, SSE and MCP use the configured provider's inclusive limits. Each topic includes the shared neighborhood, target, learning style if the request has one, and full prerequisite order without mastered topics and those with an [approved explanation](knowledge-graph.md#approved-explanations). A topic that needs no model call does not count.
+JSON, SSE and MCP use the configured provider's inclusive limits. Each topic includes the shared neighborhood, added relations of [distant prerequisites](#distant-prerequisites), target, learning style if the request has one, and full prerequisite order without mastered topics and those with an [approved explanation](knowledge-graph.md#approved-explanations). A topic that needs no model call does not count.
 
 - Accounting includes UTF-8 bytes, JSON escaping, graph lines, numbered prerequisite lines and a 3,072-byte allowance for instructions, the output schema and chat framing.
 - The general defaults are 16,384 accounted bytes per model call (`LLM_MAX_TOPIC_INPUT_BYTES`, lower for Ollama as described below) and 131,072 accounted bytes per request (`LLM_MAX_REQUEST_INPUT_BYTES`), for up to ten unique failed topics by default. The request limit applies even when each call fits individually.
@@ -294,11 +294,13 @@ A topic that fits into one model call gets one, with the shared neighborhood and
 
 ### Distant prerequisites
 
-The relations in a request reach the concepts two steps from a failed topic and their direct neighbors. A prerequisite further away is in the prerequisite order, but no relation names it.
+The shared neighborhood reaches two steps from the failed topics, with the relations of the concepts there. A prerequisite further away is in the prerequisite order, but no relation of the neighborhood names it. Larger models often leave such a prerequisite out, because the prompt tells them to keep to the relations. The plan is still returned, and [`prerequisites_missing`](api.md#post-apiv1adaptive-plan) counts them.
 
-- Larger models often leave such a prerequisite out, because the prompt tells them to keep to the relations. In a test with two of them, a third to a half of these prerequisites had no item in the plan, and no other one was missing. The plan is still returned, and [`prerequisites_missing`](api.md#post-apiv1adaptive-plan) counts them.
-- With the general limits, the requests for 66 of the 130 topics of the example curriculum list such a prerequisite, and those for 5 of the 23 built-in ones.
-- With `LLM_MAX_PREREQUISITES=3`, every topic that has one is [divided](#long-topics), and each call has a relation for every prerequisite that it asks for. One plan of each example topic then takes 360 calls instead of 161, and a single topic up to 8. Only if mastered topics or approved explanations leave 3 or fewer prerequisites to ask for, the topic keeps one call.
+- **Models of Anthropic**, with `LLM_PROVIDER=anthropic` or a Bedrock model ID that contains `anthropic.claude`: if the order of a call has such a prerequisite, the call also gets all relations of the topic and its prerequisites with each other. In a test, two of these models left out a third to a half of such prerequisites without these relations and none with them.
+  - The relations are added last, and only if the call and the whole request stay within the limits. They never divide a topic and never make a request fail.
+  - With the general limits, 66 of the 130 topics of the example curriculum get them, 3 relations on average and at most 9, and 5 of the 23 built-in ones.
+- **All other models** get the request without them, because it is not known how more relations change their answers, for example the language. An application inference profile on Bedrock does not name its model, so it counts as another one.
+- **A setting for all models:** with `LLM_MAX_PREREQUISITES=3`, every topic with a distant prerequisite is [divided](#long-topics), and each call has a relation for every prerequisite that it asks for. One plan of each example topic then takes 360 calls instead of 161, and a single topic up to 8. Only if mastered topics or approved explanations leave 3 or fewer prerequisites to ask for, the topic keeps one call.
 
 ### Effect of the default limits
 

@@ -161,7 +161,52 @@ func (p *PreparedPlan) prepareCurriculum(ctx context.Context, requested []string
 		}
 	}
 	p.skipped = len(skipped)
+	if budget.DistantRelations {
+		return p.namePrerequisites(ctx, remainingBytes)
+	}
 	return ctx.Err()
+}
+
+// namePrerequisites completes the calls that list a prerequisite which none of
+// their relations names. The shared neighborhood ends before prerequisites further
+// away, and a model that keeps to the relations leaves those out. The relations are
+// added last and only where they fit, so that no plan exceeds a limit because of them.
+func (p *PreparedPlan) namePrerequisites(ctx context.Context, remainingBytes int) error {
+	g, budget := p.snapshot.Graph(), p.service.promptBudget
+	for i := range p.topics {
+		call := &p.topics[i]
+		if namesPrerequisites(call.request) {
+			continue
+		}
+		chain, err := g.PrerequisiteChainContext(ctx, call.request.Topic)
+		if err != nil {
+			return err
+		}
+		relations, err := relationsOfPart(ctx, g, call.request.Topic, call.request.PrerequisiteOrder, chain)
+		if err != nil {
+			return err
+		}
+		missing := slices.DeleteFunc(relations, func(t domain.GraphTuple) bool { return slices.Contains(call.request.GraphContext, t) })
+		relations = slices.Concat(call.request.GraphContext, missing)
+		size := contextBytes(relations, call.request.VARKProfile)
+		added := size - call.contextBytes
+		if len(relations) > budget.MaxEdges || size+topicBytes(call.request) > budget.MaxTopicBytes || added > remainingBytes {
+			continue
+		}
+		call.request.GraphContext, call.contextBytes = relations, size
+		remainingBytes -= added
+	}
+	return ctx.Err()
+}
+
+// namesPrerequisites reports whether the relations of a call name every
+// prerequisite that it lists.
+func namesPrerequisites(request TopicRequest) bool {
+	named := make(map[string]bool, 2*len(request.GraphContext))
+	for _, tuple := range request.GraphContext {
+		named[tuple.Subject], named[tuple.Object] = true, true
+	}
+	return !slices.ContainsFunc(request.PrerequisiteOrder, func(prerequisite string) bool { return !named[prerequisite] })
 }
 
 // contextBytes counts the part of a prompt before its topic and prerequisites.

@@ -120,3 +120,41 @@ func TestPrerequisiteLimitByProvider(t *testing.T) {
 		}
 	}
 }
+
+// Only a model that Anthropic made, as far as the settings say so, gets the relations
+// of distant prerequisites.
+func TestDistantRelationsByModel(t *testing.T) {
+	const profileARN = "arn:aws:bedrock:us-east-1:123456789012:"
+	for _, tc := range []struct {
+		provider, model, baseURL string
+		want                     bool
+	}{
+		{"anthropic", "claude-haiku-5-5", "", true},
+		{"aws-bedrock", "anthropic.claude-haiku-5-5", "", true},
+		{"aws-bedrock", profileARN + "inference-profile/eu.anthropic.claude-opus-4-7", "", true},
+		{"", "", "", false},
+		{"aws-bedrock", "us.amazon.nova-lite-v1:0", "", false},
+		{"aws-bedrock", "global.openai.gpt-6-sol", "", false},
+		{"aws-bedrock", "us.meta.llama3-3-70b-instruct-v1:0", "", false},
+		// This ARN does not name its model.
+		{"aws-bedrock", profileARN + "application-inference-profile/a1b2c3d4e5f6", "", false},
+		{"openai", "gpt-6-luna", "", false},
+		{"openai", "local-model", "https://example.com/v1", false},
+		{"openai-generic", "anthropic.claude-haiku-5-5", "https://example.com/v1", false},
+		{"google-ai", "gemini-3.5-flash-lite", "", false},
+		{"ollama", "mistral:v0.3", "", false},
+	} {
+		for name, load := range map[string]func(func(string) string) (Config, error){"HTTP": Load, "MCP": LoadMCP} {
+			t.Run(name+"/"+tc.provider+"/"+tc.model, func(t *testing.T) {
+				env := map[string]string{
+					"AXIOM_AUTH_DISABLED": "true", "LLM_PROVIDER": tc.provider, "LLM_MODEL": tc.model, "LLM_BASE_URL": tc.baseURL,
+					"OPENAI_API_KEY": "test-key", "ANTHROPIC_API_KEY": "test-key", "GOOGLE_API_KEY": "test-key",
+				}
+				cfg, err := load(func(key string) string { return env[key] })
+				if err != nil || cfg.PromptBudget.DistantRelations != tc.want {
+					t.Errorf("distant relations = %v, error = %v, want %v", cfg.PromptBudget.DistantRelations, err, tc.want)
+				}
+			})
+		}
+	}
+}

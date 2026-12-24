@@ -13,6 +13,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Clients and proxies: if the provider does not answer, a plan now fails after up to 55 seconds instead of 20. Check that they wait that long.
   - `openai-generic`: a server that refuses a request when the prompt and the reply limit together exceed its context can refuse it now. With a context below about 8,192 tokens, set `LLM_MAX_OUTPUT_TOKENS=2048`.
   - Costs: the limit is a maximum, and only written tokens are billed. A plan with ten topics can now write up to 160,000 tokens at OpenAI, Anthropic and Google.
+- **Requests to the models of Anthropic:** Nothing to do. Also on Bedrock, those for topics with distant prerequisites are a little longer, so a test that compares whole requests needs the new one. Requests to all other models are the same.
 - **Log records:** Nothing to do. `auth.key_refresh_failed` has a new `error_class`, `tls`, for a certificate that cannot be verified, so an alert on `connection` for that case needs `tls` too. The access records of a 429 have a `reason`, and the lines of the Redis client are JSON records now.
 
 ### Changed
@@ -24,6 +25,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Fixed
 
+- With models of Anthropic, also on Bedrock, study plans could lack the most basic prerequisites of a topic, those furthest away from it. `Design Patterns` came back without `Variables` and `Objects`, and `_meta.prerequisites_missing` counted them. The request listed these topics, but none of its relations named them. It now also has the relations of such prerequisites, as far as the input limits leave room, and no request is refused because of them. For other models, the guide names a setting that avoids the gap. See [Distant prerequisites](docs/configuration.md#distant-prerequisites).
 - `auth.key_refresh_failed` named a certificate that the service cannot verify, as with a private authority, the same as a refused connection (`connection`). Its class is `tls` now, also for other failures of the TLS handshake.
 - `mcp.access` and `http.access` with status 429 did not say which budget ran out. They have `"reason":"address"` for the budget of the client IP and `"reason":"tenant"` for the quota of the tenant. The answer to the caller is the same as before.
 - While Redis could not be reached, the Redis client wrote plain text lines between the JSON records, one for each failed attempt. They are `redis.client_failed` records at `WARN` now, at most one every 30 seconds, with the class of the error and without the address or the password.

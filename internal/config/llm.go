@@ -54,6 +54,11 @@ func (l LLM) OutputTokens() int {
 	return l.MaxOutputTokens
 }
 
+// fromAnthropic reports whether Anthropic made the model. On Bedrock, the ID says so.
+func (l LLM) fromAnthropic() bool {
+	return l.Provider == "anthropic" || l.Provider == "aws-bedrock" && strings.Contains(l.Model, "anthropic.claude")
+}
+
 func (l LLM) defaultOutputTokens() int {
 	switch l.Provider {
 	case "anthropic", "google-ai":
