@@ -142,7 +142,7 @@ An object with `topic` and `resources` lists the links that you approve for a to
 ]
 ```
 
-A study plan then has only these links as `resources` of the topic, never one of the model: those that fit the learning style of the request, or the first three if none does. The [study order](api.md#post-apiv1topicsorder) and the [next topics](api.md#post-apiv1topicsnext) return at most three of them for each topic, over HTTP and MCP, so they also reach callers without a model.
+A study plan then has only these links as `resources` of the topic, never one of the model: those that fit the learning style of the request, or the first three if none does or the request has no style. The [study order](api.md#post-apiv1topicsorder) and the [next topics](api.md#post-apiv1topicsnext) return at most three of them for each topic, over HTTP and MCP, so they also reach callers without a model.
 
 - **Topic**: It must occur in a tuple, and each topic has at most one such object. The object can stand anywhere in the array. Capital letters and repeated spaces do not count, as in [requests](#node-naming).
 - **Links**: Each has the three keys of a resource in a study plan. `resource_type` is one of the types below, in lowercase. A topic has at most three links for each learning style and no URL twice. Put the best ones first: a caller who names no learning style gets the first three and no sign that there are more.

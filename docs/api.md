@@ -138,7 +138,7 @@ Unknown topic values echoed in validation error details follow bounded quoting r
 | `400 Bad Request` | `bad_request` | Malformed HTTP request, query parameters, path encoding, or disallowed trailers |
 | `400 Bad Request` | `invalid_idempotency_key` | `Idempotency-Key` on `POST /api/v1/adaptive-plan` has non-visible characters, whitespace, or length outside 1–255 characters |
 | `400 Bad Request` | `invalid_request_body` | Malformed JSON, non-object body, trailing tokens, schema mismatch, unknown or duplicate fields, case mismatch, or null array elements |
-| `400 Bad Request` | `validation_error` | Missing required fields, invalid VARK profile, invalid identifier, too many topics, invalid `limit`, repeated or out-of-set `target_topic`, or contradictory topic history |
+| `400 Bad Request` | `validation_error` | Missing required fields, invalid `vark_profile`, invalid identifier, too many topics, invalid `limit`, repeated or out-of-set `target_topic`, or contradictory topic history |
 | `401 Unauthorized` | `unauthorized` | Missing or invalid credentials for the configured mode; verified mode also rejects duplicate, combined, or conflicting headers or trailers |
 | `403 Forbidden` | `insufficient_scope` | Valid verified access token omits the required `graph:read` or `plan:generate` scope |
 | `404 Not Found` | `not_found` | Unmatched route path |
@@ -253,7 +253,7 @@ X-Request-ID: wBCIxn6xjS9w_vQuSjlaA0USEVwvW0UpBwrpQiyQh4c
 
 ### POST /api/v1/adaptive-plan
 
-Generates a prerequisite-ordered study plan for a learner from failed topics and a learning modality.
+Generates a prerequisite-ordered study plan for a learner from failed topics.
 
 - **Method**: `POST`
 - **Path**: `/api/v1/adaptive-plan`
@@ -284,7 +284,9 @@ Supplying `Idempotency-Key` enables replay of successful HTTP 200 responses for 
   - A list that is not empty must hold at least one topic that is not blank: `[""]` returns HTTP 400 `validation_error` (`mastered_topics must contain at least one topic`). Blank entries next to another topic are ignored. `[]`, `null` and an absent field mean none.
   - Any topic in both `failed_topics` and `mastered_topics` returns HTTP 400 `validation_error` (`a topic must not be both failed and mastered: "TOPIC"`).
   - Mastered prerequisites are excluded from the upstream prerequisite order and returned items; requested failed topics always remain, and returned items keep their full graph `prerequisite_chain`.
-- **`vark_profile`** (required): Must be `visual`, `auditory`, `read_write`, or `kinesthetic`.
+- **`vark_profile`**: Optional. Chooses the form of the links, not the topics, their order or the explanation. It is a preference: there is no good evidence that material in a preferred form improves learning, so do not test learners for a style and do not label them with one. If a learner cannot use a form, for example audio, offer the same content in another form.
+  - Allowed: `visual`, `auditory`, `read_write` or `kinesthetic`. Any other text, also an empty one, returns HTTP 400 `validation_error`.
+  - Without the field, or with `null`, links of every resource type are allowed.
 - **`telemetry`** (optional): Object (`session_id`, `timestamp_unix`, `duration_ms`, `client_version`), accepted for compatibility and validated (unknown nested fields are rejected). The service does not store, log, or export it. It is part of the request body, so a retry with the same `Idempotency-Key` and different telemetry returns HTTP 422 `idempotency_key_mismatch`.
 
 #### Responses
@@ -320,7 +322,7 @@ Adaptive plan items and learning resources follow an output validation and sanit
 - **Resource URLs**: Surrounding whitespace is trimmed. Each URL must be absolute `http` or `https`, with no userinfo or Unicode control or format characters, and its host must be an IP address or ASCII DNS name (internationalized names must use `xn--` A-labels).
   - The service returns the URL re-encoded: disallowed path, query, or fragment characters are percent-encoded (for example `"` becomes `%22`, `<` becomes `%3C`, and a space becomes `%20`), while existing `%XX` escapes stay intact.
   - The 2048-character limit applies to the re-encoded URL, so a long path with many non-ASCII characters can be dropped. Resources failing any URL rule are dropped.
-- **Resource Types**: Normalized to lowercase and restricted to modalities matching `vark_profile`; mismatched or unrecognized types are dropped:
+- **Resource Types**: Normalized to lowercase and restricted to the types of the `vark_profile` in the request; other types are dropped. Without a `vark_profile`, all twelve types are allowed and only unrecognized ones are dropped:
   - `visual`: `video`, `diagram`, `infographic`.
   - `auditory`: `podcast`, `lecture`, `audio-course`.
   - `read_write`: `article`, `textbook`, `documentation`.
@@ -331,7 +333,7 @@ Adaptive plan items and learning resources follow an output validation and sanit
   - A final HTTP 2xx keeps every occurrence in original order. Other statuses, timeouts (including while queued), connection refusals, excess redirects (`>3`), and invalid or non-public destinations drop every occurrence; items remain usable with an empty `resources` list.
   - Checks end 500 ms before `REQUEST_TIMEOUT` at the latest. The plan is returned without the links that have no result by then. If less time is left when the checks would start, no link is checked and all are dropped. With an `Idempotency-Key`, this plan is stored and replayed like any other.
   - `_meta.resources_unreachable` counts individual occurrences removed by reachability checks (omitted when zero); output-policy removals are counted separately. When `RESOURCE_LINK_CHECK=false` (see [Configuration](configuration.md#environment-variables)), no outbound requests run and response bytes are unchanged.
-- **Approved Links**: A topic with [approved links](knowledge-graph.md#approved-links) has only these, unchanged. The item has all that fit `vark_profile`. If none fits, it has the first three of the topic, so only then the type does not match the learning style. The rules above for dropped, additional and unreachable resources apply to links of the model.
+- **Approved Links**: A topic with [approved links](knowledge-graph.md#approved-links) has only these, unchanged. The item has all that fit `vark_profile`. If none fits, or without a `vark_profile`, it has the first three of the topic. The rules above for dropped, additional and unreachable resources apply to links of the model.
   - With `RESOURCE_LINK_APPROVED_ONLY=true`, a topic without approved links has `"resources": []`.
   - `explanation` is always text of the model. The service does not look for addresses in it. If learners should see only approved links, do not turn an address in this text into a link.
 - **Titles and Explanations**: Whitespace runs collapse to one space, leading and trailing whitespace is removed, and invalid UTF-8 bytes become U+FFFD. Titles are limited to 200 Unicode code points and explanations to 1,000. Without `PRESERVE_DISPLAY_JOINS=true`, the service strips other control and format characters (`Cc`, `Cf`) and truncates at code-point boundaries.
