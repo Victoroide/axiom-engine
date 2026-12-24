@@ -14,6 +14,7 @@ import (
 	"testing"
 
 	"github.com/Victoroide/axiom-engine/internal/domain"
+	"github.com/Victoroide/axiom-engine/internal/graph"
 	"github.com/Victoroide/axiom-engine/internal/service"
 )
 
@@ -27,7 +28,7 @@ func TestDocumentedPlanExample(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, example, found := strings.Cut(string(data), "localhost:8080"+planPath+" \\\n")
+			_, example, found := strings.Cut(string(data), "\ncurl -i -X POST http://localhost:8080"+planPath+" \\\n")
 			_, example, hasBody := strings.Cut(example, "-d '")
 			body, example, hasEnd := strings.Cut(example, "'\n```")
 			_, example, hasAnswer := strings.Cut(example, "\n{\n")
@@ -56,6 +57,45 @@ func TestDocumentedPlanExample(t *testing.T) {
 				t.Errorf("service returns %s, documented is %+v", resp.Body, want)
 			}
 		})
+	}
+}
+
+// The documented plan without a model account must be what the service returns for
+// the documented curriculum, and no call may reach a model.
+func TestDocumentedPlanWithoutModel(t *testing.T) {
+	data, err := fs.ReadFile(os.DirFS("../.."), "README.md")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The example is in a numbered list.
+	_, example, found := strings.Cut(strings.ReplaceAll(string(data), "\n   ", "\n"), "cat > course.json <<'EOF'\n")
+	curriculum, example, hasCurriculum := strings.Cut(example, "\nEOF\n")
+	_, example, hasBody := strings.Cut(example, planPath+" \\\n")
+	_, example, hasData := strings.Cut(example, "-d '")
+	body, example, hasEnd := strings.Cut(example, "'\n```")
+	_, example, hasAnswer := strings.Cut(example, "```json\n")
+	answer, _, hasAnswerEnd := strings.Cut(example, "\n```")
+	if !found || !hasCurriculum || !hasBody || !hasData || !hasEnd || !hasAnswer || !hasAnswerEnd {
+		t.Fatal("no example without a model account")
+	}
+	g, err := graph.Decode(strings.NewReader(curriculum))
+	if err != nil {
+		t.Fatal(err)
+	}
+	app := newAppWithGraph(t, g, nil, func(_ context.Context, r service.TopicRequest) ([]domain.PlanItem, error) {
+		t.Errorf("a call for %q", r.Topic)
+		return nil, service.ErrUpstreamUnavailable
+	})
+	resp := call(t, app, request(http.MethodPost, planPath, body), http.StatusOK, "")
+	var got, want any
+	if err := json.Unmarshal(regexp.MustCompile(`"(llm|total)_latency_ms":\d+`).ReplaceAll(resp.Body, []byte(`"${1}_latency_ms":0`)), &got); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal([]byte(answer), &want); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("service returns %s, documented is %s", resp.Body, answer)
 	}
 }
 

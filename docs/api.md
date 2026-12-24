@@ -294,6 +294,7 @@ Supplying `Idempotency-Key` enables replay of successful HTTP 200 responses for 
 Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-responses) (400 malformed request, 401, 403 for `plan:generate`, 408, 413, 429, 431, 500).
 
 - **200 OK**: Validated adaptive plan; every requested canonical topic retains a study item, and `_meta` reports execution counts:
+  - `items_generated` counts the items that the model returned. With [approved explanations](knowledge-graph.md#approved-explanations) it can be 0, and smaller than `items_after_validation`.
   - `items_after_validation` counts study items kept in the requested topics and their prerequisite closure.
   - `items_dropped` counts distinct items removed during validation because they were outside that closure, absent from the graph, or mastered (also logged as `stage.validation` warnings). Merge duplicates are not counted.
   - `items_skipped_mastered` counts distinct mastered prerequisites omitted across the requested topics' prerequisite closures; omitted when zero.
@@ -335,8 +336,9 @@ Adaptive plan items and learning resources follow an output validation and sanit
   - `_meta.resources_unreachable` counts individual occurrences removed by reachability checks (omitted when zero); output-policy removals are counted separately. When `RESOURCE_LINK_CHECK=false` (see [Configuration](configuration.md#environment-variables)), no outbound requests run and response bytes are unchanged.
 - **Approved Links**: A topic with [approved links](knowledge-graph.md#approved-links) has only these, unchanged. The item has all that fit `vark_profile`. If none fits, or without a `vark_profile`, it has the first three of the topic. The rules above for dropped, additional and unreachable resources apply to links of the model.
   - With `RESOURCE_LINK_APPROVED_ONLY=true`, a topic without approved links has `"resources": []`.
-- **Approved Explanations**: A topic of the plan with an [approved explanation](knowledge-graph.md#approved-explanations) always has an item, also if the model left it out, and nothing in it comes from the model. `explanation` is the approved text, unchanged, and `resources` has the approved links of the topic, or is `[]`.
-  - The counts in `_meta` for the model do not change: `items_generated` counts what the model returned, so `items_after_validation` can be larger.
+- **Approved Explanations**: A topic of the plan with an [approved explanation](knowledge-graph.md#approved-explanations) always has an item, and nothing in it comes from the model. `explanation` is the approved text, unchanged, and `resources` has the approved links of the topic, or is `[]`.
+  - The service calls the model only if another topic of the plan needs a text. Without a call, the plan needs no model provider, and an open circuit breaker, the concurrency limit and the prompt budget cannot refuse it. It never gets 502, or 422 `curriculum_context_too_large`.
+  - If the plan needs a call and the call fails, the whole plan fails.
   - The service does not look for addresses in an `explanation`. If learners should see only approved links, do not turn an address in a text of the model into a link.
 - **Origin**: `explanation_source` and `resources_source` say where the content of an item comes from: `model` for a language model, `approved` for texts and links that the operator approved in the curriculum file. Show learners which text a model wrote. Give them the links with `model` too, and say that a model wrote them and nobody checked them. Keep the fields if you store or pass on the items.
   - `explanation_source` is `approved` only for a topic with an approved explanation. `resources_source` is absent if `resources` is empty. All links of an item have the same origin.
@@ -478,13 +480,13 @@ Every event frame terminates with an empty line (`\n\n`) and flushes immediately
 
 ##### `event: topic`
 
-Emitted as each topic completes downstream generation. Completion order reflects asynchronous execution and can differ from request order. Duplicate topics count as one topic. A topic has one event, also when it needed a [second model call](architecture.md#second-try-of-a-topic).
+Emitted as each topic completes downstream generation. Completion order reflects asynchronous execution and can differ from request order. Duplicate topics count as one topic. Each failed topic has one event, also when it needed a [second model call](architecture.md#second-try-of-a-topic), or none because of [approved explanations](knowledge-graph.md#approved-explanations). Events of topics without a call come first, before any call starts.
 
 `data` is a JSON object with these fields:
 
 - `topic`: Canonical topic name string.
 - `index`: Zero-based index of the topic's first occurrence in `failed_topics` after canonical comparison.
-- `items_generated`: Count of study items generated for this topic (`0` if topic generation failed). A [long topic](configuration.md#long-topics) has several model calls but one event, with the sum.
+- `items_generated`: Count of study items generated for this topic (`0` if topic generation failed). A [long topic](configuration.md#long-topics) has several model calls but one event, with the sum. For a topic without a call, it counts the approved explanations of the topic and its prerequisites, so it is at least 1.
 
 ```text
 event: topic
@@ -965,7 +967,7 @@ A topic in both lists returns 400. The body limit of 64 KiB applies to both list
 #### After the gap is found
 
 - `start_with` is only the first topic to study. The study order with `known_topics` as `mastered_topics` lists everything that is left.
-- For an [adaptive plan](#post-apiv1adaptive-plan), send only the topics that the learner failed at the start as `failed_topics`, and `known_topics` as `mastered_topics`. The failed checks are prerequisites of these topics, so the plan has them anyway. Sending them too gives the same topics, but costs at least one model call for each, and a plan accepts at most `MAX_FAILED_TOPICS`.
+- For an [adaptive plan](#post-apiv1adaptive-plan), send only the topics that the learner failed at the start as `failed_topics`, and `known_topics` as `mastered_topics`. The failed checks are prerequisites of these topics, so the plan has them anyway. Sending them too gives the same topics, but can cost model calls for each, and a plan accepts at most `MAX_FAILED_TOPICS`.
 - To look for the next gap once the learner has learned `start_with`, move it from `failed_topics` to `mastered_topics` and ask again.
 - If the learner later fails a topic of `known_topics`, an earlier check was misleading. Add the topic to `failed_topics`, remove it from `mastered_topics` if it is there, because a topic in both lists returns 400, and ask again. The search then goes on below it.
 

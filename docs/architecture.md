@@ -125,8 +125,8 @@ sequenceDiagram
 
 1. **Request binding and validation**: The handler decodes the JSON body, and `internal/service/validation.go` applies the [validation rules](api.md#validation-rules). They cover the topic counts against `MAX_FAILED_TOPICS` and `MAX_MASTERED_TOPICS`, the optional `vark_profile` (`visual`, `auditory`, `read_write`, `kinesthetic`) and the identifier format. A topic in both `failed_topics` and `mastered_topics` rejects the request with HTTP 400 `validation_error`.
 2. **Topic existence verification**: The service checks every topic in `failed_topics` and `mastered_topics` against the in-memory graph (`internal/service/validation.go`). If a topic is absent, execution stops and the response is HTTP 422 `validation_error` with the list of unknown topics.
-3. **Curriculum preparation**: The service extracts one depth-two bidirectional neighborhood for all failed topics, including edges that touch depth-two nodes. It computes each topic's full prerequisite chain in post-order and removes mastered entries from the order sent upstream. A topic that does not fit into one call is [divided into several](configuration.md#long-topics). Before it starts any call, the service checks the [curriculum prompt budget](configuration.md#curriculum-prompt-budget) across all prepared inputs.
-4. **Parallel topic fan-out**: An `errgroup.Group` starts one goroutine for each failed topic, at most `LLM_MAX_CONCURRENCY` at once (`internal/service/reasoning.go`). Until the [circuit breaker](#circuit-breaker-settings) is closed, the topics run one after the other instead. Each topic runs these steps in order:
+3. **Curriculum preparation**: The service extracts one depth-two bidirectional neighborhood for all failed topics, including edges that touch depth-two nodes. It computes each topic's full prerequisite chain in post-order and removes mastered entries and those with an [approved explanation](knowledge-graph.md#approved-explanations) from the order sent upstream. A failed topic with an approved explanation needs no model call if no prerequisite is left to ask for. A topic that does not fit into one call is [divided into several](configuration.md#long-topics). Before it starts any call, the service checks the [curriculum prompt budget](configuration.md#curriculum-prompt-budget) across all prepared calls.
+4. **Parallel topic fan-out**: An `errgroup.Group` starts one goroutine for each failed topic, at most `LLM_MAX_CONCURRENCY` at once (`internal/service/reasoning.go`). Until the [circuit breaker](#circuit-breaker-settings) is closed, the topics run one after the other instead. A topic without a model call skips this stage, so it takes no permit and does not depend on the breaker. Each other topic runs these steps in order:
    1. Acquire a permit from the process-wide weighted semaphore (`LLM_MAX_CONCURRENCY`) within `LLM_QUEUE_TIMEOUT`. If the wait expires, the topic fails. See [Queue Saturation](operations.md#queue-saturation).
    2. Check the shared circuit breaker before dispatch.
    3. Invoke the configured model provider through the BAML adapter (`internal/llm/baml.go`) with a `TopicRequest` (see [Prompt Inputs](#prompt-inputs)). The generated BAML function returns study items. `LLM_TIMEOUT` bounds the wait for the planner result (see [Timeouts](#timeouts)).
@@ -134,7 +134,7 @@ sequenceDiagram
    5. After an unusable reply, call the model once more if the [rules for a second try](#second-try-of-a-topic) allow it.
    6. Store the items in `plans[i]`, where `i` is the original request index, so the order does not depend on goroutine completion timing.
 
-   With `service.WithProgress`, the service calls the progress callback concurrently as each topic completes. It delivers `domain.TopicProgress` with the topic name, request index, and generated item count, and it leaks no state across calls.
+   With `service.WithProgress`, the service first reports the topics without a model call, and then calls the progress callback concurrently as each other topic completes. It delivers `domain.TopicProgress` with the topic name, request index, and generated item count, and it leaks no state across calls.
 5. **Merge and deduplication**: `mergeAndDeduplicate` in `internal/service/pipeline.go` walks the per-topic results in request order. It tracks visited topic names in a map and drops duplicate concept recommendations.
 6. **Output policy enforcement**: `sanitizeOutput` in `internal/service/output.go` enforces the URL, text, length, and VARK resource policies before graph validation. Before that, each topic of the plan with an [approved explanation](knowledge-graph.md#approved-explanations) gets an empty item instead of that of the model (`internal/service/approved_explanations.go`), and the service removes the links of the model from topics with [approved links](knowledge-graph.md#approved-links) (`internal/service/approved_links.go`), or from all topics with `RESOURCE_LINK_APPROVED_ONLY=true`. See the [response contract](api.md#response-contract). With `RESOURCE_LINK_CHECK=true`, both HTTP plan routes and the MCP `generate_study_plan` tool, over stdio and in `mcp-http`, then check links, as described in [Resource link checks](#resource-link-checks).
 7. **Prerequisite ordering and hallucination validation**: `validateAgainstGraph` in `internal/service/pipeline.go` verifies every study item against the knowledge graph.
@@ -176,12 +176,12 @@ Upstream model inference isolates learner identity from prompt construction. Whe
 
 - `graph_context`: the shared neighborhood triples (`GraphTuple[]`) around all failed topics. A call of a divided topic has only the relations that it needs.
 - `target_topic`: the failed concept being evaluated.
-- `prerequisite_order`: the topological prerequisite order from the knowledge graph, without mastered concepts.
+- `prerequisite_order`: the topological prerequisite order from the knowledge graph, without mastered concepts and those with an approved explanation.
 - `vark_profile`: the requested form of the links (`visual`, `auditory`, `read_write`, or `kinesthetic`), empty if the request has none. The prompt then lists all twelve resource types.
 
 `TopicRequest` excludes the learner identifiers `student_id` and `course_id`, and BAML `GenerateTopicPlan` returns only `items`. Response construction takes both identifiers from the incoming HTTP request payload, so upstream responses need neither. Omitting them upstream prevents schema validation parsing failures and HTTP 502 `bad_gateway` responses when an upstream response lacks identifier fields.
 
-Mastered prerequisites are removed from `prerequisite_order` before dispatch. `graph_context` keeps the full local graph, and returned items keep their complete graph prerequisite chains.
+`graph_context` keeps the full local graph, and returned items keep their complete graph prerequisite chains.
 
 ## Resilience and Operational Limits
 
@@ -252,7 +252,7 @@ The service itself repeats a model call in one case only: the model wrote a repl
 - `REQUEST_TIMEOUT` leaves at least as much time as the first call took.
 - The request is still active, the circuit breaker is closed, and a concurrency permit is free. A second try does not wait in the queue.
 
-If the first reply has items but none for its topic, the service keeps them and asks only for what is missing: the topic and the prerequisites without an item. Of a [divided topic](configuration.md#long-topics), only the call with the nearest prerequisites must explain the topic; each other call needs an item for at least one of its prerequisites. Otherwise it sends the same request again. All checks of a plan run on both replies together.
+If the first reply has items but none for its topic, the service keeps them and asks only for what is missing: the topic and the prerequisites without an item. Of a [divided topic](configuration.md#long-topics), only the call with the nearest prerequisites must explain the topic; each other call needs an item for at least one of its prerequisites. The same holds for every call of a topic with an [approved explanation](knowledge-graph.md#approved-explanations). Otherwise it sends the same request again. All checks of a plan run on both replies together.
 
 Every other failure ends the plan as before: a reply without text or stopped by a filter, which can be a refusal, a rejected request, throttling, a connection error, a timeout and a panic. A refusal written as ordinary text looks like any other reply that cannot be read, so it gets a second try. If the second call fails too, its error decides the response. If `REQUEST_TIMEOUT` ends it, the response is HTTP 504, and the breaker does not count the call.
 

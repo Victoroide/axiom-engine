@@ -130,7 +130,7 @@ Build requirements: the Go version in `go.mod` and a C compiler (`gcc` or `clang
 
 ### Without a Model Account
 
-The shortest way is the published image. Only the plan routes call a model provider; the topic and cognitive graph routes read the in-memory graph.
+The shortest way is the published image. Only the plan routes call a model provider, and only for topics without an [approved explanation](docs/knowledge-graph.md#approved-explanations); the topic and cognitive graph routes read the in-memory graph.
 
 1. Create a token and start the image:
 
@@ -159,9 +159,74 @@ The shortest way is the published image. Only the plan routes call a model provi
    }
    ```
 
-3. [Which request to use](#which-request-to-use) lists the others. All but the study plan work without a model account.
+3. For study plans without a model, write a curriculum with an approved explanation for every topic. This one is complete:
 
-4. To stop the service and free the port, run `docker rm -f axiom-engine`. For plans, start it again with each setting of your [model provider](docs/configuration.md#model-provider-settings) as `-e`.
+   ```sh
+   cat > course.json <<'EOF'
+   [
+     {"subject": "Recursion", "relation": "depends_on", "object": "Functions"},
+     {"topic": "Functions", "explanation": "A function is a named piece of code. It takes values, does one job and can give back a result."},
+     {"topic": "Recursion", "explanation": "A recursive function solves a problem with a smaller copy of the same problem. A base case ends the calls."}
+   ]
+   EOF
+   ```
+
+   Start the image again with this file. It needs a version later than 0.11.0; the others refuse the file.
+
+   ```sh
+   docker rm -f axiom-engine
+   docker run -d --name axiom-engine -p 127.0.0.1:8080:8080 -e AXIOM_INTERNAL_TOKEN \
+     -e GRAPH_FILE=/course.json -v "$PWD/course.json:/course.json:ro" ghcr.io/victoroide/axiom-engine:v0.11.0
+   ```
+
+   Ask for a plan:
+
+   ```sh
+   curl http://localhost:8080/api/v1/adaptive-plan \
+     -H "X-Internal-Token: $AXIOM_INTERNAL_TOKEN" \
+     -H "Content-Type: application/json" \
+     -d '{"failed_topics":["Recursion"]}'
+   ```
+
+   Response:
+
+   ```json
+   {
+     "student_id": "",
+     "course_id": "",
+     "items": [
+       {
+         "topic": "Functions",
+         "priority": 1,
+         "prerequisite_chain": [],
+         "explanation": "A function is a named piece of code. It takes values, does one job and can give back a result.",
+         "explanation_source": "approved",
+         "resources": []
+       },
+       {
+         "topic": "Recursion",
+         "priority": 2,
+         "prerequisite_chain": ["Functions"],
+         "explanation": "A recursive function solves a problem with a smaller copy of the same problem. A base case ends the calls.",
+         "explanation_source": "approved",
+         "resources": []
+       }
+     ],
+     "_meta": {
+       "subgraph_tuples": 1,
+       "topics_processed": 1,
+       "items_generated": 0,
+       "items_after_validation": 2,
+       "items_dropped": 0,
+       "llm_latency_ms": 0,
+       "total_latency_ms": 0
+     }
+   }
+   ```
+
+4. [Which request to use](#which-request-to-use) lists the other requests. They work without a model account for every curriculum.
+
+5. To stop the service and free the port, run `docker rm -f axiom-engine`. For plans, start it again with each setting of your [model provider](docs/configuration.md#model-provider-settings) as `-e`.
 
 To run it from the source instead, follow the steps below. Without a model account, set only `AXIOM_INTERNAL_TOKEN` and leave out the provider credentials.
 
@@ -263,7 +328,7 @@ export AXIOM_INTERNAL_TOKEN="your-internal-token"
 
 ### Which Request to Use
 
-Only the study plan calls a model. The other requests read the curriculum.
+Only the study plan calls a model, for the topics without an [approved explanation](docs/knowledge-graph.md#approved-explanations). The other requests read the curriculum.
 
 | You want to know | Request |
 |---|---|
