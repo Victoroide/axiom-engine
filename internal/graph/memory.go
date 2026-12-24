@@ -39,6 +39,8 @@ type InMemoryGraph struct {
 	canonical map[string]string
 	all       []domain.GraphTuple
 	links     map[string][]domain.Resource
+
+	explanations map[string]string
 }
 
 // NewInMemoryGraph returns the embedded curriculum graph.

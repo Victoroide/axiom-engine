@@ -53,7 +53,7 @@ func TestStdioStartupRecordHasOnlyStdioSettings(t *testing.T) {
 	want := []string{
 		"time", "level", "msg", "version", "llm_provider", "llm_model", "request_timeout", "llm_timeout",
 		"llm_queue_timeout", "shutdown_timeout", "llm_max_concurrency", "llm_max_output_tokens", "max_failed_topics",
-		"graph_source", "graph_tuples", "approved_links", "baml_version", "aws_region_source",
+		"graph_source", "graph_tuples", "approved_links", "approved_explanations", "baml_version", "aws_region_source",
 	}
 	if got := recordKeys(t, line); !slices.Equal(got, want) {
 		t.Fatalf("startup record fields\n got %v\nwant %v", got, want)
@@ -68,19 +68,19 @@ func TestHTTPStartupRecordKeepsItsFields(t *testing.T) {
 		"time", "level", "msg", "version", "port", "auth", "llm_provider", "llm_model", "swagger_enabled", "metrics_enabled",
 		"rate_limit_max", "rate_limit_window", "request_timeout", "llm_timeout", "llm_queue_timeout",
 		"shutdown_timeout", "shutdown_drain_delay", "llm_max_concurrency", "llm_max_output_tokens", "max_failed_topics",
-		"cors_origins_count", "trusted_proxies_count", "graph_source", "graph_tuples", "approved_links", "baml_version", "aws_region_source",
+		"cors_origins_count", "trusted_proxies_count", "graph_source", "graph_tuples", "approved_links", "approved_explanations", "baml_version", "aws_region_source",
 	}
 	if got := recordKeys(t, strings.TrimSpace(output.String())); !slices.Equal(got, want) {
 		t.Fatalf("startup record fields\n got %v\nwant %v", got, want)
 	}
 }
 
-func TestStartupRecordCountsApprovedLinks(t *testing.T) {
-	linked, err := graph.Decode(strings.NewReader(linkedCurriculum("https://example.com/a", "https://example.com/b")))
+func TestStartupRecordCountsWhatIsApproved(t *testing.T) {
+	approved, err := graph.Decode(strings.NewReader(strings.Replace(linkedCurriculum("https://example.com/a", "https://example.com/b"), `"resources"`, `"explanation":"E","resources"`, 1)))
 	if err != nil {
 		t.Fatal(err)
 	}
-	for want, g := range map[float64]*graph.InMemoryGraph{0: graph.NewInMemoryGraph(), 2: linked} {
+	for want, g := range map[[2]float64]*graph.InMemoryGraph{{0, 0}: graph.NewInMemoryGraph(), {2, 1}: approved} {
 		for name, command := range map[string]startupCommand{"http": startupHTTP, "mcp": startupStdio, "mcp-http": startupRemote} {
 			var output bytes.Buffer
 			logStartup(slog.New(slog.NewJSONHandler(&output, nil)), config.Config{}, g, os.Getenv, os.ReadFile, command)
@@ -88,8 +88,8 @@ func TestStartupRecordCountsApprovedLinks(t *testing.T) {
 			if err := json.Unmarshal(output.Bytes(), &record); err != nil {
 				t.Fatal(err)
 			}
-			if record["approved_links"] != want || record["graph_tuples"] != float64(len(g.All())) {
-				t.Errorf("%s: approved_links = %v, graph_tuples = %v, want %v and %d", name, record["approved_links"], record["graph_tuples"], want, len(g.All()))
+			if record["approved_links"] != want[0] || record["approved_explanations"] != want[1] || record["graph_tuples"] != float64(len(g.All())) {
+				t.Errorf("%s: approved_links = %v, approved_explanations = %v, graph_tuples = %v, want %v and %d", name, record["approved_links"], record["approved_explanations"], record["graph_tuples"], want, len(g.All()))
 			}
 		}
 	}
@@ -167,7 +167,7 @@ func TestMCPHTTPStartupRecordHasOnlyItsSettings(t *testing.T) {
 	}
 	got := slices.Sorted(maps.Keys(started))
 	want := []string{
-		"approved_links", "auth", "aws_region_source", "baml_version", "graph_source", "graph_tuples", "level", "llm_max_concurrency", "llm_max_output_tokens", "llm_model",
+		"approved_explanations", "approved_links", "auth", "aws_region_source", "baml_version", "graph_source", "graph_tuples", "level", "llm_max_concurrency", "llm_max_output_tokens", "llm_model",
 		"llm_provider", "llm_queue_timeout", "llm_timeout", "max_failed_topics", "metrics_enabled", "msg", "rate_limit_max",
 		"rate_limit_window", "request_timeout", "shutdown_timeout", "time", "trusted_proxies_count", "version",
 	}

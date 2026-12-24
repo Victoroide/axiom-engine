@@ -14,6 +14,8 @@ const (
 	MaxItemResources = 3
 	// MaxResourceTitleRunes limits the length of a resource title.
 	MaxResourceTitleRunes = 200
+	// MaxExplanationRunes limits the length of an explanation.
+	MaxExplanationRunes = 1000
 )
 
 // CleanResourceURL returns the percent-encoded form of an absolute HTTP(S) URL

@@ -15,11 +15,12 @@ import (
 
 var learningStyles = [...]string{"visual", "auditory", "read_write", "kinesthetic"}
 
-// linkEntry is an object of the curriculum file that lists the approved links of
-// one topic.
-type linkEntry struct {
-	Topic     string   `json:"topic"`
-	Resources linkList `json:"resources"`
+// topicEntry is an object of the curriculum file that holds what the operator
+// approved for one topic: an explanation, links or both.
+type topicEntry struct {
+	Topic       string    `json:"topic"`
+	Explanation givenText `json:"explanation"`
+	Resources   linkList  `json:"resources"`
 
 	index, start int // Its place in the file, for errors.
 }
@@ -29,9 +30,11 @@ type linkEntry struct {
 type linkList []domain.Resource
 
 func (l *linkList) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	*l = linkList{} // Not nil, which stands for a missing key.
 	if dec.PeekKind() != '[' {
 		// null and wrong types give the result of a normal list.
-		return jsonv2.UnmarshalDecode(dec, (*[]domain.Resource)(l))
+		var list []domain.Resource
+		return jsonv2.UnmarshalDecode(dec, &list)
 	}
 	if _, err := dec.ReadToken(); err != nil {
 		return err
@@ -53,38 +56,79 @@ func (l *linkList) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return err
 }
 
-func decodeLinkEntry(object []byte) (linkEntry, error) {
-	var entry linkEntry
+// givenText tells an empty text from a missing key.
+type givenText struct {
+	text  string
+	given bool
+}
+
+func (t *givenText) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
+	t.given = true
+	return jsonv2.UnmarshalDecode(dec, &t.text)
+}
+
+func decodeTopicEntry(object []byte) (topicEntry, error) {
+	var entry topicEntry
 	// Invalid UTF-8 becomes U+FFFD, as in the names of a tuple, and is refused below.
 	if err := jsonv2.Unmarshal(object, &entry, jsonv2.RejectUnknownMembers(true), jsontext.AllowInvalidUTF8(true)); err != nil {
-		return linkEntry{}, linkEntryError(err)
+		return topicEntry{}, topicEntryError(err)
 	}
 	entry.Topic = strings.TrimSpace(entry.Topic)
 	if entry.Topic == "" {
-		return linkEntry{}, fmt.Errorf("has an empty topic")
+		return topicEntry{}, fmt.Errorf("has an empty topic")
 	}
-	if len(entry.Resources) == 0 {
-		return linkEntry{}, fmt.Errorf("has no resources")
+	if entry.Explanation.given {
+		if err := cleanExplanation(&entry.Explanation.text); err != nil {
+			return topicEntry{}, err
+		}
+	}
+	// An entry with an explanation can leave the links out, but not name none.
+	if len(entry.Resources) == 0 && (entry.Resources != nil || !entry.Explanation.given) {
+		return topicEntry{}, fmt.Errorf("has no resources")
 	}
 	perStyle := make(map[string]int, len(learningStyles))
 	for i := range entry.Resources {
 		link := &entry.Resources[i]
 		if err := cleanLink(link); err != nil {
-			return linkEntry{}, fmt.Errorf("resource %d %w", i, err)
+			return topicEntry{}, fmt.Errorf("resource %d %w", i, err)
 		}
 		if slices.ContainsFunc(entry.Resources[:i], func(other domain.Resource) bool { return other.URL == link.URL }) {
-			return linkEntry{}, fmt.Errorf("resource %d repeats the url of another resource of this topic", i)
+			return topicEntry{}, fmt.Errorf("resource %d repeats the url of another resource of this topic", i)
 		}
 		style := learningStyle(link.ResourceType)
 		if style == "" {
-			return linkEntry{}, fmt.Errorf("resource %d has an unknown resource_type %s; allowed: %s", i, quoteValue(link.ResourceType), allowedTypes())
+			return topicEntry{}, fmt.Errorf("resource %d has an unknown resource_type %s; allowed: %s", i, quoteValue(link.ResourceType), allowedTypes())
 		}
 		// Stopping here also bounds the search for a repeated url.
 		if perStyle[style]++; perStyle[style] > domain.MaxItemResources {
-			return linkEntry{}, fmt.Errorf("has more than %d resources for the learning style %s", domain.MaxItemResources, style)
+			return topicEntry{}, fmt.Errorf("has more than %d resources for the learning style %s", domain.MaxItemResources, style)
 		}
 	}
 	return entry, nil
+}
+
+// cleanExplanation checks an approved explanation, which has the form of one in a
+// plan: a single paragraph of plain text. Its errors never repeat the text.
+func cleanExplanation(text *string) error {
+	*text = strings.TrimSpace(*text)
+	if *text == "" {
+		return fmt.Errorf("has an empty explanation")
+	}
+	if utf8.RuneCountInString(*text) > domain.MaxExplanationRunes {
+		return fmt.Errorf("explanation exceeds %d runes", domain.MaxExplanationRunes)
+	}
+	for _, r := range *text {
+		switch r {
+		case '\u200c', '\u200d': // Persian, Indic scripts and joined emoji need the two joiners.
+			continue
+		case '\u2028', '\u2029': // Browsers and editors start a new line here.
+			return fmt.Errorf("explanation contains a line or paragraph separator")
+		}
+		if err := checkRune(r); err != nil {
+			return fmt.Errorf("explanation %w", err)
+		}
+	}
+	return nil
 }
 
 // cleanLink checks the title and the url of an approved link and brings them
@@ -142,7 +186,7 @@ func quoteValue(value string) string {
 	return fmt.Sprintf("%.64q", value)
 }
 
-func linkEntryError(err error) error {
+func topicEntryError(err error) error {
 	if semantic, ok := errors.AsType[*jsonv2.SemanticError](err); ok {
 		if errors.Is(err, jsonv2.ErrUnknownName) {
 			return fmt.Errorf("has an unknown key %s", quoteValue(semantic.JSONPointer.LastToken()))
@@ -155,19 +199,27 @@ func linkEntryError(err error) error {
 	return fmt.Errorf("cannot be read: %w", err)
 }
 
-// setLinks assigns the entries to their topics. It runs after all tuples, so an
+// setApproved assigns the entries to their topics. It runs after all tuples, so an
 // entry can stand before the first tuple of its topic.
-func (g *InMemoryGraph) setLinks(entries []linkEntry, read []byte) error {
+func (g *InMemoryGraph) setApproved(entries []topicEntry, read []byte) error {
 	g.links = make(map[string][]domain.Resource, len(entries))
+	g.explanations = make(map[string]string)
+	entered := make(map[string]bool, len(entries))
 	for _, entry := range entries {
 		topic, ok := g.Resolve(entry.Topic)
 		if !ok {
 			return fmt.Errorf("entry %d at line %d names the topic %s, which no tuple has", entry.index, lineAt(read, entry.start), quoteValue(entry.Topic))
 		}
-		if g.links[topic] != nil {
+		if entered[topic] {
 			return fmt.Errorf("entry %d at line %d is a second entry for the topic %.64q", entry.index, lineAt(read, entry.start), topic)
 		}
-		g.links[topic] = entry.Resources
+		entered[topic] = true
+		if len(entry.Resources) > 0 {
+			g.links[topic] = entry.Resources
+		}
+		if entry.Explanation.given {
+			g.explanations[topic] = entry.Explanation.text
+		}
 	}
 	return nil
 }
@@ -177,6 +229,12 @@ func (g *InMemoryGraph) setLinks(entries []linkEntry, read []byte) error {
 func (g *InMemoryGraph) ApprovedLinks(topic string) []domain.Resource {
 	return slices.Clone(g.links[topic])
 }
+
+// ApprovedExplanation returns the approved explanation of a stored topic, or "".
+func (g *InMemoryGraph) ApprovedExplanation(topic string) string { return g.explanations[topic] }
+
+// ApprovedExplanationCount returns the number of topics with an approved explanation.
+func (g *InMemoryGraph) ApprovedExplanationCount() int { return len(g.explanations) }
 
 // ApprovedLinkCount returns the number of approved links of all topics.
 func (g *InMemoryGraph) ApprovedLinkCount() int {
@@ -202,6 +260,26 @@ func (g *InMemoryGraph) linkSummary() *LinkSummary {
 	summary := &LinkSummary{Topics: len(g.links), Links: g.ApprovedLinkCount(), TopicsWithout: []string{}}
 	for _, name := range slices.Sorted(maps.Keys(g.nodes)) {
 		if g.links[name] == nil {
+			summary.TopicsWithout = append(summary.TopicsWithout, name)
+		}
+	}
+	return summary
+}
+
+// ExplanationSummary describes which topics of a curriculum have an approved explanation.
+type ExplanationSummary struct {
+	Topics        int      `json:"topics"`
+	TopicsWithout []string `json:"topics_without"`
+}
+
+// explanationSummary returns nil for a curriculum without approved explanations.
+func (g *InMemoryGraph) explanationSummary() *ExplanationSummary {
+	if len(g.explanations) == 0 {
+		return nil
+	}
+	summary := &ExplanationSummary{Topics: len(g.explanations), TopicsWithout: []string{}}
+	for _, name := range slices.Sorted(maps.Keys(g.nodes)) {
+		if g.explanations[name] == "" {
 			summary.TopicsWithout = append(summary.TopicsWithout, name)
 		}
 	}
