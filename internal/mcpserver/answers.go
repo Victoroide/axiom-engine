@@ -139,7 +139,7 @@ func toolAnswer(ctx context.Context, data []byte, free bool) (*mcp.CallToolResul
 		text = string(data)
 		structured = text
 	} else if !w.hold(data, free) {
-		return nil, &service.UnavailableError{RetryAfter: time.Second}
+		return nil, &service.UnavailableError{RetryAfter: time.Second, Err: service.ErrTooManyLargeAnswers}
 	}
 	return &mcp.CallToolResult{Content: []mcp.Content{&mcp.TextContent{Text: text}}, StructuredContent: json.RawMessage(structured)}, nil
 }
