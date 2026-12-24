@@ -52,7 +52,7 @@ func TestStdioStartupRecordHasOnlyStdioSettings(t *testing.T) {
 	line, _, _ := strings.Cut(stderr, "\n")
 	want := []string{
 		"time", "level", "msg", "version", "llm_provider", "llm_model", "request_timeout", "llm_timeout",
-		"llm_queue_timeout", "shutdown_timeout", "llm_max_concurrency", "llm_max_output_tokens", "max_failed_topics",
+		"llm_queue_timeout", "shutdown_timeout", "llm_max_concurrency", "llm_max_output_tokens", "llm_reasoning_effort", "max_failed_topics",
 		"graph_source", "graph_tuples", "approved_links", "approved_explanations", "baml_version", "aws_region_source",
 	}
 	if got := recordKeys(t, line); !slices.Equal(got, want) {
@@ -67,7 +67,7 @@ func TestHTTPStartupRecordKeepsItsFields(t *testing.T) {
 	want := []string{
 		"time", "level", "msg", "version", "port", "auth", "llm_provider", "llm_model", "swagger_enabled", "metrics_enabled",
 		"rate_limit_max", "rate_limit_window", "request_timeout", "llm_timeout", "llm_queue_timeout",
-		"shutdown_timeout", "shutdown_drain_delay", "llm_max_concurrency", "llm_max_output_tokens", "max_failed_topics",
+		"shutdown_timeout", "shutdown_drain_delay", "llm_max_concurrency", "llm_max_output_tokens", "llm_reasoning_effort", "max_failed_topics",
 		"cors_origins_count", "trusted_proxies_count", "graph_source", "graph_tuples", "approved_links", "approved_explanations", "baml_version", "aws_region_source",
 	}
 	if got := recordKeys(t, strings.TrimSpace(output.String())); !slices.Equal(got, want) {
@@ -168,7 +168,7 @@ func TestMCPHTTPStartupRecordHasOnlyItsSettings(t *testing.T) {
 	got := slices.Sorted(maps.Keys(started))
 	want := []string{
 		"approved_explanations", "approved_links", "auth", "aws_region_source", "baml_version", "graph_source", "graph_tuples", "level", "llm_max_concurrency", "llm_max_output_tokens", "llm_model",
-		"llm_provider", "llm_queue_timeout", "llm_timeout", "max_failed_topics", "metrics_enabled", "msg", "rate_limit_max",
+		"llm_provider", "llm_queue_timeout", "llm_reasoning_effort", "llm_timeout", "max_failed_topics", "metrics_enabled", "msg", "rate_limit_max",
 		"rate_limit_window", "request_timeout", "shutdown_timeout", "time", "trusted_proxies_count", "version",
 	}
 	if !slices.Equal(got, want) {

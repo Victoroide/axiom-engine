@@ -117,6 +117,7 @@ The key of the selected provider may contain only visible ASCII characters (`0x2
 | `LLM_MAX_TOPIC_INPUT_BYTES` | `16384` (`4480` for Ollama at `4096` context tokens) | Integer at least `3094`. Maximum accounted input bytes for one model call. Ollama also applies its context ceiling. |
 | `LLM_OLLAMA_CONTEXT_TOKENS` | `4096` | Integer at least `LLM_MAX_OUTPUT_TOKENS` plus `662`, which is `2710` by default. Provisioned Ollama context that bounds the topic budget when `LLM_PROVIDER=ollama`. Set the same context on the Ollama server. |
 | `LLM_QUEUE_TIMEOUT` | `min(2s, LLM_TIMEOUT / 2)` (`2s` with the default `LLM_TIMEOUT`) | Positive duration less than `LLM_TIMEOUT` when set. Maximum wait for a topic's concurrency permit. See the notes below. |
+| `LLM_REASONING_EFFORT` | `none` for `ollama`, `default` for every other provider | `default`, `none`, `minimal`, `low`, `medium` or `high`, in lower case. How much a model reasons before it answers. `default` sends nothing, so the model decides. See [Reasoning effort](#reasoning-effort). |
 | `LLM_TIMEOUT` | `45s`, or `REQUEST_TIMEOUT` minus `5s` if that is less, but at least `15s` | Positive duration. Maximum wait for an individual planner result after dispatch. Must fit within `REQUEST_TIMEOUT`. See the notes below. |
 | `MAX_FAILED_TOPICS` | `10` | Positive integer. Maximum unique failed topics accepted in a single adaptive plan or cognitive graph request, and unique `target_topics` in a next-topics request. It also limits the model calls of a plan: a failed topic needs one, a [long topic](#long-topics) several, and a topic without a missing text [none](knowledge-graph.md#approved-explanations). `LLM_MAX_RETRIES_PER_PLAN` can add more. A study order accepts as many `target_topics`, and a topic check as many `failed_topics`, as the larger of this value and `MAX_MASTERED_TOPICS`. |
 | `MAX_MASTERED_TOPICS` | `500` | Positive integer. Maximum unique mastered topics accepted in a single adaptive plan, cognitive graph, next-topics, study-order or topic-check request. It is also the maximum of unique `target_topics` in a study-order request and of unique `failed_topics` in a topic-check request, unless `MAX_FAILED_TOPICS` is higher. With `MAX_FAILED_TOPICS`, it also sets the [body limit of `mcp-http`](mcp.md#limits). |
@@ -126,7 +127,7 @@ The key of the selected provider may contain only visible ASCII characters (`0x2
 - `LLM_TIMEOUT` has no maximum. Once the connection to the provider is open, only `LLM_TIMEOUT` and `REQUEST_TIMEOUT` end a model call. Opening it has a fixed limit of 10 seconds. After that the call fails with `reason` `connection`, or with `deadline` if `LLM_TIMEOUT` ends first. Bedrock applies the 10 seconds to each attempt of `AWS_MAX_ATTEMPTS`.
 - Keep `LLM_QUEUE_TIMEOUT` plus `LLM_TIMEOUT` within `REQUEST_TIMEOUT`. Otherwise the request deadline can cut a call that waited for a permit, and the circuit breaker counts it as a failure.
 - With `LLM_MAX_RETRIES_PER_PLAN`, one unusable reply does not lose the whole plan. A plan then has at most that many model calls more than without it, each with up to `LLM_MAX_TOPIC_INPUT_BYTES` of input and `LLM_MAX_OUTPUT_TOKENS` of output. `LLM_MAX_REQUEST_INPUT_BYTES`, `RATE_LIMIT_MAX` and tenant quotas do not count them. A first call that took more than half of `REQUEST_TIMEOUT` gets no second try, so a slow model needs a higher value there. See [Second Try of a Topic](architecture.md#second-try-of-a-topic).
-- `LLM_MAX_OUTPUT_TOKENS` and `LLM_TIMEOUT` also cover the reasoning of a model that reasons before it answers, and the defaults for the models of Anthropic, Google and OpenAI leave room for it. They were tested with stored replies of two Anthropic models, not with models of Google or OpenAI. If the log shows `token_limit`, `deadline`, or `unreadable_reply` because a model of Anthropic, Bedrock or Google wrote no text at all, raise the limit, `LLM_TIMEOUT` and `REQUEST_TIMEOUT` together: a longer reply also takes more time. With `ollama`, a higher limit also needs more context. For `LLM_MAX_OUTPUT_TOKENS=16000`, set `LLM_OLLAMA_CONTEXT_TOKENS=32768` and load that context in Ollama, because the default of `4096` stops startup with this reply limit.
+- `LLM_MAX_OUTPUT_TOKENS` and `LLM_TIMEOUT` also cover the reasoning of a model that reasons before it answers, and the defaults for the models of Anthropic, Google and OpenAI leave room for it. They were tested with stored replies of two Anthropic models, not with models of Google or OpenAI. If the log shows `token_limit`, `deadline`, or `unreadable_reply` because a model of Anthropic, Bedrock or Google wrote no text at all, lower the [reasoning effort](#reasoning-effort) first, because a study plan needs no reasoning. Otherwise raise the limit, `LLM_TIMEOUT` and `REQUEST_TIMEOUT` together: a longer reply also takes more time. With `ollama`, a higher limit also needs more context. For `LLM_MAX_OUTPUT_TOKENS=16000`, set `LLM_OLLAMA_CONTEXT_TOKENS=32768` and load that context in Ollama, because the default of `4096` stops startup with this reply limit.
 - `SHUTDOWN_TIMEOUT` rises with `REQUEST_TIMEOUT` unless you set it. With `REQUEST_TIMEOUT=70s` it is `75s`, so the container needs a stop timeout of 80 seconds. In `docker-compose.yml`, set `stop_grace_period: 80s`; with the `65s` there, a stop can cut plans that still run. See [Graceful shutdown](deployment.md#graceful-shutdown).
 - Check the timeouts of clients and proxies too. For assistants, see [Client Configuration](mcp.md#client-configuration).
 - The byte limits are explained in [Curriculum prompt budget](#curriculum-prompt-budget).
@@ -143,6 +144,22 @@ Without `LLM_MAX_OUTPUT_TOKENS`, the limit depends on the model:
 
 - The limit is a maximum, and providers bill only the tokens that a model writes.
 - A server behind `openai-generic` can refuse a request if the prompt and the reply limit together exceed its context. With a context below about 8,192 tokens, set `LLM_MAX_OUTPUT_TOKENS=2048`.
+
+#### Reasoning effort
+
+The value of `LLM_REASONING_EFFORT` goes unchanged into the field that the provider documents:
+
+| `LLM_PROVIDER` | Added to the request | Refused at startup |
+|---|---|---|
+| `openai`, `openai-generic`, `ollama` | `"reasoning_effort":"<value>"` | |
+| `anthropic` | `low`, `medium`, `high`: `"output_config":{"effort":"<value>"}`. `none`: `"thinking":{"type":"disabled"}` | `minimal` |
+| `google-ai` | In `generationConfig`: `"thinkingConfig":{"thinkingLevel":"<value>"}` | `none` |
+| `aws-bedrock` | | Every value except `default` |
+
+- A model that does not know the value answers with an error. The plan then fails, and the log shows `planner.failed` with the outcome `rejected` and `status` 400. The service does not try again without the field, so choose another value or `default`.
+- Claude models that always think, such as Opus 5.6 and Sonnet 5.6, refuse `none`. Use `low` for them.
+- Ollama knows `none` from version 0.12.6 on. Versions from 0.11.5 to 0.12.5 can refuse it: update Ollama, or set `LLM_REASONING_EFFORT=default`.
+- The values were tried with local models only. For OpenAI, Anthropic and Google the fields follow their documentation.
 
 ### Response and resource link settings
 
@@ -330,7 +347,7 @@ The table shows separate escape-heavy fixtures at their accounted limits, with e
 | `anthropic`, `claude-haiku-5-5` | 16,384 | 12,618 | 15,749 |
 | `aws-bedrock`, `amazon.nova-micro-v1:0` | 16,384 | 12,618 | 15,794 |
 | `google-ai`, `gemini-3.5-flash-lite` | 16,384 | 12,618 | 15,732 |
-| `ollama`, `mistral:v0.3` | 4,480 | 3,360 | 3,858 |
+| `ollama`, `mistral:v0.3` | 4,480 | 3,360 | 3,884 |
 | `openai`, `gpt-6-luna` | 16,384 | 12,618 | 15,754 |
 | `openai-generic`, `meta-llama/Llama-3.1-8B-Instruct` | 16,384 | 12,618 | 15,757 |
 
@@ -547,7 +564,7 @@ In either mode:
 When started with `axiom-server mcp`, the server runs in Model Context Protocol mode over standard I/O (`stdio`) instead of starting the HTTP server.
 
 In MCP mode, runtime settings are loaded via `internal/config/mcp.go`:
-- **Shared configuration**: `GRAPH_FILE`, `GRAPH_RELOAD_ENABLED`, `LOG_LEVEL`, `REQUEST_TIMEOUT`, `LLM_TIMEOUT`, `LLM_QUEUE_TIMEOUT`, `LLM_MAX_CONCURRENCY`, `LLM_MAX_CONTEXT_EDGES`, `LLM_MAX_OUTPUT_TOKENS`, `LLM_MAX_PREREQUISITES`, `LLM_MAX_TOPIC_INPUT_BYTES`, `LLM_MAX_REQUEST_INPUT_BYTES`, `LLM_MAX_RETRIES_PER_PLAN`, `LLM_OLLAMA_CONTEXT_TOKENS`, `MAX_FAILED_TOPICS`, `MAX_MASTERED_TOPICS`, `PRESERVE_DISPLAY_JOINS`, `RESOURCE_LINK_CHECK`, `RESOURCE_LINK_TIMEOUT`, and `RESOURCE_LINK_APPROVED_ONLY` retain their standard default values and bounds.
+- **Shared configuration**: `GRAPH_FILE`, `GRAPH_RELOAD_ENABLED`, `LOG_LEVEL`, `REQUEST_TIMEOUT`, `LLM_TIMEOUT`, `LLM_QUEUE_TIMEOUT`, `LLM_MAX_CONCURRENCY`, `LLM_MAX_CONTEXT_EDGES`, `LLM_MAX_OUTPUT_TOKENS`, `LLM_MAX_PREREQUISITES`, `LLM_MAX_TOPIC_INPUT_BYTES`, `LLM_MAX_REQUEST_INPUT_BYTES`, `LLM_MAX_RETRIES_PER_PLAN`, `LLM_OLLAMA_CONTEXT_TOKENS`, `LLM_REASONING_EFFORT`, `MAX_FAILED_TOPICS`, `MAX_MASTERED_TOPICS`, `PRESERVE_DISPLAY_JOINS`, `RESOURCE_LINK_CHECK`, `RESOURCE_LINK_TIMEOUT`, and `RESOURCE_LINK_APPROVED_ONLY` retain their standard default values and bounds.
 - **Shutdown timeout**: `SHUTDOWN_TIMEOUT` also bounds MCP shutdown, with the same default. It must be a positive Go duration; the `11s` minimum of HTTP mode is not enforced, because there is no HTTP listener. See [Shutdown Lifecycle](mcp.md#shutdown-lifecycle).
 - **HTTP-only settings**: MCP ignores them even when their values would fail HTTP startup validation. These include [HTTP authentication settings](#verified-http-authentication), [tenant quota settings](#shared-tenant-quotas), `HTTP_LISTENER`, `REDIS_URL`, `IDEMPOTENCY_TTL`, `IDEMPOTENCY_MAX_ENTRIES`, `PORT`, `CORS_ALLOWED_ORIGINS`, `TRUSTED_PROXIES`, `RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW`, `METRICS_ENABLED`, `SWAGGER_ENABLED`, and `SHUTDOWN_DRAIN_DELAY`.
 - **Provider selection**: `LLM_PROVIDER`, `LLM_MODEL`, `LLM_BASE_URL` and provider API keys have the same validation and defaults as HTTP; the selected client registry is shared by all plan tools.

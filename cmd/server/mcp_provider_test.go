@@ -206,16 +206,20 @@ func TestConfiguredMCPDeadline(t *testing.T) {
 	})
 }
 
-func localPlanner(t *testing.T) (*httptest.Server, *atomic.Int64) {
+func localPlanner(t *testing.T, effort ...string) (*httptest.Server, *atomic.Int64) {
 	t.Helper()
 	calls := &atomic.Int64{}
+	var wantEffort any
+	if len(effort) > 0 {
+		wantEffort = effort[0]
+	}
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
 		var request map[string]any
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			t.Error(err)
 		}
-		if r.URL.Path != "/v1/chat/completions" || request["model"] != "local-planner" || request["max_tokens"] != float64(4096) || request["temperature"] != 0.1 {
+		if r.URL.Path != "/v1/chat/completions" || request["model"] != "local-planner" || request["max_tokens"] != float64(4096) || request["temperature"] != 0.1 || request["reasoning_effort"] != wantEffort {
 			t.Errorf("request=%s %v", r.URL.Path, request)
 		}
 		content := `{"items":[{"topic":"Recursion","priority":1,"prerequisite_chain":[],"explanation":"Practice recursion.","resources":[]}]}`
@@ -229,8 +233,8 @@ func localPlanner(t *testing.T) (*httptest.Server, *atomic.Int64) {
 const mcpPlanCall = `{"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"generate_study_plan","arguments":{"failed_topics":["Recursion"],"mastered_topics":["Functions"],"vark_profile":"visual","student_id":"private-learner","course_id":"private-course"}}}`
 
 func TestMCPConfiguredProviderProcess(t *testing.T) {
-	backend, calls := localPlanner(t)
-	p := startConfiguredMCP(t, map[string]string{"LLM_PROVIDER": "openai-generic", "LLM_MODEL": "local-planner", "LLM_BASE_URL": backend.URL + "/v1", "AWS_MAX_ATTEMPTS": "invalid", "AWS_RETRY_MODE": "invalid"})
+	backend, calls := localPlanner(t, "low")
+	p := startConfiguredMCP(t, map[string]string{"LLM_PROVIDER": "openai-generic", "LLM_MODEL": "local-planner", "LLM_BASE_URL": backend.URL + "/v1", "LLM_REASONING_EFFORT": "low", "AWS_MAX_ATTEMPTS": "invalid", "AWS_RETRY_MODE": "invalid"})
 	result := p.exchange(t, mcpPlanCall, 2)
 	if result["isError"] == true || calls.Load() != 1 {
 		t.Fatalf("result=%v calls=%d", result, calls.Load())
@@ -243,7 +247,7 @@ func TestMCPConfiguredProviderProcess(t *testing.T) {
 		t.Fatalf("mastery lost: %s", encoded)
 	}
 	p.stop(t, nil)
-	for _, field := range []string{`"llm_provider":"openai-generic"`, `"llm_model":"local-planner"`} {
+	for _, field := range []string{`"llm_provider":"openai-generic"`, `"llm_model":"local-planner"`, `"llm_reasoning_effort":"low"`} {
 		if !strings.Contains(p.logs.text(), field) {
 			t.Fatalf("startup field missing: %s", p.logs.text())
 		}

@@ -11,10 +11,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Older MCP clients:** `mcp-http` now also answers clients that open with `initialize`.
   - Proxies: nothing to do, unless a proxy in front of it allows or limits tools by the headers `Mcp-Method` or `Mcp-Name`, which these clients do not send. Let such a proxy set `Mcp-Protocol-Version: 2026-07-28` on every request that it forwards, and the endpoint refuses older clients as before.
   - Replicas: upgrade all of them before such a client connects, because a replica of an earlier version refuses it.
+- **Reasoning with Ollama:** Act only with `LLM_PROVIDER=ollama`. A model that reasons before it answers no longer does so, which is faster. `LLM_REASONING_EFFORT=default` keeps the old way. Ollama knows the value from version 0.12.6 on. Versions from 0.11.5 to 0.12.5 can refuse it, so update Ollama or set `default`.
 
 ### Added
 
 - `mcp-http` answers clients of protocol revisions 2025-11-25 and 2025-06-18. Gemini CLI 0.74.1, OpenCode 1.19.6 and the TypeScript client with its default setting could not connect before. The same tokens, scopes, budgets and limits apply, and nothing is kept between two requests. `mcp.access` marks these requests with `older_revision`. See [Older clients](docs/mcp.md#older-clients).
+- `LLM_REASONING_EFFORT` sets how much a model reasons before it answers: `default`, `none`, `minimal`, `low`, `medium` or `high`. It works for every provider except `aws-bedrock`. Without it, `ollama` gets `none`, and every other provider gets no value, so the model decides as before. With Ollama and the small model `qwen3.5:0.8b`, no plan came back in time before. The values were tried with local models only. See [Reasoning effort](docs/configuration.md#reasoning-effort).
+- The `server.started` log record has the new field `llm_reasoning_effort`.
 
 ### Changed
 

@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -28,6 +29,9 @@ const (
 	smallOutputTokens = 2048
 )
 
+// ReasoningEffortDefault sends no effort, so the model decides.
+const ReasoningEffortDefault = "default"
+
 // LLM selects the provider and generation model used by the planner.
 type LLM struct {
 	Provider      string
@@ -37,13 +41,15 @@ type LLM struct {
 	BedrockRegion string `json:",omitempty"`
 	// MaxOutputTokens limits one reply. Zero means the default of the model.
 	MaxOutputTokens int
+	// ReasoningEffort is LLM_REASONING_EFFORT. Empty means the default of the provider.
+	ReasoningEffort string
 	// Timeout is LLM_TIMEOUT. Zero leaves the limit to the native client.
 	Timeout time.Duration
 }
 
 // DefaultLLM returns the planner settings used when no selection is provided.
 func DefaultLLM() LLM {
-	return LLM{Provider: "aws-bedrock", Model: "amazon.nova-micro-v1:0", MaxOutputTokens: mediumOutputTokens, Timeout: 45 * time.Second}
+	return LLM{Provider: "aws-bedrock", Model: "amazon.nova-micro-v1:0", MaxOutputTokens: mediumOutputTokens, ReasoningEffort: ReasoningEffortDefault, Timeout: 45 * time.Second}
 }
 
 // OutputTokens returns the reply limit in use.
@@ -57,6 +63,36 @@ func (l LLM) OutputTokens() int {
 // fromAnthropic reports whether Anthropic made the model. On Bedrock, the ID says so.
 func (l LLM) fromAnthropic() bool {
 	return l.Provider == "anthropic" || l.Provider == "aws-bedrock" && strings.Contains(l.Model, "anthropic.claude")
+}
+
+// Effort returns the reasoning effort in use.
+func (l LLM) Effort() string {
+	switch {
+	case l.ReasoningEffort != "":
+		return l.ReasoningEffort
+	case l.Provider == "ollama":
+		// The task needs no reasoning, and a local model spends most of its time on it.
+		return "none"
+	default:
+		return ReasoningEffortDefault
+	}
+}
+
+// checkReasoningEffort refuses an effort that has no field in requests to the provider.
+func checkReasoningEffort(provider, effort string) error {
+	if effort == "" || effort == ReasoningEffortDefault {
+		return nil
+	}
+	if !slices.Contains([]string{"none", "minimal", "low", "medium", "high"}, effort) {
+		return errors.New("LLM_REASONING_EFFORT must be default, none, minimal, low, medium or high")
+	}
+	switch {
+	case provider == "aws-bedrock":
+		return errors.New("LLM_REASONING_EFFORT is not supported for aws-bedrock")
+	case provider == "anthropic" && effort == "minimal", provider == "google-ai" && effort == "none":
+		return fmt.Errorf("LLM_REASONING_EFFORT=%s is not supported for %s", effort, provider)
+	}
+	return nil
 }
 
 func (l LLM) defaultOutputTokens() int {
@@ -87,7 +123,7 @@ func loadLLM(getenv func(string) string, c *Config) error {
 	if p == "" {
 		p = defaults.Provider
 	}
-	l := LLM{Provider: p, Model: getenv("LLM_MODEL"), BaseURL: getenv("LLM_BASE_URL"), Timeout: c.LLMTimeout}
+	l := LLM{Provider: p, Model: getenv("LLM_MODEL"), BaseURL: getenv("LLM_BASE_URL"), ReasoningEffort: getenv("LLM_REASONING_EFFORT"), Timeout: c.LLMTimeout}
 	if value := getenv("LLM_MAX_OUTPUT_TOKENS"); value != "" {
 		n, err := strconv.Atoi(value)
 		if err != nil || n < minOutputTokens || n > maxOutputTokens {
@@ -155,7 +191,10 @@ func loadLLM(getenv func(string) string, c *Config) error {
 		}
 		l.BaseURL = strings.TrimRight(l.BaseURL, "/")
 	}
-	l.MaxOutputTokens = l.OutputTokens()
+	if err := checkReasoningEffort(p, l.ReasoningEffort); err != nil {
+		return err
+	}
+	l.MaxOutputTokens, l.ReasoningEffort = l.OutputTokens(), l.Effort()
 	c.LLM = l
 	return nil
 }

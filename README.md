@@ -297,6 +297,7 @@ The service reads environment variables. The table lists the most important ones
 | `LLM_MAX_OUTPUT_TOKENS` | `4096` (`aws-bedrock`) | Maximum tokens of one model reply, including reasoning. The default [depends on the model](docs/configuration.md#default-reply-limit). |
 | `LLM_MODEL` | `amazon.nova-micro-v1:0` (`aws-bedrock`) | Model identifier passed to the provider. Required for providers other than `aws-bedrock`. |
 | `LLM_PROVIDER` | `aws-bedrock` | `aws-bedrock`, `openai`, `anthropic`, `google-ai`, `ollama` or `openai-generic`. |
+| `LLM_REASONING_EFFORT` | `default` (`none` for `ollama`) | [How much a model reasons](docs/configuration.md#reasoning-effort) before it answers: `default` (the model decides), `none`, `minimal`, `low`, `medium` or `high`. |
 | `LLM_TIMEOUT` | `45s` | Maximum wait for an individual planner result after dispatch. |
 | `LOG_LEVEL` | `info` | Minimum level of the structured JSON log: `debug`, `info`, `warn` or `error`. |
 | `METRICS_ENABLED` | `false` | `true` serves Prometheus metrics at `GET /metrics` without authentication. |
