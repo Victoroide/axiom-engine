@@ -9,10 +9,6 @@ import (
 	"github.com/Victoroide/axiom-engine/internal/graph"
 )
 
-// partPrerequisites is the longest list for one call of a divided topic. A small
-// model left out half of the entries of longer lists and almost none up to here.
-const partPrerequisites = 7
-
 // divideTopic returns several smaller calls for a topic that does not fit into
 // one. Each asks for a part of the prerequisites in study order and carries only
 // the relations that connect this part with the topic. The first call has the

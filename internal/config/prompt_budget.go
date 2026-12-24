@@ -13,6 +13,11 @@ const PromptScaffoldingBytes = 3072
 // PlannerOutputTokens is the default completion allowance requested from the provider.
 const PlannerOutputTokens = 2048
 
+// PartPrerequisites is the longest list for one call of a divided topic, and the
+// default limit of every call to Ollama. A small model left out half of the entries
+// of longer lists and almost none up to here.
+const PartPrerequisites = 7
+
 const (
 	// A valid graph can supply one is_a edge, a one-byte target with no
 	// prerequisites, and the shortest learning style.
@@ -46,6 +51,7 @@ func loadPromptBudget(getenv func(string) string, llm LLM) (PromptBudget, error)
 			return PromptBudget{}, err
 		}
 		budget.MaxTopicBytes = min(budget.MaxTopicBytes, ollamaCeiling)
+		budget.MaxPrerequisites = PartPrerequisites
 	}
 	for _, item := range []struct {
 		key string

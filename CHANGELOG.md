@@ -11,12 +11,19 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Approved explanations:** Nothing to do without them. Versions up to 0.11.0 refuse a curriculum file that has one. Upgrade every replica before you add the first text, and keep a file without texts for a return.
   - `explanation_source` can now be `approved`, but only for topics with such a text.
   - Only with approved explanations: `items_generated` in `_meta` can be 0 and smaller than `items_after_validation`. Check a dashboard that divides by it.
-  - MCP tool list: `get_study_order`, `get_next_topics` and `generate_study_plan` have new descriptions and output schemas. The `instructions` of the server have a new text. A contract test that compares the whole `tools/list` or the instructions needs the new version, and a client that asks before it accepts changed tools can ask again.
+- **MCP tool list:** It changes for everybody, also without approved explanations. `get_study_order`, `get_next_topics` and `generate_study_plan` have new descriptions and output schemas, and the `instructions` of the server have a new text. A contract test that compares the whole `tools/list` or the instructions needs the new version, and a client that asks before it accepts changed tools can ask again.
+- **Ollama:** Act only with `LLM_PROVIDER=ollama` and without `LLM_MAX_PREREQUISITES`. A topic with 8 to 12 open prerequisites now takes two model calls instead of one. `LLM_MAX_PREREQUISITES=12` keeps the old way.
+  - Time: if Ollama answers one call after the other, `LLM_TIMEOUT` and `REQUEST_TIMEOUT` must cover both.
+  - Errors: a plan makes at most `MAX_FAILED_TOPICS` calls, so more plans can get HTTP 422 `curriculum_context_too_large`. With the default of 10, these are plans with seven or more failed topics and a context well above 4,096 tokens. If you lowered it, fewer failed topics are enough: with `MAX_FAILED_TOPICS=1`, every topic with more than 7 open prerequisites gets this error.
 
 ### Added
 
 - The object of a topic in the curriculum file can have an `explanation`, a text of at most 1,000 characters that you approve. Study plans then have this text, unchanged, instead of one of the model, with `"explanation_source": "approved"`. The study order and the next topics, over HTTP and MCP, return it in the new field `explanation`, without a model. Such a topic has only approved links. `validate-graph` names the topics without a text, and the start record counts those with one. See [Approved explanations](docs/knowledge-graph.md#approved-explanations).
 - Study plans call the model only for missing explanations. A failed topic with a text needs no call for a prerequisite that is a failed topic too. A plan that has a text for all its topics makes no model call: it works without a provider account, while the provider is down and while the circuit breaker is open. The README has [an example](README.md#without-a-model-account).
+
+### Changed
+
+- With `LLM_PROVIDER=ollama`, `LLM_MAX_PREREQUISITES` is now 7 by default instead of 12. Small models leave out many entries of longer lists: in a test with one, plans for topics with 8 to 12 prerequisites lacked 69 of 117 of them, and those with up to 7 lacked 1 of 84. A value that you set still counts, and nothing changes for other providers. See [Long topics](docs/configuration.md#long-topics).
 
 ## [0.11.0] - 2026-12-24
 

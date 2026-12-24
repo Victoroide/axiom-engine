@@ -136,6 +136,34 @@ func TestEveryExampleTopicGetsPlan(t *testing.T) {
 	}
 }
 
+// With Ollama, no call asks for a long list. A limit that the operator sets wins.
+func TestExampleTopicsWithOllama(t *testing.T) {
+	g := exampleCurriculum(t)
+	// The example topics with exactly 12 prerequisites exceed the byte limit of Ollama.
+	for set, want := range map[string]struct{ longest, calls int }{"": {7, 197}, "12": {11, 171}} {
+		env := map[string]string{"AXIOM_AUTH_DISABLED": "true", "LLM_PROVIDER": "ollama", "LLM_MODEL": "mistral:v0.3", "LLM_MAX_PREREQUISITES": set}
+		cfg, err := config.Load(func(key string) string { return env[key] })
+		if err != nil {
+			t.Fatal(err)
+		}
+		longest, calls := 0, 0
+		for _, topic := range g.Topics("") {
+			planner := &partPlanner{}
+			out, err := longTopicService(g, planner, Options{PromptBudget: cfg.PromptBudget}).GeneratePlan(t.Context(), request(topic.Name))
+			if err != nil || len(out.Items) != len(g.GetPrerequisiteChain(topic.Name))+1 {
+				t.Fatalf("%s: %d items, error = %v", topic.Name, len(out.Items), err)
+			}
+			calls += len(planner.requests)
+			for _, r := range planner.requests {
+				longest = max(longest, len(r.PrerequisiteOrder))
+			}
+		}
+		if longest != want.longest || calls != want.calls {
+			t.Errorf("LLM_MAX_PREREQUISITES=%q: %d calls with up to %d prerequisites, want %+v", set, calls, longest, want)
+		}
+	}
+}
+
 func TestLongTopicWithMasteredTopics(t *testing.T) {
 	g := exampleCurriculum(t)
 	chain := g.GetPrerequisiteChain("HTTPS")
