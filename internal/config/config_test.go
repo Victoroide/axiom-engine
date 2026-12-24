@@ -12,7 +12,7 @@ func TestLoadDefaults(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if c.LLMMaxConcurrency != 16 || c.LLMQueueTimeout != 2*time.Second || c.Port != "8080" || c.RateLimitMax != 50 || c.RateLimitWindow != time.Minute || c.RequestTimeout != 20*time.Second || c.LLMTimeout != 15*time.Second || c.MaxFailedTopics != 10 || c.ShutdownTimeout != 25*time.Second || c.LogLevel != slog.LevelInfo || len(c.CORSAllowedOrigins) != 0 || len(c.TrustedProxies) != 0 {
+	if c.LLMMaxConcurrency != 16 || c.LLMQueueTimeout != 2*time.Second || c.Port != "8080" || c.RateLimitMax != 50 || c.RateLimitWindow != time.Minute || c.RequestTimeout != 55*time.Second || c.LLMTimeout != 45*time.Second || c.MaxFailedTopics != 10 || c.ShutdownTimeout != 60*time.Second || c.LogLevel != slog.LevelInfo || len(c.CORSAllowedOrigins) != 0 || len(c.TrustedProxies) != 0 {
 		t.Fatalf("unexpected defaults: %+v", c)
 	}
 }
@@ -49,7 +49,7 @@ func TestLoadOverrides(t *testing.T) {
 func TestLoadRejectsInvalidValues(t *testing.T) {
 	cases := map[string][]string{
 		"PORT": {"0", "65536", "abc", "-1"}, "RATE_LIMIT_MAX": {"0", "-1", "x"}, "MAX_FAILED_TOPICS": {"0", "-1", "x"},
-		"RATE_LIMIT_WINDOW": {"0s", "-1s", "bad"}, "REQUEST_TIMEOUT": {"0s", "bad", "1s"}, "LLM_TIMEOUT": {"-1s", "bad", "21s"}, "SHUTDOWN_TIMEOUT": {"0s", "bad"},
+		"RATE_LIMIT_WINDOW": {"0s", "-1s", "bad"}, "REQUEST_TIMEOUT": {"0s", "bad", "1s"}, "LLM_TIMEOUT": {"-1s", "bad", "56s"}, "SHUTDOWN_TIMEOUT": {"0s", "bad"},
 		"TRUSTED_PROXIES": {"localhost", "127.0.0.1,", "10.0.0.0/99"}, "CORS_ALLOWED_ORIGINS": {"example.com", "https://example.com/path", "https://example.com,", "*,https://example.com", "https://user:pass@example.com"}, "LOG_LEVEL": {"trace"},
 	}
 	for key, values := range cases {
@@ -133,7 +133,7 @@ func TestShutdownTimeoutDefaultsAboveRequestTimeout(t *testing.T) {
 		request, shutdown string
 		want              time.Duration
 	}{
-		{"", "", 25 * time.Second},
+		{"", "", 60 * time.Second},
 		{"35s", "", 40 * time.Second},
 		{"35s", "11s", 11 * time.Second},
 	} {
@@ -286,7 +286,7 @@ func TestConcurrencyConfigBounds(t *testing.T) {
 	}{
 		{"LLM_MAX_CONCURRENCY", "0", true}, {"LLM_MAX_CONCURRENCY", "-1", true}, {"LLM_MAX_CONCURRENCY", "1025", true}, {"LLM_MAX_CONCURRENCY", "bad", true},
 		{"LLM_MAX_CONCURRENCY", "1", false}, {"LLM_MAX_CONCURRENCY", "1024", false},
-		{"LLM_QUEUE_TIMEOUT", "0s", true}, {"LLM_QUEUE_TIMEOUT", "-1s", true}, {"LLM_QUEUE_TIMEOUT", "bad", true}, {"LLM_QUEUE_TIMEOUT", "15s", true}, {"LLM_QUEUE_TIMEOUT", "16s", true}, {"LLM_QUEUE_TIMEOUT", "1s", false},
+		{"LLM_QUEUE_TIMEOUT", "0s", true}, {"LLM_QUEUE_TIMEOUT", "-1s", true}, {"LLM_QUEUE_TIMEOUT", "bad", true}, {"LLM_QUEUE_TIMEOUT", "45s", true}, {"LLM_QUEUE_TIMEOUT", "46s", true}, {"LLM_QUEUE_TIMEOUT", "1s", false},
 	} {
 		t.Run(tc.key+"="+tc.value, func(t *testing.T) {
 			_, err := loadWithoutAuth(func(key string) string {
@@ -299,6 +299,89 @@ func TestConcurrencyConfigBounds(t *testing.T) {
 				t.Fatalf("error=%v, want invalid=%v", err, tc.invalid)
 			}
 		})
+	}
+}
+
+func TestCallDeadlineFollowsRequestTimeout(t *testing.T) {
+	for _, tc := range []struct{ request, llm, want string }{
+		{"", "", "45s"}, {"2m", "", "45s"}, {"50s", "", "45s"}, {"49s", "", "44s"}, {"30s", "", "25s"},
+		{"20s", "", "15s"}, {"19s", "", "15s"}, {"15s", "", "15s"}, {"", "15s", "15s"}, {"", "55s", "55s"}, {"20s", "20s", "20s"},
+	} {
+		env := map[string]string{"REQUEST_TIMEOUT": tc.request, "LLM_TIMEOUT": tc.llm}
+		cfg, err := loadWithoutAuth(func(key string) string { return env[key] })
+		if err != nil || cfg.LLMTimeout.String() != tc.want || cfg.LLM.Timeout != cfg.LLMTimeout {
+			t.Errorf("%v: LLM_TIMEOUT = %s, planner timeout = %s, error = %v, want %s", env, cfg.LLMTimeout, cfg.LLM.Timeout, err, tc.want)
+		}
+	}
+	if _, err := loadWithoutAuth(func(key string) string { return map[string]string{"REQUEST_TIMEOUT": "14s"}[key] }); err == nil {
+		t.Error("a request deadline below the shortest default call deadline was accepted")
+	}
+}
+
+// Settings that were valid with the earlier defaults of 20s and 15s stay valid, keep
+// each value that is set, and get no less time.
+func TestEarlierTimeSettingsStayValid(t *testing.T) {
+	seconds := func(values ...float64) []*time.Duration {
+		settings := make([]*time.Duration, 1+len(values)) // The first is not set.
+		for i, value := range values {
+			d := time.Duration(value * float64(time.Second))
+			settings[i+1] = &d
+		}
+		return settings
+	}
+	// earlier holds the rules of the release with those defaults.
+	earlier := func(request, llm, queue, stop *time.Duration) (r, l time.Duration, valid bool) {
+		r, l = 20*time.Second, 15*time.Second
+		if request != nil {
+			r = *request
+		}
+		if llm != nil {
+			l = *llm
+		}
+		q, s := min(2*time.Second, l/2), max(r+5*time.Second, 11*time.Second)
+		if queue != nil {
+			q = *queue
+		}
+		if stop != nil {
+			s = *stop
+		}
+		return r, l, q > 0 && q < l && l <= r && s >= 11*time.Second
+	}
+	combinations, valid := 0, 0
+	for _, request := range seconds(1, 5, 10, 14, 15, 16, 18, 19, 20, 21, 25, 30, 45, 50, 55, 60, 70, 120, 600) {
+		for _, llm := range seconds(0.5, 1, 5, 10, 14, 15, 16, 20, 30, 45, 55, 60, 300) {
+			for _, queue := range seconds(0.1, 1, 2, 5, 10, 14, 15, 20, 44) {
+				for _, stop := range seconds(5, 11, 25, 30, 60, 75, 600) {
+					combinations++
+					oldRequest, oldLLM, ok := earlier(request, llm, queue, stop)
+					if !ok {
+						continue
+					}
+					valid++
+					env := map[string]string{}
+					for key, value := range map[string]*time.Duration{"REQUEST_TIMEOUT": request, "LLM_TIMEOUT": llm, "LLM_QUEUE_TIMEOUT": queue, "SHUTDOWN_TIMEOUT": stop} {
+						if value != nil {
+							env[key] = value.String()
+						}
+					}
+					cfg, err := loadWithoutAuth(func(key string) string { return env[key] })
+					if err != nil {
+						t.Fatalf("%v: %v", env, err)
+					}
+					if cfg.RequestTimeout < oldRequest || cfg.LLMTimeout < oldLLM {
+						t.Fatalf("%v: request = %s, call = %s, want at least %s and %s", env, cfg.RequestTimeout, cfg.LLMTimeout, oldRequest, oldLLM)
+					}
+					for key, got := range map[string]time.Duration{"REQUEST_TIMEOUT": cfg.RequestTimeout, "LLM_TIMEOUT": cfg.LLMTimeout, "LLM_QUEUE_TIMEOUT": cfg.LLMQueueTimeout, "SHUTDOWN_TIMEOUT": cfg.ShutdownTimeout} {
+						if set, ok := env[key]; ok && set != got.String() {
+							t.Fatalf("%v: %s = %s", env, key, got)
+						}
+					}
+				}
+			}
+		}
+	}
+	if combinations != 22_400 || valid != 7210 {
+		t.Fatalf("combinations = %d, valid with the earlier defaults = %d, want 22400 and 7210", combinations, valid)
 	}
 }
 

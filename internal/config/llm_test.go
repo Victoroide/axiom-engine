@@ -202,10 +202,57 @@ func TestBaseURLErrorNamesWhereTheAddressEnds(t *testing.T) {
 	}
 }
 
+func TestDefaultReplyLimitFitsTheModel(t *testing.T) {
+	const profileARN = "arn:aws:bedrock:us-east-1:123456789012:"
+	for _, tc := range []struct {
+		provider, model, baseURL string
+		want                     int
+	}{
+		{"anthropic", "claude-haiku-5-5", "", 16_000},
+		{"google-ai", "gemini-3.5-flash-lite", "", 16_000},
+		{"openai", "gpt-6-luna", "", 16_000},
+		{"openai", "local-model", "https://example.com/v1", 4096},
+		{"openai-generic", "anthropic.claude-haiku-5-5", "https://example.com/v1", 4096},
+		{"ollama", "mistral:v0.3", "", 2048},
+		{"ollama", "mistral:v0.3", "http://localhost:11434/v1", 2048},
+		{"", "", "", 4096},
+		{"aws-bedrock", "", "", 4096},
+		{"aws-bedrock", "us.amazon.nova-lite-v1:0", "", 4096},
+		{"aws-bedrock", "anthropic.claude-haiku-5-5", "", 16_000},
+		{"aws-bedrock", profileARN + "inference-profile/eu.anthropic.claude-opus-4-7", "", 16_000},
+		{"aws-bedrock", "openai.gpt-oss-120b-1:0", "", 16_000},
+		{"aws-bedrock", "global.openai.gpt-6-sol", "", 16_000},
+		{"aws-bedrock", "us.meta.llama3-3-70b-instruct-v1:0", "", 2048},
+		{"aws-bedrock", "amazon.titan-text-express-v1", "", 2048},
+		// This ARN does not name its model.
+		{"aws-bedrock", profileARN + "application-inference-profile/a1b2c3d4e5f6", "", 2048},
+	} {
+		t.Run(tc.provider+"/"+tc.model+"/"+tc.baseURL, func(t *testing.T) {
+			env := map[string]string{
+				"AXIOM_AUTH_DISABLED": "true", "LLM_PROVIDER": tc.provider, "LLM_MODEL": tc.model, "LLM_BASE_URL": tc.baseURL,
+				"OPENAI_API_KEY": "test-key", "ANTHROPIC_API_KEY": "test-key", "GOOGLE_API_KEY": "test-key",
+			}
+			c, err := Load(func(k string) string { return env[k] })
+			if err != nil || c.LLM.MaxOutputTokens != tc.want {
+				t.Fatalf("limit = %d, error = %v, want %d", c.LLM.MaxOutputTokens, err, tc.want)
+			}
+			// Callers that build the settings by hand leave the limit at zero.
+			c.LLM.MaxOutputTokens = 0
+			if got := c.LLM.OutputTokens(); got != tc.want {
+				t.Errorf("limit without a setting = %d, want %d", got, tc.want)
+			}
+			env["LLM_MAX_OUTPUT_TOKENS"] = "300"
+			if c, err = Load(func(k string) string { return env[k] }); err != nil || c.LLM.OutputTokens() != 300 {
+				t.Errorf("configured limit = %d, error = %v, want 300", c.LLM.OutputTokens(), err)
+			}
+		})
+	}
+}
+
 func TestLLMReplyLimit(t *testing.T) {
 	for name, load := range map[string]func(func(string) string) (Config, error){"HTTP": Load, "MCP": LoadMCP} {
 		t.Run(name, func(t *testing.T) {
-			for value, want := range map[string]int{"": 2048, "256": 256, "4096": 4096, "65536": 65536} {
+			for value, want := range map[string]int{"": 4096, "256": 256, "4096": 4096, "65536": 65536} {
 				env := map[string]string{"AXIOM_AUTH_DISABLED": "true", "LLM_MAX_OUTPUT_TOKENS": value}
 				if c, err := load(func(k string) string { return env[k] }); err != nil || c.LLM.MaxOutputTokens != want {
 					t.Errorf("%q: limit = %d, error = %v, want %d", value, c.LLM.MaxOutputTokens, err, want)

@@ -71,7 +71,7 @@ func defaults() Config {
 		SwaggerEnabled:     true,
 		RateLimitMax:       50,
 		RateLimitWindow:    time.Minute,
-		RequestTimeout:     20 * time.Second,
+		RequestTimeout:     55 * time.Second,
 		LLMTimeout:         DefaultLLM().Timeout,
 		LLMMaxConcurrency:  16,
 		LLMQueueTimeout:    2 * time.Second,
@@ -80,6 +80,12 @@ func defaults() Config {
 		LogLevel:           slog.LevelInfo,
 		ShutdownDrainDelay: 0,
 	}
+}
+
+// defaultLLMTimeout leaves part of the request deadline for the other work. The lower
+// bound keeps a request deadline valid that is shorter than the default one.
+func defaultLLMTimeout(request time.Duration) time.Duration {
+	return max(15*time.Second, min(DefaultLLM().Timeout, request-5*time.Second))
 }
 
 // Load parses environment values without modifying process state.
@@ -151,6 +157,9 @@ func Load(getenv func(string) string) (Config, error) {
 		if err := setDuration(getenv, item.key, item.dst, item.allowZero); err != nil {
 			return Config{}, err
 		}
+	}
+	if getenv("LLM_TIMEOUT") == "" {
+		c.LLMTimeout = defaultLLMTimeout(c.RequestTimeout)
 	}
 	if c.RateLimitWindow%time.Second != 0 {
 		return Config{}, fmt.Errorf("RATE_LIMIT_WINDOW must be a whole number of seconds")

@@ -10,9 +10,6 @@ import (
 // schema and provider framing before any curriculum fields are counted.
 const PromptScaffoldingBytes = 3072
 
-// PlannerOutputTokens is the default completion allowance requested from the provider.
-const PlannerOutputTokens = 2048
-
 // PartPrerequisites is the longest list for one call of a divided topic, and the
 // default limit of every call to Ollama. A small model left out half of the entries
 // of longer lists and almost none up to here.

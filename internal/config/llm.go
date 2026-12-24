@@ -16,6 +16,18 @@ const (
 	maxOutputTokens = 65_536
 )
 
+// Defaults of LLM_MAX_OUTPUT_TOKENS.
+const (
+	// Every current model of the large providers accepts this limit, which leaves
+	// room for the reasoning before an answer.
+	largeOutputTokens = 16_000
+	// Amazon Nova Micro and common model servers accept this limit.
+	mediumOutputTokens = 4096
+	// Ollama loads 4,096 tokens of context by default, and some models on Bedrock
+	// write no longer replies.
+	smallOutputTokens = 2048
+)
+
 // LLM selects the provider and generation model used by the planner.
 type LLM struct {
 	Provider      string
@@ -23,7 +35,7 @@ type LLM struct {
 	BaseURL       string
 	APIKey        string `json:"-"`
 	BedrockRegion string `json:",omitempty"`
-	// MaxOutputTokens limits one reply. Zero means PlannerOutputTokens.
+	// MaxOutputTokens limits one reply. Zero means the default of the model.
 	MaxOutputTokens int
 	// Timeout is LLM_TIMEOUT. Zero leaves the limit to the native client.
 	Timeout time.Duration
@@ -31,15 +43,37 @@ type LLM struct {
 
 // DefaultLLM returns the planner settings used when no selection is provided.
 func DefaultLLM() LLM {
-	return LLM{Provider: "aws-bedrock", Model: "amazon.nova-micro-v1:0", MaxOutputTokens: PlannerOutputTokens, Timeout: 15 * time.Second}
+	return LLM{Provider: "aws-bedrock", Model: "amazon.nova-micro-v1:0", MaxOutputTokens: mediumOutputTokens, Timeout: 45 * time.Second}
 }
 
 // OutputTokens returns the reply limit in use.
 func (l LLM) OutputTokens() int {
 	if l.MaxOutputTokens == 0 {
-		return PlannerOutputTokens
+		return l.defaultOutputTokens()
 	}
 	return l.MaxOutputTokens
+}
+
+func (l LLM) defaultOutputTokens() int {
+	switch l.Provider {
+	case "anthropic", "google-ai":
+		return largeOutputTokens
+	case "openai":
+		if l.BaseURL == "" {
+			return largeOutputTokens
+		}
+		return mediumOutputTokens
+	case "openai-generic":
+		return mediumOutputTokens
+	case "aws-bedrock":
+		switch {
+		case strings.Contains(l.Model, "anthropic.claude"), strings.Contains(l.Model, "openai.gpt-"):
+			return largeOutputTokens
+		case strings.Contains(l.Model, "amazon.nova-"):
+			return mediumOutputTokens
+		}
+	}
+	return smallOutputTokens
 }
 
 func loadLLM(getenv func(string) string, c *Config) error {
@@ -48,7 +82,7 @@ func loadLLM(getenv func(string) string, c *Config) error {
 	if p == "" {
 		p = defaults.Provider
 	}
-	l := LLM{Provider: p, Model: getenv("LLM_MODEL"), BaseURL: getenv("LLM_BASE_URL"), MaxOutputTokens: defaults.MaxOutputTokens, Timeout: c.LLMTimeout}
+	l := LLM{Provider: p, Model: getenv("LLM_MODEL"), BaseURL: getenv("LLM_BASE_URL"), Timeout: c.LLMTimeout}
 	if value := getenv("LLM_MAX_OUTPUT_TOKENS"); value != "" {
 		n, err := strconv.Atoi(value)
 		if err != nil || n < minOutputTokens || n > maxOutputTokens {
@@ -116,6 +150,7 @@ func loadLLM(getenv func(string) string, c *Config) error {
 		}
 		l.BaseURL = strings.TrimRight(l.BaseURL, "/")
 	}
+	l.MaxOutputTokens = l.OutputTokens()
 	c.LLM = l
 	return nil
 }
