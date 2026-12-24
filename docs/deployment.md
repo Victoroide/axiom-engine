@@ -737,7 +737,7 @@ Versions from 0.2.0 on read and write the same plan records, so you can upgrade 
 
 Upgrade these replicas together:
 - Replicas of 0.1.1 or earlier, for the reason in the warning below. Upgraded replicas can still replay the records that these replicas wrote, until the TTL of each record ends.
-- `mcp-http` replicas, if the new version adds an argument to a tool, as 0.9.0 does. See [New fields after an upgrade](mcp.md#new-fields-after-an-upgrade).
+- `mcp-http` replicas, if the new version adds a tool or an argument, or makes an argument optional, as 0.9.0 and 0.10.0 do. See [New fields after an upgrade](mcp.md#new-fields-after-an-upgrade).
 
 Versions up to 0.4.0 use other keys for the IP rate limit. While they run beside a later version, each group counts for itself, so an address can get up to twice `RATE_LIMIT_MAX` requests through in a window. The old keys expire by themselves.
 

@@ -961,8 +961,9 @@ A topic in both lists returns 400. The body limit of 64 KiB applies to both list
 #### After the gap is found
 
 - `start_with` is only the first topic to study. The study order with `known_topics` as `mastered_topics` lists everything that is left.
+- For an [adaptive plan](#post-apiv1adaptive-plan), send only the topics that the learner failed at the start as `failed_topics`, and `known_topics` as `mastered_topics`. The failed checks are prerequisites of these topics, so the plan has them anyway. Sending them too gives the same topics, but costs one model call for each, and a plan accepts at most `MAX_FAILED_TOPICS`.
 - To look for the next gap once the learner has learned `start_with`, move it from `failed_topics` to `mastered_topics` and ask again.
-- If the learner later fails a topic of `known_topics`, an earlier check was misleading. Add the topic to `failed_topics` and ask again. The search then goes on below it.
+- If the learner later fails a topic of `known_topics`, an earlier check was misleading. Add the topic to `failed_topics`, remove it from `mastered_topics` if it is there, because a topic in both lists returns 400, and ask again. The search then goes on below it.
 
 #### Responses
 

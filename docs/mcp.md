@@ -229,7 +229,7 @@ A later version can add fields to a result. Ignore fields you do not know.
 - The output schemas accept fields they do not describe, in every object, so a client that has the tool list of an older version keeps working after an upgrade.
 - While replicas of two versions run, this also holds for a client with the newer list, if the new fields are optional.
 - Required fields must still be present, and described fields must have the described type.
-- The input schemas still refuse unknown arguments. If a version adds one, as 0.9.0 does with `vark_profile`, upgrade all `mcp-http` replicas together: a client that has the new tool list can send it, and an older replica answers with a tool error. The same holds for more than `MAX_FAILED_TOPICS` entries in `target_topics`.
+- The input schemas still refuse unknown arguments. If a version adds one, as 0.9.0 does with `vark_profile`, upgrade all `mcp-http` replicas together: a client that has the new tool list can send it, and an older replica answers with a tool error. The same holds for more than `MAX_FAILED_TOPICS` entries in `target_topics`, and since 0.10.0 for a plan without `vark_profile` and for optional arguments that are `null`. An older replica refuses a call of a tool that it does not have, such as `get_topic_to_check`, with HTTP 400.
 - A client that has the tool list of version 0.4.0 or earlier must call `tools/list` again once, because those schemas refuse new fields.
 
 ### Optional arguments
@@ -327,7 +327,7 @@ If the learner can simply tell you what they know, send that as `mastered_topics
 
 This tool assumes that a learner who knows a topic also knows its prerequisites. The other tools do not assume this. A mastered topic that requires a failed one is no proof of its prerequisites. `known_topics` shows every topic taken for known. One wrong answer leads to the wrong place, so use a short test for each check, for example two of three questions right, not a single question.
 
-Once the gap is found, `get_study_order` with `known_topics` as `mastered_topics` lists everything that is left. The API reference says how to [go on from there](api.md#after-the-gap-is-found), also if a check was misleading.
+Once the gap is found, `get_study_order` with the topics that the learner failed at the start as `target_topics` and `known_topics` as `mastered_topics` lists everything that is left. The API reference says how to [go on from there](api.md#after-the-gap-is-found), also for a study plan and if a check was misleading.
 
 ### `list_topics`
 
