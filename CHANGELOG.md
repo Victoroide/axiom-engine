@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.10.0] - 2026-12-24
+
 **Upgrade considerations:**
 
 - **Cognitive graph without `mastered`:** Act if your own code reads `cognitive_state` from `GET /api/v1/tutor/student/{student_id}/cognitive-graph` or `get_cognitive_graph` and does not send `mastered`. A topic that is neither failed nor a prerequisite of a failed topic is now `unassessed` instead of `mastered`. Handle `unassessed`, for example in a color map, a count, a filter or a test, or send the topics that the learner has mastered. To keep the old picture, show `unassessed` as `mastered` for these calls only. Nothing changes for a call with a list, even an empty one. `unassessed` has been in the OpenAPI description since 0.1.0.
@@ -36,6 +38,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Over MCP, an optional argument that is `null` now counts as left out in every tool, as in the HTTP API, instead of ending in a tool error. A required argument, an unknown one and a `null` inside a list are still refused.
 - Without Redis, the plans stored for an `Idempotency-Key` are now compressed in memory. 10,000 plans with ten topics need about a third of the memory, and those with one topic about two thirds. A replayed plan is the same as before. See [Rate limit, replay and storage settings](docs/configuration.md#rate-limit-replay-and-storage-settings).
 - The search in the topic list needs less processor time: with 2,000 topics about a twentieth, with the built-in curriculum about half. The answers are the same.
+
+### Security
+
+- With a curriculum of thousands of topics, a caller with a valid token and several client addresses could make the service use up its memory with large answers that it did not read. This affected the HTTP API in versions 0.1.0 to 0.9.2 and `axiom-server mcp-http` in versions 0.2.0 to 0.9.2. Such answers now have a limit for each caller and for all callers together.
 
 ## [0.9.2] - 2026-12-23
 
@@ -548,7 +554,8 @@ The next points correct or complete the notes of 0.7.1 and 0.9.0.
 - Require `golang.org/x/crypto v0.58.1-0.20261009181718-2f1f834330b2`, removing the module-version finding for GO-2026-5932; the affected OpenPGP package is not imported by the service.
 - Pin the distroless runtime base to a digest that ships zlib1g 1:1.3.dfsg+really1.3.1-1+deb13u1, fixing CVE-2026-76844, CVE-2026-85091 and CVE-2026-27171.
 
-[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.9.2...HEAD
+[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.10.0...HEAD
+[0.10.0]: https://github.com/Victoroide/axiom-engine/compare/v0.9.2...v0.10.0
 [0.9.2]: https://github.com/Victoroide/axiom-engine/compare/v0.9.1...v0.9.2
 [0.9.1]: https://github.com/Victoroide/axiom-engine/compare/v0.9.0...v0.9.1
 [0.9.0]: https://github.com/Victoroide/axiom-engine/compare/v0.8.0...v0.9.0
