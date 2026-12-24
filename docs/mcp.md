@@ -6,13 +6,13 @@ AxiomEngine provides a Model Context Protocol (MCP) server running over standard
 
 ## Server Execution
 
-For an extracted archive, configure the bundled library and disable runtime library downloads as shown in the archive setup. In the extracted directory, run the `mcp` subcommand through the launcher. [Run an extracted archive](../README.md#run-an-extracted-archive).
+For an extracted archive, run the `mcp` subcommand through the launcher in the extracted directory (see [Run an extracted archive](../README.md#run-an-extracted-archive)).
 
 ```sh
 ./axiom-server-launch mcp
 ```
 
-For a source build, copy `scripts/axiom-server-launch` beside the built `axiom-server` in `bin/`. Set `BAML_LIBRARY_PATH` to the full path of the library that `make native-baml` writes there (`libbaml_cffi.dylib` on macOS, `libbaml_cffi.so` on Linux) and `BAML_LIBRARY_DISABLE_DOWNLOAD=true`. Then run the launcher from that directory.
+For a source build, copy `scripts/axiom-server-launch` beside the built `axiom-server` in `bin/`, where `make native-baml` writes the library (`libbaml_cffi.dylib` on macOS, `libbaml_cffi.so` on Linux). The launcher uses that library. Then run the launcher from that directory.
 
 ### Architecture and Transport
 
@@ -125,24 +125,20 @@ Each tool call is bounded by `REQUEST_TIMEOUT` and then returns a `gateway_timeo
 
 ## Client Configuration
 
-Six of the seven tools read only the curriculum and need no model provider. For them, run `axiom-server-launch mcp` from an extracted release archive with the library of your platform:
+Six of the seven tools read only the curriculum and need no model provider. For them, run `axiom-server-launch mcp` from an extracted release archive:
 
 ```json
 {
   "mcpServers": {
     "axiom-engine": {
       "command": "/absolute/path/axiom-server-launch",
-      "args": ["mcp"],
-      "env": {
-        "BAML_LIBRARY_PATH": "/absolute/path/libbaml_cffi-aarch64-apple-darwin.dylib",
-        "BAML_LIBRARY_DISABLE_DOWNLOAD": "true"
-      }
+      "args": ["mcp"]
     }
   }
 }
 ```
 
-Use the launcher as the client command, because native diagnostics can appear on stdout and disrupt JSON-RPC framing. It [switches them off](configuration.md#native-logging). [Release archive library filenames](deployment.md#run-an-archive).
+Use the launcher as the client command, because native diagnostics can appear on stdout and disrupt JSON-RPC framing. It [switches them off](configuration.md#native-logging), and it uses the native library beside it ([Run an archive](deployment.md#run-an-archive)).
 
 With the image, set `command` to `docker` and `args` to `["run", "--rm", "-i", "axiom-engine:local", "mcp"]`, without `env`. Build that image first, or write the name of the published one ([Container image](deployment.md#container-image)).
 
@@ -157,8 +153,6 @@ For your own curriculum, add `"GRAPH_FILE": "/absolute/path/course.json"` to `en
       "command": "/absolute/path/axiom-server-launch",
       "args": ["mcp"],
       "env": {
-        "BAML_LIBRARY_PATH": "/absolute/path/libbaml_cffi-aarch64-apple-darwin.dylib",
-        "BAML_LIBRARY_DISABLE_DOWNLOAD": "true",
         "LLM_PROVIDER": "openai",
         "LLM_MODEL": "gpt-4.1-mini",
         "OPENAI_API_KEY": "your-api-key"
@@ -168,7 +162,7 @@ For your own curriculum, add `"GRAPH_FILE": "/absolute/path/course.json"` to `en
 }
 ```
 
-With the image, keep the provider settings in `env`, leave out the two `BAML_LIBRARY_*` settings, and add `"-e", "NAME"` to `args` before the image for each setting.
+With the image, keep the provider settings in `env` and add `"-e", "NAME"` to `args` before the image for each setting.
 
 The file then holds your key, so let only your user read it.
 
@@ -429,8 +423,6 @@ Inspect and run tools interactively with the official MCP Inspector. It passes o
 
 ```sh
 npx @modelcontextprotocol/inspector \
-  -e BAML_LIBRARY_PATH=/absolute/path/libbaml_cffi-aarch64-apple-darwin.dylib \
-  -e BAML_LIBRARY_DISABLE_DOWNLOAD=true \
   -e AWS_REGION=us-east-1 \
   /absolute/path/axiom-server-launch mcp
 ```

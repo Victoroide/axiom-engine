@@ -375,12 +375,14 @@ cd axiom-engine_0.12.1_linux_amd64
 
 On macOS, a browser marks each file it downloads, and the system can then refuse to start the extracted programs. If your archive passed [the checks](#verify-a-release), remove the mark from the extracted directory only: `xattr -dr com.apple.quarantine ../axiom-engine_0.12.1_darwin_arm64`.
 
-Export `BAML_LIBRARY_PATH` with the full path of the bundled native library, for example `export BAML_LIBRARY_PATH="$PWD/libbaml_cffi-x86_64-unknown-linux-gnu.so"`. The file for each platform is:
-- `linux/amd64`: `libbaml_cffi-x86_64-unknown-linux-gnu.so`
-- `linux/arm64`: `libbaml_cffi-aarch64-unknown-linux-gnu.so`
-- `darwin/arm64`: `libbaml_cffi-aarch64-apple-darwin.dylib`
+The launcher uses the native library beside it. The archive holds one, named `libbaml_cffi-x86_64-unknown-linux-gnu.so` (`linux/amd64`), `libbaml_cffi-aarch64-unknown-linux-gnu.so` (`linux/arm64`) or `libbaml_cffi-aarch64-apple-darwin.dylib` (`darwin/arm64`).
 
-Then export `BAML_LIBRARY_DISABLE_DOWNLOAD=true`, the token and the settings of your provider, and start `./axiom-server-launch`, as in [Run an extracted archive](../README.md#run-an-extracted-archive).
+- If `BAML_LIBRARY_PATH` is unset or empty and exactly one `libbaml_cffi*.so` or `libbaml_cffi*.dylib` lies in the launcher's directory, the launcher exports its full path as `BAML_LIBRARY_PATH` and, unless it is set, `BAML_LIBRARY_DISABLE_DOWNLOAD=true`. This works from any directory, through a relative path, with spaces in the path and with an empty environment.
+- A value that you set always stays.
+- With no such file or with more than one, the launcher changes nothing. The raw binary then tries to download the library into the cache directory under `HOME`, and without `HOME` it ends with `panic: baml: initialization failed ... neither $XDG_CACHE_HOME nor $HOME are defined`.
+- The launcher of 0.12.1 and earlier does not look for the library. In the extracted directory, first run `export BAML_LIBRARY_DISABLE_DOWNLOAD=true BAML_LIBRARY_PATH="$PWD/libbaml_cffi-x86_64-unknown-linux-gnu.so"` with the name for your platform.
+
+Export the token and the settings of your provider and start `./axiom-server-launch`, as in [Run an extracted archive](../README.md#run-an-extracted-archive).
 
 The launcher turns off the native logs, trace files and trace publisher, which can expose prompts and responses. Use the same settings when you launch `axiom-server` directly. See [Native logging](configuration.md#native-logging).
 
@@ -390,7 +392,7 @@ The binary health probe tests liveness against `/livez`, inheriting the exported
 ./axiom-server-launch healthcheck
 ```
 
-`./axiom-server-launch help` lists all commands, and `./axiom-server-launch version` prints the version. Both need the two `BAML_LIBRARY_*` settings too.
+`./axiom-server-launch help` lists all commands, and `./axiom-server-launch version` prints the version. Both load the native library and find it in the same way.
 
 `SIGTERM` starts a [graceful shutdown](#graceful-shutdown). The process exits with status 0 when in-flight requests finish before the deadline.
 
@@ -402,7 +404,7 @@ Set `BAML_DIAGNOSTIC=1` when building an archive from source to include `axiom-b
 make release-archive BAML_DIAGNOSTIC=1
 ```
 
-Extract that archive, export `BAML_LIBRARY_PATH` as in [Run an archive](#run-an-archive), and run this in the shell that starts the server. The shell executes the launcher only if the diagnostic succeeds.
+Extract that archive, export `BAML_LIBRARY_PATH` with the full path of the library in its directory (the diagnostic checks the file that you name, and does not look beside itself), and run this in the shell that starts the server. The shell executes the launcher only if the diagnostic succeeds.
 
 ```sh
 ./axiom-baml-check && exec ./axiom-server-launch
@@ -429,7 +431,7 @@ The archive launcher and image entrypoint start the service directly. Diagnostic
 3. With `GRAPH_FILE`, run [`validate-graph`](knowledge-graph.md#validating-a-curriculum) of the new version on your file. With Compose, first check out the tag of the new version, then run `docker compose run --rm --build axiom-engine validate-graph <path in the container>`. Without `--build`, the old image checks the file.
 
 4. Start the new version beside the old one, with the same settings and another port. With `REDIS_URL`, both share limits and plan records, so read [Upgrade and rollback](#upgrade-and-rollback) first.
-   - Archive: in the new directory, set `BAML_LIBRARY_PATH` to the library there and run `PORT=8081 ./axiom-server-launch`.
+   - Archive: in the new directory, run `PORT=8081 ./axiom-server-launch`. It uses the library there, unless your shell still exports `BAML_LIBRARY_PATH` of the old version: unset it first.
    - Image: use your `docker run` options with the new image tag, another name and `-p 127.0.0.1:8081:8080`.
    - Compose: check out the tag of the new version and run `docker compose run --rm --build -p 127.0.0.1:8081:8080 axiom-engine`. The running service stays as it is, but the build replaces its image, so the next `docker compose up` starts the new version.
    - `mcp-http`: change `MCP_BIND_ADDR` and `MCP_METRICS_ADDR` instead. In Docker, change `--ip` and the host port in `-p` too.

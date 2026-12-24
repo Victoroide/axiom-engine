@@ -200,7 +200,7 @@ The BAML CFFI dynamic library (`libbaml_cffi.so` on Linux, `libbaml_cffi.dylib` 
 
 ### Diagnostic and Mitigation Steps
 
-Set `BAML_LIBRARY_PATH` to the absolute path of the native library, such as `/app/libbaml_cffi.so` in the runtime image. Set `BAML_LIBRARY_DISABLE_DOWNLOAD=true` to prevent runtime library downloads.
+The image sets `BAML_LIBRARY_PATH` to `/app/libbaml_cffi.so` and `BAML_LIBRARY_DISABLE_DOWNLOAD=true`, and the archive launcher does the same for the library beside it ([Run an archive](deployment.md#run-an-archive)). For the raw `axiom-server` binary, set `BAML_LIBRARY_PATH` to the absolute path of the native library and `BAML_LIBRARY_DISABLE_DOWNLOAD=true` to prevent runtime library downloads. Without the path, the runtime downloads the library into the cache directory under `HOME`, and without `HOME` or `XDG_CACHE_HOME` it panics with `neither $XDG_CACHE_HOME nor $HOME are defined`.
 
 Build with `BAML_DIAGNOSTIC=1` to include `axiom-baml-check`, then run it as the service user. [Run the diagnostic before startup](deployment.md#check-the-native-library-before-startup). It checks:
 - a readable regular file (it resolves symlinks and accepts libraries up to 256 MiB),

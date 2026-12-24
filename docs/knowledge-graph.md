@@ -261,7 +261,7 @@ The CLI provides a `validate-graph` subcommand to verify curriculum files withou
 axiom-server validate-graph <file>
 ```
 
-- **Execution**: Runs the startup loader (`graph.Load`) before configuration parsing. Requires no `AXIOM_INTERNAL_TOKEN`, AWS credentials, or model provider configuration. It still loads the native BAML library, so from an archive first set the two `BAML_LIBRARY_*` variables as in [Run an extracted archive](../README.md#run-an-extracted-archive), and run `./axiom-server-launch validate-graph <file>`. Without them it can end with `panic: baml: initialization failed`. With the published image, use the command in [Without a Model Account](../README.md#without-a-model-account).
+- **Execution**: Runs the startup loader (`graph.Load`) before configuration parsing. Requires no `AXIOM_INTERNAL_TOKEN`, AWS credentials, or model provider configuration. It still loads the native BAML library, so from an archive run `./axiom-server-launch validate-graph <file>`, which uses the library beside it ([Run an archive](deployment.md#run-an-archive)); the raw `axiom-server` binary needs `BAML_LIBRARY_PATH` and can end with `panic: baml: initialization failed`. With the published image, use the command in [Without a Model Account](../README.md#without-a-model-account).
 - **Output**: On successful validation, writes a JSON summary object to standard output (`stdout`) and exits 0:
   - `concepts`: Total count of unique concept nodes.
   - `relations`: Object mapping each relation type (`depends_on`, `is_a`) to its occurrence count, `0` for a type without tuples, so both keys are always present. Both `depends_on` and `is_a` edges count as prerequisite dependencies.

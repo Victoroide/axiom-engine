@@ -77,18 +77,7 @@ The Linux archives need glibc 2.34 or later, for example Debian 12, Ubuntu 22.04
 
 #### Run an extracted archive
 
-Verify the archive, extract it and change to the extracted directory. On macOS, an archive that a browser downloaded needs [one more step](docs/deployment.md#run-an-archive). Then select the bundled native library and disable runtime library downloads:
-
-```sh
-case "$(uname -s)/$(uname -m)" in
-  Linux/x86_64) library=libbaml_cffi-x86_64-unknown-linux-gnu.so ;;
-  Linux/aarch64) library=libbaml_cffi-aarch64-unknown-linux-gnu.so ;;
-  Darwin/arm64) library=libbaml_cffi-aarch64-apple-darwin.dylib ;;
-  *) printf '%s\n' 'Unsupported archive platform' >&2; exit 1 ;;
-esac
-export BAML_LIBRARY_PATH="$PWD/$library"
-export BAML_LIBRARY_DISABLE_DOWNLOAD=true
-```
+Verify the archive, extract it and change to the extracted directory. On macOS, an archive that a browser downloaded needs [one more step](docs/deployment.md#run-an-archive). The launcher uses the native library that lies beside it and downloads nothing; [Run an archive](docs/deployment.md#run-an-archive) says when to name it yourself, for example with 0.12.1 and earlier.
 
 Set up authentication. For shared-mode HTTP, set `AXIOM_INTERNAL_TOKEN` to a secret of at least 32 visible ASCII characters, for example from `openssl rand -hex 32`. For verified HTTP, configure the issuer, the API audience and the key set URL. See [Verified HTTP authentication](docs/configuration.md#verified-http-authentication).
 
