@@ -632,7 +632,7 @@ Each recovered panic emits one `ERROR` record with `error_class="internal_error"
 
 Standard JSON lines for these records are at most 1024 bytes including the newline. They omit the recovered value and contain zero stack frames. For the responses, see [Planner Panics](operations.md#planner-panics).
 
-Each dispatched model call that fails emits one `WARN` record `planner.failed`, on both the HTTP API and MCP. The plan can still succeed after a [second try](architecture.md#second-try-of-a-topic). The record never includes provider text, prompts, or replies. Its fields are `request_id`, `topic` capped at 128 characters, `duration_ms`, and:
+Each dispatched model call that fails emits one `WARN` record `planner.failed`, on both the HTTP API and MCP. The plan can [still succeed](architecture.md#second-try-of-a-topic). The record never includes provider text, prompts, or replies. Its fields are `request_id`, `topic` capped at 128 characters, `duration_ms`, and:
 
 - `outcome`: `throttled`, `unavailable`, `rejected`, `invalid_output`, `deadline`, or `error`.
 - At most one detail: `reason` (`connection`, `credentials`, `token_limit`, `unfinished_reply`, or `unreadable_reply`), `exception` (one of the known Bedrock exception names), or `status` (the provider HTTP status when neither of these applies). With Bedrock, 401 can also stand for 400.

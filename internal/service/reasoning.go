@@ -44,7 +44,8 @@ type TopicRequest struct {
 	VARKProfile       string
 }
 
-// Planner generates study items for one topic.
+// Planner generates study items for one topic. With an error for which
+// CutAtTokenLimit is true, it returns the items that the reply had before the cut.
 type Planner interface {
 	GenerateTopic(context.Context, TopicRequest) ([]domain.PlanItem, error)
 }
@@ -281,7 +282,12 @@ func (p *PreparedPlan) generateTopic(ctx context.Context, prepared preparedTopic
 	}
 	callStart := time.Now()
 	items, started, err := p.callPlanner(ctx, topicCtx, prepared, later)
+	if s.maxRetriesPerPlan > 0 && CutAtTokenLimit(err) && prepared.complete(items) {
+		err = nil // The cut took nothing that the plan needs.
+	}
 	if s.startRetry(ctx, err, time.Since(callStart), opts.retries) {
+		// Both replies together must pass, and a cut one can do so alone.
+		prepared.answered = prepared.missingItem(items) == ""
 		// The same request often gets the same reply, so ask only for what is missing.
 		prepared.request.PrerequisiteOrder = withoutItem(prepared.request.PrerequisiteOrder, items)
 		var second []domain.PlanItem
@@ -315,7 +321,7 @@ func (p *PreparedPlan) generateTopic(ctx context.Context, prepared preparedTopic
 }
 
 // callPlanner sends one model call through the circuit and ends the permit that
-// its caller holds. With errTopicMissing it also returns the items of the reply.
+// its caller holds. With errTopicMissing or after a cut reply it also returns items.
 func (p *PreparedPlan) callPlanner(ctx, topicCtx context.Context, prepared preparedTopic, later bool) (items []domain.PlanItem, started bool, err error) {
 	s := p.service
 	topic := prepared.request.Topic
@@ -342,7 +348,10 @@ func (p *PreparedPlan) callPlanner(ctx, topicCtx context.Context, prepared prepa
 			if shortened && ctx.Err() != nil && errors.Is(callErr, context.DeadlineExceeded) {
 				return nil, errLateTopicCut
 			}
-			return nil, callErr
+			if !CutAtTokenLimit(callErr) {
+				items = nil
+			}
+			return items, callErr
 		}
 		if missing := prepared.missingItem(items); missing != "" {
 			s.logger.WarnContext(llmCtx, "stage.validation", "request_id", requestIDFromContext(llmCtx), "topic", missing)

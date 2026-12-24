@@ -22,10 +22,15 @@ import (
 type generateFunc func(context.Context, []types.GraphTuple, string, []string, string) (types.AdaptiveStudyPlan, error)
 type nativeGenerateFunc func(context.Context, []types.GraphTuple, string, []string, string, ...baml.CallOptionFunc) (types.AdaptiveStudyPlan, error)
 
+type parseFunc func(text string, opts ...baml.CallOptionFunc) (types.AdaptiveStudyPlan, error)
+
 type newCollectorFunc func(name string) (runtime.Collector, error)
 
 // BAML generates per-topic plans using the configured provider.
-type BAML struct{ generate generateFunc }
+type BAML struct {
+	generate generateFunc
+	parse    parseFunc // reads the text of a reply without a model call
+}
 
 // New constructs the BAML adapter.
 func New(settings ...config.LLM) *BAML {
@@ -40,7 +45,7 @@ func newBAML(cfg config.LLM, generate nativeGenerateFunc, newCollector newCollec
 	registry := &runtime.ClientRegistry{}
 	registry.AddLlmClient("Planner", cfg.Provider, clientOptions(cfg))
 	registry.SetPrimaryClient("Planner")
-	return &BAML{generate: func(ctx context.Context, g []types.GraphTuple, t string, p []string, v string) (types.AdaptiveStudyPlan, error) {
+	return &BAML{parse: baml.Parse.GenerateTopicPlan, generate: func(ctx context.Context, g []types.GraphTuple, t string, p []string, v string) (types.AdaptiveStudyPlan, error) {
 		ctx, span := telemetry.Start(ctx, "chat "+cfg.Model,
 			attribute.String("gen_ai.operation.name", "chat"), attribute.String("gen_ai.provider.name", providerConvention(cfg.Provider)), attribute.String("gen_ai.system", providerConvention(cfg.Provider)), attribute.String("gen_ai.request.model", cfg.Model), attribute.Int("gen_ai.request.max_tokens", cfg.OutputTokens()))
 		if sendsTemperature(cfg) {
@@ -193,7 +198,8 @@ func clientOptions(cfg config.LLM) map[string]any {
 	return opts
 }
 
-// GenerateTopic translates the domain boundary to and from generated types.
+// GenerateTopic translates the domain boundary to and from generated types. After
+// a reply that was cut at the token limit it returns the complete items with the error.
 func (b *BAML) GenerateTopic(ctx context.Context, r service.TopicRequest) ([]domain.PlanItem, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -207,17 +213,36 @@ func (b *BAML) GenerateTopic(ctx context.Context, r service.TopicRequest) ([]dom
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, classify(err)
+		failure := classify(err)
+		if !service.CutAtTokenLimit(failure) {
+			return nil, failure
+		}
+		return b.itemsBeforeCut(cutReply(err.Error())), failure
 	}
-	items := make([]domain.PlanItem, len(plan.Items))
-	for i, item := range plan.Items {
+	return planItems(plan.Items), nil
+}
+
+// itemsBeforeCut returns the items of a cut reply without the last one, because
+// nothing shows whether that one is complete. The native parser gets them as a
+// whole reply, so the same rules apply.
+func (b *BAML) itemsBeforeCut(reply string) []domain.PlanItem {
+	plan, err := b.parse(closeItems(reply), baml.WithEnv(nativeTraceOverrides()))
+	if err != nil || len(plan.Items) == 0 {
+		return nil
+	}
+	return planItems(plan.Items)
+}
+
+func planItems(generated []types.StudyItem) []domain.PlanItem {
+	items := make([]domain.PlanItem, len(generated))
+	for i, item := range generated {
 		resources := make([]domain.Resource, len(item.Resources))
 		for j, res := range item.Resources {
 			resources[j] = domain.Resource{Title: res.Title, URL: res.Url, ResourceType: res.Resource_type}
 		}
 		items[i] = domain.PlanItem{Topic: item.Topic, Priority: int(item.Priority), PrerequisiteChain: item.Prerequisite_chain, Explanation: item.Explanation, Resources: resources}
 	}
-	return items, nil
+	return items
 }
 
 func providerConvention(provider string) string {

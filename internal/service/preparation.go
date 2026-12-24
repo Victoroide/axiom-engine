@@ -20,6 +20,7 @@ type preparedTopic struct {
 	contextBytes  int
 	index         int
 	topicOptional bool // The call need not explain the topic itself.
+	answered      bool // An earlier reply has what missingItem looks for.
 }
 
 // PreparedPlan holds the validated inputs for a plan that can be dispatched.

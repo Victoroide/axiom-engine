@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Requests to the model:** Nothing to do. With `openai`, `openai-generic` and `google-ai` they are slightly different now, so a test that compares whole requests needs the new one.
 
+### Changed
+
+- A model reply that is cut at `LLM_MAX_OUTPUT_TOKENS` is no longer lost, except with `LLM_MAX_RETRIES_PER_PLAN=0`. The service keeps its complete entries and asks only for the rest, instead of sending the same request again. If nothing is missing, there is no second call. The rules for a second try, the log and the metrics stay as they are.
+
 ### Fixed
 
 - With `LLM_PROVIDER=openai-generic`, every plan failed if the server ran a Qwen 3.5 or 3.6 model, with `No user query found in messages`, and the chat template of Gemma 3 dropped the prompt. For `openai` and `openai-generic` the prompt is now a message with the role `user` instead of `system`, as for the other providers. A model that reasons before it answers can still reach the reply limit, and the plan fails with the reason `token_limit`. Switching off the reasoning at the model server prevents that.

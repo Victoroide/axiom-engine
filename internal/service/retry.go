@@ -37,6 +37,18 @@ func (s *ReasoningService) startRetry(ctx context.Context, err error, firstTry t
 	return true
 }
 
+// CutAtTokenLimit reports whether the model wrote a reply that ended at the limit
+// of output tokens. The items before the cut can be used.
+func CutAtTokenLimit(err error) bool {
+	var upstream *UpstreamError
+	return errors.As(err, &upstream) && upstream.Reason == ReasonTokenLimit && upstream.Repeatable
+}
+
+// complete reports whether the items have everything that the call asks for.
+func (p preparedTopic) complete(items []domain.PlanItem) bool {
+	return p.missingItem(items) == "" && len(withoutItem(p.request.PrerequisiteOrder, items)) == 0
+}
+
 // withoutItem returns the prerequisites for which a reply has no item. These are
 // all of them after a reply that cannot be read.
 func withoutItem(order []string, items []domain.PlanItem) []string {

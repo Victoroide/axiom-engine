@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"encoding/json"
 	"errors"
 	"regexp"
 	"slices"
@@ -110,6 +111,60 @@ func classify(err error) error {
 		failure.Status = code
 	}
 	return failure
+}
+
+// cutReply returns the text of a reply that ended at the limit of output tokens.
+// The error has its details twice, and each time the reply stands between the
+// prompt and the finish reason. A reply can contain the marks too, so the halves
+// must be equal, and in one half the first mark counts: no prompt contains it.
+func cutReply(message string) string {
+	const again = "\n\nDetailed message: "
+	if half := max(len(message)-len(again), 0) / 2; message[half:] == again+message[:half] {
+		message = message[:half]
+	}
+	_, text, _ := strings.Cut(message, "\nRaw Response: ")
+	return text[:max(strings.LastIndexByte(text, '\n'), 0)]
+}
+
+var itemList = regexp.MustCompile(`"items"\s*:\s*\[`)
+
+// maxItemLevels is far above the three levels of an item with links.
+const maxItemLevels = 32
+
+// closeItems returns a complete plan with the items of a cut reply before the last
+// one that began. The start of an item shows that the one before it is complete.
+// It ends at the first text that is not strict JSON.
+func closeItems(reply string) string {
+	lists := itemList.FindAllStringIndex(reply, -1)
+	if len(lists) == 0 {
+		return ""
+	}
+	// A model can write a draft before its plan.
+	list := reply[lists[len(lists)-1][1]-1:]
+	decoder := json.NewDecoder(strings.NewReader(list))
+	kept, complete := 1, 1
+	for level := 0; level <= maxItemLevels+1; {
+		token, err := decoder.Token()
+		if err != nil {
+			break
+		}
+		switch token {
+		case json.Delim('{'), json.Delim('['):
+			if level == 1 {
+				kept = complete
+			}
+			level++
+		case json.Delim('}'), json.Delim(']'):
+			level--
+			if level == 1 {
+				complete = int(decoder.InputOffset())
+			}
+		}
+		if level == 0 {
+			break
+		}
+	}
+	return `{"items":` + list[:kept] + "]}"
 }
 
 // quotesReply reports whether an error of the native client ends with a reply

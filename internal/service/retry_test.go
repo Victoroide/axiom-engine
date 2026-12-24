@@ -383,3 +383,150 @@ func TestSecondTryKeepsOriginAndLearningStyle(t *testing.T) {
 		})
 	}
 }
+
+// A cut reply keeps its items, and the second call asks only for the rest.
+func TestTopicRetryAfterCutReply(t *testing.T) {
+	cut := &UpstreamError{Class: ErrInvalidOutput, Reason: ReasonTokenLimit, Repeatable: true, Err: errors.New("length")}
+	example, approved := exampleCurriculum(t), explainedGraph(t, `,{"topic":"Merge Sort","explanation":"Approved"}`).Graph()
+	const topic = "Hash Functions"
+	order := example.GetPrerequisiteChain(topic)
+	if len(order) < 3 {
+		t.Fatalf("order = %q", order)
+	}
+	last := len(order) - 1
+	upper := strings.ToUpper(order[0])
+	with := func(more ...string) []string { return append(slices.Clone(order), more...) }
+	for _, tc := range []struct {
+		name     string
+		topic    string // Hash Functions if empty
+		retries  int
+		kept     []string
+		firstErr error    // cut if nil
+		asked    []string // of the second call
+		second   []string // complete if nil
+		err      error    // of the second call
+		calls    int
+		want     error
+		missing  int // prerequisites without an item in the plan
+	}{
+		{name: "in the first item", retries: 1, asked: order, calls: 2},
+		{name: "in the middle", retries: 1, kept: order[:2], asked: order[2:], calls: 2},
+		{name: "in the topic", retries: 1, kept: order, asked: []string{}, calls: 2},
+		{name: "topic first", retries: 1, kept: []string{topic, order[0]}, asked: order[1:], calls: 2},
+		{name: "topic first and not again", retries: 1, kept: []string{topic, order[0]}, asked: order[1:], second: order[1:], calls: 2},
+		{name: "topic first and only the topic again", retries: 1, kept: []string{topic, order[0]}, asked: order[1:], second: []string{topic}, calls: 2, missing: last},
+		{name: "topic first and nothing new", retries: 1, kept: []string{topic, order[0]}, asked: order[1:], second: []string{}, calls: 2, missing: last},
+		{name: "the topic is missing twice", retries: 1, kept: order[:2], asked: order[2:], second: order[2:], calls: 2, want: errTopicMissing},
+		{name: "the same item twice", retries: 1, kept: []string{upper, order[0]}, asked: order[1:], calls: 2},
+		{name: "nothing missing", retries: 1, kept: with(topic), calls: 1},
+		{name: "nothing missing, second tries off", kept: with(topic), calls: 1, want: ErrInvalidOutput},
+		{name: "second tries off", kept: order[:last], calls: 1, want: ErrInvalidOutput},
+		{name: "the second call fails", retries: 1, kept: order[:2], asked: order[2:], err: ErrThrottled, calls: 2, want: ErrThrottled},
+		{name: "the second reply is cut too", retries: 1, kept: order[:2], asked: order[2:], err: cut, calls: 2, want: cut},
+		{name: "items with another error", retries: 1, kept: with(topic), firstErr: errUnreadable, asked: order, calls: 2},
+		{name: "items with an error that ends the plan", retries: 1, kept: with(topic), firstErr: errFiltered, calls: 1, want: errFiltered},
+		{name: "approved topic, in the middle", topic: "Merge Sort", retries: 1, kept: []string{"Functions"}, asked: []string{"Recursion"}, second: []string{"Recursion"}, calls: 2},
+		{name: "approved topic, in the middle and nothing new", topic: "Merge Sort", retries: 1, kept: []string{"Functions"}, asked: []string{"Recursion"}, second: []string{}, calls: 2, missing: 1},
+		{name: "approved topic, no prerequisite twice", topic: "Merge Sort", retries: 1, kept: []string{"Merge Sort"}, asked: []string{"Functions", "Recursion"}, second: []string{"Merge Sort"}, calls: 2, want: errTopicMissing},
+		{name: "approved topic, nothing missing", topic: "Merge Sort", retries: 1, kept: []string{"Functions", "Recursion"}, calls: 1},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			g := example
+			if tc.topic != "" {
+				g = approved
+			} else {
+				tc.topic = topic
+			}
+			if tc.firstErr == nil {
+				tc.firstErr = cut
+			}
+			marked := func(mark string, topics []string) []domain.PlanItem {
+				items := planItems(topics...)
+				for i := range items {
+					items[i].Explanation = mark
+				}
+				return items
+			}
+			planner := &partPlanner{reply: func(call int, r TopicRequest) ([]domain.PlanItem, error) {
+				if call == 1 {
+					return marked("first", tc.kept), tc.firstErr
+				}
+				if tc.second == nil {
+					tc.second = itemTopics(completeReply(r))
+				}
+				return marked("second", tc.second), tc.err
+			}}
+			var logs strings.Builder
+			recorder := metrics.New()
+			svc := NewReasoningService(g, planner, Options{MaxRetriesPerPlan: tc.retries, LLMTimeout: time.Second, MaxFailedTopics: 1, Metrics: recorder, Logger: slog.New(slog.NewJSONHandler(&logs, nil))})
+			plan, err := svc.GeneratePlan(t.Context(), request(tc.topic))
+			if !errors.Is(err, tc.want) || len(planner.requests) != tc.calls {
+				t.Fatalf("%d calls, error = %v, want %d and %v", len(planner.requests), err, tc.calls, tc.want)
+			}
+			if tc.calls == 2 {
+				first, second := planner.requests[0], planner.requests[1]
+				if !slices.Equal(second.PrerequisiteOrder, tc.asked) {
+					t.Errorf("the second call asks for %q, want %q", second.PrerequisiteOrder, tc.asked)
+				}
+				second.PrerequisiteOrder = first.PrerequisiteOrder
+				if !reflect.DeepEqual(first, second) {
+					t.Errorf("second request = %+v, want the rest of %+v", second, first)
+				}
+			}
+			if !strings.Contains(logs.String(), `"planner.failed"`) || errors.Is(tc.firstErr, cut) && !strings.Contains(logs.String(), `"outcome":"invalid_output","reason":"token_limit"`) {
+				t.Errorf("the first call has no record: %s", logs.String())
+			}
+			if series := retrySeries(t, recorder); strings.Contains(series, "} 1") != (tc.calls == 2) {
+				t.Errorf("series:\n%s", series)
+			}
+			if tc.want != nil {
+				return
+			}
+			generated := len(tc.second)
+			if errors.Is(tc.firstErr, cut) {
+				generated += len(tc.kept)
+			}
+			if plan.Meta.ItemsGenerated != generated || plan.Meta.PrerequisitesMissing != tc.missing || missingTopic(plan.Items, []string{tc.topic}) != "" {
+				t.Errorf("plan = %+v, want %d generated items and %d missing prerequisites", plan, generated, tc.missing)
+			}
+			for _, item := range plan.Items {
+				fromFirst := errors.Is(tc.firstErr, cut) && missingTopic(planItems(tc.kept...), []string{item.Topic}) == ""
+				if item.Explanation != "Approved" && (item.Explanation == "first") != fromFirst {
+					t.Errorf("%s comes from the %s reply", item.Topic, item.Explanation)
+				}
+			}
+		})
+	}
+}
+
+// Every call of a long topic keeps the items of its own cut reply.
+func TestLongTopicAfterCutReplies(t *testing.T) {
+	cut := &UpstreamError{Class: ErrInvalidOutput, Reason: ReasonTokenLimit, Repeatable: true, Err: errors.New("length")}
+	g := exampleCurriculum(t)
+	chain := g.GetPrerequisiteChain("HTTPS")
+	asked := map[string]int{}
+	planner := &partPlanner{}
+	planner.reply = func(_ int, r TopicRequest) ([]domain.PlanItem, error) {
+		again := false
+		for _, prerequisite := range r.PrerequisiteOrder {
+			again = again || asked[prerequisite] > 0
+			asked[prerequisite]++
+		}
+		switch {
+		case again || len(r.PrerequisiteOrder) == 0:
+			return completeReply(r), nil
+		case slices.Contains(r.PrerequisiteOrder, chain[len(chain)-1]):
+			return planItems(r.PrerequisiteOrder[:3]...), cut
+		default:
+			// Everything that this part must explain is there.
+			return planItems(r.PrerequisiteOrder...), cut
+		}
+	}
+	plan, err := longTopicService(g, planner, Options{MaxRetriesPerPlan: 1, Logger: slog.New(slog.DiscardHandler)}).GeneratePlan(t.Context(), request("HTTPS"))
+	if err != nil || len(plan.Items) != len(chain)+1 || plan.Meta.PrerequisitesMissing != 0 {
+		t.Fatalf("%d items, want %d, error = %v", len(plan.Items), len(chain)+1, err)
+	}
+	if len(planner.requests) != 4 {
+		t.Errorf("%d calls, want 3 and one second try", len(planner.requests))
+	}
+}
