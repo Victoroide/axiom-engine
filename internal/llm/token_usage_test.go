@@ -189,7 +189,7 @@ func TestTokenUsageByProviderAndOutcome(t *testing.T) {
 						spans = recordProviderSpans(t)
 					}
 					ledger, recorder := &collectorLedger{}, metrics.New()
-					_, err := meteredService(newBAML(f.settings, generatePlan, ledger.open), recorder, 10*time.Second).GeneratePlan(t.Context(), recursionPlan())
+					_, err := meteredService(newBAML(f.settings, baml.GenerateTopicReply, ledger.open), recorder, 10*time.Second).GeneratePlan(t.Context(), recursionPlan())
 					if (err == nil) != (mode == "ok") {
 						t.Fatalf("tracing=%t: plan error = %v", tracing, err)
 					}
@@ -243,7 +243,7 @@ func TestTokenUsageOfReplyWithoutText(t *testing.T) {
 			}
 			f.setEditReply(edit)
 			ledger, recorder := &collectorLedger{}, metrics.New()
-			_, err := meteredService(newBAML(f.settings, generatePlan, ledger.open), recorder, 10*time.Second).GeneratePlan(t.Context(), recursionPlan())
+			_, err := meteredService(newBAML(f.settings, baml.GenerateTopicReply, ledger.open), recorder, 10*time.Second).GeneratePlan(t.Context(), recursionPlan())
 			if !errors.Is(err, service.ErrInvalidOutput) {
 				t.Fatalf("plan error = %v, want invalid output", err)
 			}
@@ -271,7 +271,7 @@ func TestTokenUsageMissingFromReply(t *testing.T) {
 				t.Fatalf("unmetered plan error = %v, want an error = %t", unmetered, rejected)
 			}
 			ledger, recorder := &collectorLedger{}, metrics.New()
-			_, err := meteredService(newBAML(f.settings, generatePlan, ledger.open), recorder, 10*time.Second).GeneratePlan(t.Context(), recursionPlan())
+			_, err := meteredService(newBAML(f.settings, baml.GenerateTopicReply, ledger.open), recorder, 10*time.Second).GeneratePlan(t.Context(), recursionPlan())
 			if fmt.Sprint(err) != fmt.Sprint(unmetered) {
 				t.Errorf("plan error = %v, want %v as without metrics", err, unmetered)
 			}
@@ -387,10 +387,10 @@ func TestNoCollectorWithoutMetricsAndTracing(t *testing.T) {
 	f := newProviderFixture(t, "openai", "ok")
 	ledger := &collectorLedger{createErr: errCollector}
 	calls, options := 0, 0
-	planner := newBAML(f.settings, func(ctx context.Context, g []types.GraphTuple, topic string, p []string, v string, opts ...baml.CallOptionFunc) (types.AdaptiveStudyPlan, error) {
+	planner := newBAML(f.settings, func(ctx context.Context, g []types.GraphTuple, topic string, p []string, v string, opts ...baml.CallOptionFunc) (string, error) {
 		calls++
 		options = len(opts)
-		return baml.GenerateTopicPlan(ctx, g, topic, p, v, opts...)
+		return baml.GenerateTopicReply(ctx, g, topic, p, v, opts...)
 	}, func(name string) (runtime.Collector, error) {
 		t.Error("collector requested without metrics or tracing")
 		return ledger.open(name)
@@ -406,7 +406,7 @@ func TestNoCollectorWithoutMetricsAndTracing(t *testing.T) {
 func TestTracingWithoutMetricsKeepsSpanUsage(t *testing.T) {
 	f := newProviderFixture(t, "openai", "ok")
 	spans, ledger := recordProviderSpans(t), &collectorLedger{}
-	if _, err := meteredService(newBAML(f.settings, generatePlan, ledger.open), nil, 10*time.Second).GeneratePlan(t.Context(), recursionPlan()); err != nil {
+	if _, err := meteredService(newBAML(f.settings, baml.GenerateTopicReply, ledger.open), nil, 10*time.Second).GeneratePlan(t.Context(), recursionPlan()); err != nil {
 		t.Fatal(err)
 	}
 	ledger.assert(t, 1, 1)
@@ -437,7 +437,7 @@ func TestCollectorFailures(t *testing.T) {
 				spans = recordProviderSpans(t)
 			}
 			recorder := metrics.New()
-			plan, err := meteredService(newBAML(f.settings, generatePlan, tc.ledger.open), recorder, 10*time.Second).GeneratePlan(t.Context(), recursionPlan())
+			plan, err := meteredService(newBAML(f.settings, baml.GenerateTopicReply, tc.ledger.open), recorder, 10*time.Second).GeneratePlan(t.Context(), recursionPlan())
 			if !errors.Is(err, tc.wantErr) || (tc.wantErr == nil && len(plan.Items) != 1) {
 				t.Fatalf("plan = %+v, error = %v, want error %v", plan, err, tc.wantErr)
 			}
@@ -457,8 +457,8 @@ func TestCollectorIsClearedAfterPanic(t *testing.T) {
 			recordProviderSpans(t)
 		}
 		ledger, recorder := &collectorLedger{}, metrics.New()
-		planner := newBAML(f.settings, func(ctx context.Context, g []types.GraphTuple, topic string, p []string, v string, opts ...baml.CallOptionFunc) (types.AdaptiveStudyPlan, error) {
-			if _, err := baml.GenerateTopicPlan(ctx, g, topic, p, v, opts...); err != nil {
+		planner := newBAML(f.settings, func(ctx context.Context, g []types.GraphTuple, topic string, p []string, v string, opts ...baml.CallOptionFunc) (string, error) {
+			if _, err := baml.GenerateTopicReply(ctx, g, topic, p, v, opts...); err != nil {
 				t.Error(err)
 			}
 			panic("planner failure")
@@ -480,7 +480,7 @@ func TestCollectorIsClearedWhenCanceledBeforeDispatch(t *testing.T) {
 		}
 		ctx, cancel := context.WithCancel(t.Context())
 		ledger, recorder := &collectorLedger{}, metrics.New()
-		planner := newBAML(f.settings, generatePlan, func(name string) (runtime.Collector, error) {
+		planner := newBAML(f.settings, baml.GenerateTopicReply, func(name string) (runtime.Collector, error) {
 			cancel()
 			return ledger.open(name)
 		})
@@ -518,7 +518,7 @@ func TestCollectorIsClearedWhenCanceledDuringCall(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				ledger, recorder := &collectorLedger{}, metrics.New()
-				planner := newBAML(f.settings, generatePlan, ledger.open)
+				planner := newBAML(f.settings, baml.GenerateTopicReply, ledger.open)
 				done := make(chan struct{})
 				tracked := plannerFunc(func(ctx context.Context, req service.TopicRequest) ([]domain.PlanItem, error) {
 					defer close(done)
@@ -548,11 +548,11 @@ func TestLateReplyIsCountedAfterCallerLeaves(t *testing.T) {
 		}
 		started, release, done := make(chan struct{}), make(chan struct{}), make(chan struct{})
 		ledger, recorder := &collectorLedger{}, metrics.New()
-		planner := newBAML(f.settings, func(ctx context.Context, g []types.GraphTuple, topic string, p []string, v string, opts ...baml.CallOptionFunc) (types.AdaptiveStudyPlan, error) {
+		planner := newBAML(f.settings, func(ctx context.Context, g []types.GraphTuple, topic string, p []string, v string, opts ...baml.CallOptionFunc) (string, error) {
 			close(started)
 			<-release
 			// The reply arrives although the caller has left.
-			return baml.GenerateTopicPlan(context.WithoutCancel(ctx), g, topic, p, v, opts...)
+			return baml.GenerateTopicReply(context.WithoutCancel(ctx), g, topic, p, v, opts...)
 		}, ledger.open)
 		tracked := plannerFunc(func(ctx context.Context, req service.TopicRequest) ([]domain.PlanItem, error) {
 			defer close(done)
@@ -583,7 +583,7 @@ func TestConcurrentTokenUsage(t *testing.T) {
 	const plans = 24
 	f := newProviderFixture(t, "openai", "ok")
 	ledger, recorder := &collectorLedger{}, metrics.New()
-	svc := meteredService(newBAML(f.settings, generatePlan, ledger.open), recorder, 30*time.Second)
+	svc := meteredService(newBAML(f.settings, baml.GenerateTopicReply, ledger.open), recorder, 30*time.Second)
 	var calls sync.WaitGroup
 	for range plans {
 		calls.Go(func() {
@@ -605,7 +605,7 @@ func TestUnsampledTraceStillCountsTokens(t *testing.T) {
 	defer otel.SetTracerProvider(previous)
 	defer func() { _ = tp.Shutdown(context.WithoutCancel(t.Context())) }()
 	ledger, recorder := &collectorLedger{}, metrics.New()
-	if _, err := meteredService(newBAML(f.settings, generatePlan, ledger.open), recorder, 10*time.Second).GeneratePlan(t.Context(), recursionPlan()); err != nil {
+	if _, err := meteredService(newBAML(f.settings, baml.GenerateTopicReply, ledger.open), recorder, 10*time.Second).GeneratePlan(t.Context(), recursionPlan()); err != nil {
 		t.Fatal(err)
 	}
 	ledger.assert(t, 1, 1)

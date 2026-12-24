@@ -64,7 +64,7 @@ template_string TopicPrompt(
   6. Write every explanation and resource title in the language of the topic names.
 "#
 
-// Only its reader is used. A test compares its request with the one below.
+// The service does not use it. A test compares its request with the one below.
 function GenerateTopicPlan(
   graph_context: GraphTuple[],
   target_topic: string,
@@ -79,7 +79,7 @@ function GenerateTopicPlan(
   "#
 }
 
-// Returns the reply as text, because the service reads valid JSON itself.
+// Returns the reply as text, because the service reads it itself.
 function GenerateTopicReply(
   graph_context: GraphTuple[],
   target_topic: string,

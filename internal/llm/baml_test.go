@@ -12,7 +12,9 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
+	baml "github.com/Victoroide/axiom-engine/baml_client"
 	"github.com/Victoroide/axiom-engine/baml_client/types"
+	"github.com/Victoroide/axiom-engine/internal/config"
 	"github.com/Victoroide/axiom-engine/internal/domain"
 	"github.com/Victoroide/axiom-engine/internal/service"
 )
@@ -69,9 +71,9 @@ func TestBAMLCancellationDuringSetupSkipsNativeCall(t *testing.T) {
 }
 
 func TestBAMLDoesNotDispatchAfterContextDone(t *testing.T) {
-	adapter := &BAML{generate: func(context.Context, []types.GraphTuple, string, []string, string) (types.AdaptiveStudyPlan, error) {
+	adapter := &BAML{generate: func(context.Context, service.TopicRequest) ([]domain.PlanItem, error) {
 		t.Fatal("planner called after context ended")
-		return types.AdaptiveStudyPlan{}, nil
+		return nil, nil
 	}}
 	canceled, cancel := context.WithCancel(t.Context())
 	cancel()
@@ -86,15 +88,17 @@ func TestBAMLDoesNotDispatchAfterContextDone(t *testing.T) {
 }
 
 func TestBAMLTranslation(t *testing.T) {
-	adapter := New()
+	type contextKey struct{}
+	ctx := context.WithValue(t.Context(), contextKey{}, "request")
 	req := service.TopicRequest{GraphContext: []domain.GraphTuple{{Subject: "Recursion", Relation: "depends_on", Object: "Functions"}}, Topic: "Recursion", PrerequisiteOrder: []string{"Functions"}, VARKProfile: "visual"}
-	adapter.generate = func(ctx context.Context, g []types.GraphTuple, topic string, prereqs []string, vark string) (types.AdaptiveStudyPlan, error) {
-		if ctx != context.Background() || len(g) != 1 || g[0].Subject != "Recursion" || g[0].Relation != "depends_on" || g[0].Object != "Functions" || topic != req.Topic || !reflect.DeepEqual(prereqs, req.PrerequisiteOrder) || vark != req.VARKProfile {
-			t.Fatal("incorrect request translation")
+	var failure error
+	adapter := newBAML(config.DefaultLLM(), func(ctx context.Context, g []types.GraphTuple, topic string, prereqs []string, vark string, _ ...baml.CallOptionFunc) (string, error) {
+		if ctx.Value(contextKey{}) != "request" || len(g) != 1 || g[0].Subject != "Recursion" || g[0].Relation != "depends_on" || g[0].Object != "Functions" || topic != req.Topic || !reflect.DeepEqual(prereqs, req.PrerequisiteOrder) || vark != req.VARKProfile {
+			t.Error("incorrect request translation")
 		}
-		return types.AdaptiveStudyPlan{Items: []types.StudyItem{{Topic: "Recursion", Priority: 2, Prerequisite_chain: []string{"Functions"}, Explanation: "Practice", Resources: []types.Resource{{Title: "Guide", Url: "https://example.com", Resource_type: "video"}}}}}, nil
-	}
-	items, err := adapter.GenerateTopic(context.Background(), req)
+		return `{"items": [{"topic": "Recursion", "priority": 2, "prerequisite_chain": ["Functions"], "explanation": "Practice", "resources": [{"title": "Guide", "url": "https://example.com", "resource_type": "video"}]}]}`, failure
+	}, baml.NewCollector)
+	items, err := adapter.GenerateTopic(ctx, req)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -102,11 +106,8 @@ func TestBAMLTranslation(t *testing.T) {
 	if !reflect.DeepEqual(items, want) {
 		t.Fatalf("got %+v", items)
 	}
-	failure := errors.New("upstream")
-	adapter.generate = func(context.Context, []types.GraphTuple, string, []string, string) (types.AdaptiveStudyPlan, error) {
-		return types.AdaptiveStudyPlan{}, failure
-	}
-	if _, err := adapter.GenerateTopic(context.Background(), req); !errors.Is(err, failure) {
-		t.Fatal(err)
+	failure = errors.New("upstream")
+	if items, err := adapter.GenerateTopic(ctx, req); items != nil || !errors.Is(err, failure) {
+		t.Fatalf("items = %v, error = %v", items, err)
 	}
 }

@@ -19,8 +19,10 @@ import (
 	"github.com/Victoroide/axiom-engine/internal/telemetry"
 )
 
-type generateFunc func(context.Context, []types.GraphTuple, string, []string, string) (types.AdaptiveStudyPlan, error)
-type nativeGenerateFunc func(context.Context, []types.GraphTuple, string, []string, string, ...baml.CallOptionFunc) (types.AdaptiveStudyPlan, error)
+type generateFunc func(context.Context, service.TopicRequest) ([]domain.PlanItem, error)
+
+// nativeGenerateFunc asks the model and returns its reply as text.
+type nativeGenerateFunc func(context.Context, []types.GraphTuple, string, []string, string, ...baml.CallOptionFunc) (string, error)
 
 type newCollectorFunc func(name string) (runtime.Collector, error)
 
@@ -35,14 +37,14 @@ func New(settings ...config.LLM) *BAML {
 	if len(settings) > 0 {
 		cfg = settings[0]
 	}
-	return newBAML(cfg, generatePlan, baml.NewCollector)
+	return newBAML(cfg, baml.GenerateTopicReply, baml.NewCollector)
 }
 
 func newBAML(cfg config.LLM, generate nativeGenerateFunc, newCollector newCollectorFunc) *BAML {
 	registry := &runtime.ClientRegistry{}
 	registry.AddLlmClient("Planner", cfg.Provider, clientOptions(cfg))
 	registry.SetPrimaryClient("Planner")
-	return &BAML{generate: func(ctx context.Context, g []types.GraphTuple, t string, p []string, v string) (types.AdaptiveStudyPlan, error) {
+	return &BAML{generate: func(ctx context.Context, r service.TopicRequest) ([]domain.PlanItem, error) {
 		ctx, span := telemetry.Start(ctx, "chat "+cfg.Model,
 			attribute.String("gen_ai.operation.name", "chat"), attribute.String("gen_ai.provider.name", providerConvention(cfg.Provider)), attribute.String("gen_ai.system", providerConvention(cfg.Provider)), attribute.String("gen_ai.request.model", cfg.Model), attribute.Int("gen_ai.request.max_tokens", cfg.OutputTokens()))
 		if sendsTemperature(cfg) {
@@ -56,7 +58,7 @@ func newBAML(cfg config.LLM, generate nativeGenerateFunc, newCollector newCollec
 			collector, err := newCollector("planner")
 			if err != nil && tracing {
 				telemetry.Fail(span, "error")
-				return types.AdaptiveStudyPlan{}, err
+				return nil, err
 			}
 			// A counter alone does not justify failing the call.
 			if err == nil {
@@ -72,9 +74,17 @@ func newBAML(cfg config.LLM, generate nativeGenerateFunc, newCollector newCollec
 		}
 		if err := ctx.Err(); err != nil {
 			telemetry.Fail(span, service.LLMOutcome(err))
-			return types.AdaptiveStudyPlan{}, err
+			return nil, err
 		}
-		plan, err := generate(ctx, g, t, p, v, opts...)
+		graph := make([]types.GraphTuple, len(r.GraphContext))
+		for i, t := range r.GraphContext {
+			graph[i] = types.GraphTuple{Subject: t.Subject, Relation: t.Relation, Object: t.Object}
+		}
+		reply, err := generate(ctx, graph, r.Topic, r.PrerequisiteOrder, r.VARKProfile, opts...)
+		var items []domain.PlanItem
+		if err == nil {
+			items, err = readPlan(reply)
+		}
 		if err != nil {
 			failure := classify(err)
 			if ctx.Err() != nil {
@@ -82,7 +92,7 @@ func newBAML(cfg config.LLM, generate nativeGenerateFunc, newCollector newCollec
 			}
 			telemetry.Fail(span, service.LLMOutcome(failure))
 		}
-		return plan, err
+		return items, err
 	}}
 }
 
@@ -195,17 +205,13 @@ func clientOptions(cfg config.LLM) map[string]any {
 	return opts
 }
 
-// GenerateTopic translates the domain boundary to and from generated types. After
-// a reply that was cut at the token limit it returns the complete items with the error.
+// GenerateTopic asks the model for the plan of one topic. After a reply that was
+// cut at the token limit it returns the complete items with the error.
 func (b *BAML) GenerateTopic(ctx context.Context, r service.TopicRequest) ([]domain.PlanItem, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	tuples := make([]types.GraphTuple, len(r.GraphContext))
-	for i, t := range r.GraphContext {
-		tuples[i] = types.GraphTuple{Subject: t.Subject, Relation: t.Relation, Object: t.Object}
-	}
-	plan, err := b.generate(ctx, tuples, r.Topic, r.PrerequisiteOrder, r.VARKProfile)
+	items, err := b.generate(ctx, r)
 	if err != nil {
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
@@ -214,30 +220,17 @@ func (b *BAML) GenerateTopic(ctx context.Context, r service.TopicRequest) ([]dom
 		if !service.CutAtTokenLimit(failure) {
 			return nil, failure
 		}
-		return b.itemsBeforeCut(cutReply(err.Error())), failure
+		return itemsBeforeCut(cutReply(err.Error())), failure
 	}
-	return planItems(plan.Items), nil
+	return items, nil
 }
 
 // itemsBeforeCut returns the items of a cut reply without the last one, because
-// nothing shows whether that one is complete. They are read like a whole reply,
-// so the same rules apply.
-func (b *BAML) itemsBeforeCut(reply string) []domain.PlanItem {
-	plan, err := readPlan(closeItems(reply))
-	if err != nil || len(plan.Items) == 0 {
+// nothing shows whether that one is complete.
+func itemsBeforeCut(reply string) []domain.PlanItem {
+	items, err := readPlan(closeItems(reply))
+	if err != nil || len(items) == 0 {
 		return nil
-	}
-	return planItems(plan.Items)
-}
-
-func planItems(generated []types.StudyItem) []domain.PlanItem {
-	items := make([]domain.PlanItem, len(generated))
-	for i, item := range generated {
-		resources := make([]domain.Resource, len(item.Resources))
-		for j, res := range item.Resources {
-			resources[j] = domain.Resource{Title: res.Title, URL: res.Url, ResourceType: res.Resource_type}
-		}
-		items[i] = domain.PlanItem{Topic: item.Topic, Priority: int(item.Priority), PrerequisiteChain: item.Prerequisite_chain, Explanation: item.Explanation, Resources: resources}
 	}
 	return items
 }

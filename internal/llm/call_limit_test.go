@@ -42,7 +42,7 @@ func TestNativeCallLimitOption(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 2*time.Second)
 			defer cancel()
 			request := topicRequest()
-			_, err := baml.GenerateTopicPlan(ctx, []types.GraphTuple{}, request.Topic, request.PrerequisiteOrder, request.VARKProfile, baml.WithClientRegistry(registry))
+			_, err := baml.GenerateTopicReply(ctx, []types.GraphTuple{}, request.Topic, request.PrerequisiteOrder, request.VARKProfile, baml.WithClientRegistry(registry))
 			if err == nil {
 				t.Fatal("call to a server that never answers succeeded")
 			}

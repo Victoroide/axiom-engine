@@ -197,7 +197,7 @@ func TestSecondTryWithoutLearningStyle(t *testing.T) {
 	}
 }
 
-// The entries before the cut come from the parser of the native client.
+// The entries before the cut are read like those of a whole reply.
 func TestCutReplyKeepsCompleteItems(t *testing.T) {
 	item := func(topic string) string {
 		return `{"topic":"` + topic + `","priority":1,"prerequisite_chain":["A","B"],"explanation":"Why {` + topic + `}: \"İ\", 界.","resources":[{"title":"T","url":"https://example.com/a","resource_type":"video"}]}`
@@ -253,7 +253,7 @@ func TestCutReplyKeepsCompleteItems(t *testing.T) {
 	}
 }
 
-// Wherever a reply ends, the native parser gets a whole plan or nothing.
+// Wherever a reply ends, the reader gets a whole plan or nothing.
 func TestCloseItemsAtEveryByte(t *testing.T) {
 	first := `{"topic":"A [1]","prerequisite_chain":["\"{"],"resources":[{"title":"]}"}]}`
 	reply := "Plan [draft]:\n{\"items\" : [ " + first + " ,\n{\"topic\":\"B\"}, {\"topic\":\"C\"} ]}\nDone {all}."
