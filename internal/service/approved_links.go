@@ -17,13 +17,17 @@ func clearModelLinks(items []domain.PlanItem, g *graph.InMemoryGraph, approvedOn
 	}
 }
 
-// addApprovedLinks gives the items their approved links, unchanged, and names the
-// origin of every explanation and of the links that are left. It runs after the
+// addApprovedLinks gives the items their approved links and explanations,
+// unchanged, and names the origin of every explanation and of the links that are
+// left. It runs after the output policy, which could change a text, and after the
 // link check, which refuses the private addresses that an operator may approve.
 func addApprovedLinks(items []domain.PlanItem, g *graph.InMemoryGraph, profile string) {
 	for i := range items {
 		item := &items[i]
 		item.ExplanationSource, item.ResourcesSource = domain.SourceModel, ""
+		if text := g.ApprovedExplanation(item.Topic); text != "" {
+			item.Explanation, item.ExplanationSource = text, domain.SourceApproved
+		}
 		if links := selectApprovedLinks(g.ApprovedLinks(item.Topic), profile); len(links) > 0 {
 			item.Resources, item.ResourcesSource = links, domain.SourceApproved
 		} else if len(item.Resources) > 0 {
@@ -32,11 +36,16 @@ func addApprovedLinks(items []domain.PlanItem, g *graph.InMemoryGraph, profile s
 	}
 }
 
-// studyTopics adds the approved links to the topics of a list, chosen as in a plan.
+// studyTopics adds the approved explanations and links to the topics of a list, the
+// links chosen as in a plan.
 func studyTopics(topics []domain.Topic, g *graph.InMemoryGraph, profile string) []domain.StudyTopic {
 	out := make([]domain.StudyTopic, len(topics))
 	for i, topic := range topics {
-		out[i] = domain.StudyTopic{Name: topic.Name, Prerequisites: topic.Prerequisites, Dependents: topic.Dependents, Resources: selectApprovedLinks(g.ApprovedLinks(topic.Name), profile)}
+		out[i] = domain.StudyTopic{
+			Name: topic.Name, Prerequisites: topic.Prerequisites, Dependents: topic.Dependents,
+			Explanation: g.ApprovedExplanation(topic.Name),
+			Resources:   selectApprovedLinks(g.ApprovedLinks(topic.Name), profile),
+		}
 	}
 	return out
 }

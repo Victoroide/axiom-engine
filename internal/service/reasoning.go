@@ -207,6 +207,7 @@ func (p *PreparedPlan) Generate(ctx context.Context, options ...PlanOption) (dom
 	_, outputSpan := telemetry.Start(ctx, "plan.validate_output")
 	defer outputSpan.End()
 	duplicates := countTotalItems(plans) - len(merged)
+	merged = useApprovedItems(merged, p.topics, p.snapshot.Graph())
 	clearModelLinks(merged, p.snapshot.Graph(), s.approvedLinksOnly)
 	merged, resourcesDropped := sanitizeOutput(merged, req.VARKProfile, s.preserveDisplayJoins)
 	s.metrics.ObserveDroppedResources(resourcesDropped)
