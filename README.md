@@ -347,13 +347,15 @@ Response:
         "Classes"
       ],
       "explanation": "Understanding class hierarchies is required before applying dynamic dispatch.",
+      "explanation_source": "model",
       "resources": [
         {
           "title": "Visual Guide to Class Inheritance",
           "url": "https://example.com/inheritance-diagram",
           "resource_type": "diagram"
         }
-      ]
+      ],
+      "resources_source": "model"
     },
     {
       "topic": "Polymorphism",
@@ -365,13 +367,15 @@ Response:
         "Inheritance"
       ],
       "explanation": "Mastering method overriding and dynamic polymorphism allows flexible design.",
+      "explanation_source": "model",
       "resources": [
         {
           "title": "Polymorphism Animation Walkthrough",
           "url": "https://example.com/polymorphism-video",
           "resource_type": "video"
         }
-      ]
+      ],
+      "resources_source": "model"
     }
   ],
   "_meta": {

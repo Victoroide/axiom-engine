@@ -213,6 +213,12 @@ func TestSchemaResponseRequiredFields(t *testing.T) {
 	if resources := item.Properties["resources"]; resources.MaxItems == nil || *resources.MaxItems != 3 {
 		t.Errorf("resources maxItems=%v want 3", resources.MaxItems)
 	}
+	// A closed list would break generated clients when another value follows.
+	for _, name := range []string{"explanation_source", "resources_source"} {
+		if source, ok := item.Properties[name]; !ok || source.Enum != nil {
+			t.Errorf("%s present=%v enum=%v, want an open list", name, ok, source.Enum)
+		}
+	}
 }
 
 // acceptedByCode reads the values the service accepts from its own source:

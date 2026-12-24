@@ -258,8 +258,8 @@ func TestPlanToolUsesResourceLinkPolicy(t *testing.T) {
 				}
 				stable := resourcelinkfixture.NormalizePlanLatency(content.Text)
 				want := fmt.Sprintf(`{"_meta":{"items_after_validation":1,"items_dropped":0,"items_generated":1,"llm_latency_ms":0,"prerequisites_missing":1,"subgraph_tuples":3,"topics_processed":1,"total_latency_ms":0},`+
-					`"course_id":"","items":[{"explanation":"","prerequisite_chain":["Functions"],"priority":1,"resources":[`+
-					`{"resource_type":"video","title":"First","url":%[1]q},{"resource_type":"diagram","title":"Second","url":%[1]q}],"topic":"Recursion"}],"student_id":""}`, fixture.URL)
+					`"course_id":"","items":[{"explanation":"","explanation_source":"model","prerequisite_chain":["Functions"],"priority":1,"resources":[`+
+					`{"resource_type":"video","title":"First","url":%[1]q},{"resource_type":"diagram","title":"Second","url":%[1]q}],"resources_source":"model","topic":"Recursion"}],"student_id":""}`, fixture.URL)
 				if stable != want {
 					t.Errorf("disabled response=%s\nwant=%s", stable, want)
 				}

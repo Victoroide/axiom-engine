@@ -49,10 +49,10 @@ func TestGraphReloadKeepsTheLinksOfARunningPlan(t *testing.T) {
 	with, without := load(`,{"topic":"Lesson","resources":[{"title":"T","url":"https://approved.example","resource_type":"video"}]}`), load("")
 	for name, tc := range map[string]struct {
 		start, reload *graph.Snapshot
-		want          string
+		want, source  string
 	}{
-		"links removed": {with, without, "https://approved.example"},
-		"links added":   {without, with, "https://model.example"},
+		"links removed": {with, without, "https://approved.example", "approved"},
+		"links added":   {without, with, "https://model.example", "model"},
 	} {
 		t.Run(name, func(t *testing.T) {
 			curriculum := graph.NewCurriculum(tc.start)
@@ -62,8 +62,8 @@ func TestGraphReloadKeepsTheLinksOfARunningPlan(t *testing.T) {
 			})
 			svc := NewReasoningServiceWithCurriculum(curriculum, planner, Options{LLMTimeout: time.Second, MaxFailedTopics: 1, Logger: slog.New(slog.DiscardHandler)})
 			plan, err := svc.GeneratePlan(t.Context(), domain.AdaptivePlanRequest{FailedTopics: []string{"Lesson"}, VARKProfile: "visual"})
-			if err != nil || len(plan.Items) != 1 || len(plan.Items[0].Resources) != 1 || plan.Items[0].Resources[0].URL != tc.want {
-				t.Fatalf("plan = %+v, error = %v, want the link %s", plan.Items, err, tc.want)
+			if err != nil || len(plan.Items) != 1 || len(plan.Items[0].Resources) != 1 || plan.Items[0].Resources[0].URL != tc.want || plan.Items[0].ResourcesSource != tc.source {
+				t.Fatalf("plan = %+v, error = %v, want the link %s with the source %s", plan.Items, err, tc.want, tc.source)
 			}
 		})
 	}

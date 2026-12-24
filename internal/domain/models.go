@@ -85,6 +85,12 @@ type PlanResponse struct {
 	Meta PipelineMeta `json:"_meta" validate:"required"`
 }
 
+// The values of ExplanationSource and ResourcesSource in a PlanItem.
+const (
+	SourceModel    = "model"
+	SourceApproved = "approved"
+)
+
 // PlanItem represents a single actionable study unit within an adaptive plan.
 // Each item maps to a node in the knowledge graph and has learning resources
 // from the curriculum or the LLM.
@@ -105,11 +111,21 @@ type PlanItem struct {
 	// at most 1000 runes. The opt-in display policy preserves contextual joiners.
 	Explanation string `maxLength:"1000" json:"explanation" validate:"required" example:"Polymorphism allows objects to be treated as instances of their parent class."`
 
+	// ExplanationSource says who wrote the explanation: "model" for a language model.
+	// Other values can follow. A plan always has it, except one that a version
+	// before 0.10.0 stored for an Idempotency-Key.
+	ExplanationSource string `json:"explanation_source,omitempty" jsonschema:"Who wrote the explanation: model for a language model. Other values can follow" example:"model"`
+
 	// Resources contains 0-3 learning resources. A topic with approved links in the
 	// curriculum has only these, otherwise the links come from the LLM. Links of the
 	// LLM match the VARK profile of the request, approved links if at least one does.
 	// Without a profile, links of every type are allowed.
 	Resources []Resource `json:"resources" validate:"required,max=3"`
+
+	// ResourcesSource says where the links come from: "approved" for links that the
+	// operator approved in the curriculum, "model" for links of a language model.
+	// Other values can follow. It is absent if the item has no links.
+	ResourcesSource string `json:"resources_source,omitempty" jsonschema:"Where the links come from: approved for links of the curriculum, model for links of a language model; absent without links. Other values can follow" example:"model"`
 }
 
 // Resource describes a single learning asset recommended within a PlanItem.

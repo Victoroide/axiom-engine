@@ -229,6 +229,13 @@ definitions:
           class.
         maxLength: 1000
         type: string
+      explanation_source:
+        description: |-
+          ExplanationSource says who wrote the explanation: "model" for a language model.
+          Other values can follow. A plan always has it, except one that a version
+          before 0.10.0 stored for an Idempotency-Key.
+        example: model
+        type: string
       prerequisite_chain:
         description: |-
           PrerequisiteChain lists the ordered prerequisite path leading to this
@@ -257,6 +264,13 @@ definitions:
           $ref: '#/definitions/domain.Resource'
         maxItems: 3
         type: array
+      resources_source:
+        description: |-
+          ResourcesSource says where the links come from: "approved" for links that the
+          operator approved in the curriculum, "model" for links of a language model.
+          Other values can follow. It is absent if the item has no links.
+        example: model
+        type: string
       topic:
         description: Topic is the knowledge-graph node name this item targets.
         example: Polymorphism

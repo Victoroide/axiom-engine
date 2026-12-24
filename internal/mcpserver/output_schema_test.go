@@ -52,6 +52,7 @@ func TestPlanOutputSchema(t *testing.T) {
 		{"new top-level field", `{"student_id"`, `{"new_field":1,"student_id"`, false},
 		{"new field in _meta", `"_meta":{`, `"_meta":{"new_field":1,`, false},
 		{"new field in an item", `[{`, `[{"new_field":1,`, false},
+		{"new origins", `[{`, `[{"explanation_source":"later","resources_source":"later",`, false},
 		{"missing top-level field", `"course_id":"",`, ``, true},
 		{"missing field in _meta", `"items_dropped":0,`, ``, true},
 		{"missing field in an item", `"priority":1,`, ``, true},
