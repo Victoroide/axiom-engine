@@ -25,7 +25,7 @@ Each process has one in-memory circuit breaker (`gobreaker`) for its configured 
 
 ### Diagnostic and Mitigation Steps
 
-1. Check recent `planner.failed` warning records first:
+1. Check recent `planner.failed` warning records first. [`axiom-server check-model`](configuration.md#model-provider-settings) makes one model call and prints the same words:
 
 | `planner.failed` shows | Check first |
 |---|---|
