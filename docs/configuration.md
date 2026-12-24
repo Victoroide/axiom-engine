@@ -292,6 +292,14 @@ A topic that fits into one model call gets one, with the shared neighborhood and
 - The calls run at the same time, each with its own concurrency permit. If one fails, the plan fails.
 - With an `LLM_MAX_CONCURRENCY` below the number of calls, or a model server that answers one call after the other, the times add up. Four calls of 15 seconds then exceed a `REQUEST_TIMEOUT` of 55 seconds, and the plan returns HTTP 504 after it has paid for calls. Raise the timeouts, or raise `LLM_MAX_PREREQUISITES` so that long topics keep one call.
 
+### Distant prerequisites
+
+The relations in a request reach the concepts two steps from a failed topic and their direct neighbors. A prerequisite further away is in the prerequisite order, but no relation names it.
+
+- Larger models often leave such a prerequisite out, because the prompt tells them to keep to the relations. In a test with two of them, a third to a half of these prerequisites had no item in the plan, and no other one was missing. The plan is still returned, and [`prerequisites_missing`](api.md#post-apiv1adaptive-plan) counts them.
+- With the general limits, the requests for 66 of the 130 topics of the example curriculum list such a prerequisite, and those for 5 of the 23 built-in ones.
+- With `LLM_MAX_PREREQUISITES=3`, every topic that has one is [divided](#long-topics), and each call has a relation for every prerequisite that it asks for. One plan of each example topic then takes 360 calls instead of 161, and a single topic up to 8. Only if mastered topics or approved explanations leave 3 or fewer prerequisites to ask for, the topic keeps one call.
+
 ### Effect of the default limits
 
 - The 12-entry prerequisite limit keeps the requested output of one call to at most 13 study items by default. With Ollama, the limit of 7 keeps it to 8.
@@ -311,7 +319,7 @@ For the general per-topic cap:
 - The template can produce at most 15,545 rendered UTF-8 bytes. The fixed text is 2,246 bytes.
 - Each edge or prerequisite line costs at least one more byte in accounting than in the render because the line break is escaped.
 - A render with at most 12 such lines has at most 13,027 curriculum bytes, since each line is at most 1,042 bytes and the target and style add at most 523 bytes. With 13 or more lines, subtract at least 13 from the 13,312-byte curriculum allowance.
-- A fixture with 13 edges and unescaped four-byte Unicode characters attains the resulting maximum. For the 4,480-byte Ollama cap, one edge suffices to attain the maximum of 3,574 rendered UTF-8 bytes.
+- A fixture with 13 edges and unescaped four-byte Unicode characters attains the resulting maximum. For the 4,480-byte Ollama cap, one edge suffices to attain the maximum of 3,653 rendered UTF-8 bytes.
 
 The table shows separate escape-heavy fixtures at their accounted limits, with exactly one extra byte rejected before dispatch for each configuration. The JSON payload includes the provider envelope. Each dispatch requests up to `LLM_MAX_OUTPUT_TOKENS` completion tokens. Fit depends on the configured context, tokenizer and chat template.
 
