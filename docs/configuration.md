@@ -72,7 +72,7 @@ With Redis, `IDEMPOTENCY_MAX_ENTRIES` does not apply. Every plan stays until `ID
 - After startup the Redis client does not repeat a command. It tries to open a connection up to 5 times by default, 100 ms apart. The parameters `dialer_retries` and `dialer_retry_timeout` in `REDIS_URL` change the count and the pause.
 - Each connection attempt takes at most 1 second, and each read and each write at most 500 ms, also during the startup check. No setting changes these three limits. A request fails with HTTP 503 `service_unavailable` when a read or write exceeds its limit or no connection attempt succeeds.
 - With Redis, pending idempotency reservations are leased for `REQUEST_TIMEOUT + 3s`. In memory they last until the request ends.
-- Connection error logs omit credentials and URLs.
+- Connection error logs omit credentials and URLs. While the client cannot open a connection, it reports this as `redis.client_failed`, at most one record every 30 seconds. [Log format](deployment.md#log-format)
 
 ### Model provider settings
 

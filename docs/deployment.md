@@ -623,6 +623,7 @@ Requests that reach the application produce an `http.access` log record with the
 - `status`: HTTP response status code. When the client resets the connection before its request is complete, no answer arrives and the record shows 400.
 - `duration_ms`: processing duration in milliseconds. For streaming routes the record is emitted when the stream ends, and the duration covers the full connection until the stream closes.
 - `ip`: client IP address resolved according to proxy configuration.
+- `reason`: only with status 429. It names the budget that ran out, `address` for the budget of the client IP or `tenant` for the quota of the tenant. The answer to the caller is the same for both. [Remote MCP endpoint](operations.md#remote-mcp-endpoint) records the same field in `mcp.access`.
 - `client_disconnected`: true when the opt-in listener observes peer cancellation or an SSE write or flush fails. For HTTP/1 it can record a TCP write-half close while the client still reads the response. A server body read timeout records its 408 status without this field.
 
 Each recovered panic emits one `ERROR` record with `error_class="internal_error"`, the HTTP or MCP `request_id`, capped at 128 bytes, and `trace_id` and `span_id` when available:
@@ -646,12 +647,18 @@ Other records of a failed or changed plan, each with a `request_id`:
 - `stage.output`, a warning: `resources_dropped` when the output policy drops resources.
 
 In verified mode and in `axiom-server mcp-http`, each failed key refresh emits an `auth.key_refresh_failed` record, at most one every 30 seconds per process. Its level is `WARN` while cached keys are usable and `ERROR` when none are. It omits the key set URL, the issuer, key IDs and tokens, and contains:
-- `error_class`: `timeout`, `connection`, `status` (an HTTP status other than 200) or `key_set` (not a valid key set, or one without a usable key).
+- `error_class`: `timeout`, `connection` (no connection opened), `tls` (a connection opened but the TLS handshake failed, for example because the certificate cannot be verified), `status` (an HTTP status other than 200) or `key_set` (not a valid key set, or one without a usable key).
 - `keys_valid_seconds`: how long the cached keys remain usable, `0` without usable keys.
 - `status`: the HTTP status of the key set URL, only for the class `status`.
 
 ```json
 {"level":"WARN","msg":"auth.key_refresh_failed","error_class":"status","keys_valid_seconds":300,"status":502}
+```
+
+While the Redis client cannot open a connection, it reports each failed attempt, and the service writes these reports as `redis.client_failed` records at `WARN`, at most one every 30 seconds per process. A record holds `error_class` (`timeout`, `tls`, `connection` or `other`) and `suppressed`, the number of reports since the last record, if there were any. It omits the address of Redis, the user and the password.
+
+```json
+{"level":"WARN","msg":"redis.client_failed","error_class":"connection","suppressed":41}
 ```
 
 When a termination signal initiates graceful shutdown, the server emits an `INFO` record `server.shutdown_started` containing:

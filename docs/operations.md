@@ -143,7 +143,7 @@ The `/api/v1` routes apply a sliding-window budget per client IP after authentic
 - The key of an IP budget is `axiom:rate:<window>:<address>`, for example `axiom:rate:1m0s:192.0.2.10` or `axiom:rate:1m0s:2001:db8::/64`. A changed `RATE_LIMIT_WINDOW` therefore applies from the next request. Services share a budget only if their windows are the same.
 - Each key expires by itself, at most two windows after the last request that counted.
 
-If Redis cannot make a rate-limit decision, the API returns HTTP 503 `service_unavailable` with `Retry-After: 1` before dispatch. Look for `storage.failed` with `operation=rate_limit.consume` or `operation=tenant_quota.consume`. Local health probes can still succeed during the outage. [Replicas and shared storage](deployment.md#replicas-and-shared-storage)
+If Redis cannot make a rate-limit decision, the API returns HTTP 503 `service_unavailable` with `Retry-After: 1` before dispatch. Look for `storage.failed` with `operation=rate_limit.consume` or `operation=tenant_quota.consume`, and for `redis.client_failed`, which gives the class of the failed connection. Local health probes can still succeed during the outage. [Replicas and shared storage](deployment.md#replicas-and-shared-storage)
 
 ## Curriculum Rollout
 
@@ -232,7 +232,8 @@ Use the startup record's `auth` field to confirm the HTTP mode. Shared mode repo
 For a verified HTTP 401, first check that the token header has the `typ` `at+jwt`, because nothing in the log shows it. Then check that the client sends one Bearer header and that the token meets the other [access token requirements](configuration.md#access-token-requirements). If the issuer published the signing key recently, look for `auth.key_refresh_failed` too, because a failed refresh can leave the cached set without that key. A 403 indicates a verified access token that lacks the operation's required scope. [Route scopes](api.md#verified-mode)
 
 An HTTP 503 with details `access token keys temporarily unavailable` means that the service has no unexpired key set with a usable key, so it checked no token. Look for `auth.key_refresh_failed` and use its `error_class`:
-- `timeout` or `connection`: confirm the service can reach the host in `AXIOM_AUTH_JWKS_URL` over HTTPS and trusts its certificate.
+- `timeout` or `connection`: confirm the service can reach the host in `AXIOM_AUTH_JWKS_URL` over HTTPS.
+- `tls`: the connection opened, but the TLS handshake failed. The service cannot verify the certificate of the host, for example because a private authority signed it, or the address does not speak TLS.
 - `status`: the URL answered with the HTTP code in `status` instead of 200. Check the URL. Redirects are not followed.
 - `key_set`: the answer is not a valid key set, it exceeds 64 KiB or 64 keys, or it has no key that the service can use. A usable key is a public signing key with a `kid` for an algorithm in `AXIOM_AUTH_ALGORITHMS`: RSA with 2048 to 4096 bits for `RS256`, P-256 for `ES256`.
 
@@ -245,12 +246,13 @@ At `WARN`, requests still succeed with the cached keys for `keys_valid_seconds`.
 - `mcp.listening` confirms the bound address.
 - `mcp.access` records each request.
 - `auth.key_refresh_failed` reports a failed key refresh. [HTTP authentication](#http-authentication)
+- `redis.client_failed` reports that the Redis client cannot open a connection. [Log format](deployment.md#log-format)
 - `mcp.metrics_listening`, `mcp.metrics_off` and `mcp.metrics_failed` report the metrics listener. [Remote MCP metrics](deployment.md#remote-mcp-metrics)
 - `llm.api_key.plaintext` warns at startup that an API key goes to an `http://` address. [Model provider settings](configuration.md#model-provider-settings)
 - `server.failed` names a setting that stopped startup.
 - An error of the MCP library appears at `ERROR` with its text as `msg` and no other field, for example `jsonrpc2 internal error`. The library writes no other records.
 
-An access record holds the request ID, HTTP method, route (`/mcp`, `metadata` or `unmatched`), status, duration and client IP. Once the token is verified and the operation is recognized, it also holds `rpc_method` and, for a tool call, `tool`. Requests then denied for scope or quota hold these fields too, so read `status` to see the outcome. It never holds tokens, issuer, tenant or caller values.
+An access record holds the request ID, HTTP method, route (`/mcp`, `metadata` or `unmatched`), status, duration and client IP. Once the token is verified and the operation is recognized, it also holds `rpc_method` and, for a tool call, `tool`. Requests then denied for scope or quota hold these fields too, so read `status` to see the outcome. With status 429, `reason` tells which budget ran out: `address` or `tenant`. It never holds tokens, issuer, tenant or caller values.
 
 `client_disconnected: true` marks an answer that did not reach the client, because a write failed or the client left before the answer was written:
 
@@ -271,7 +273,7 @@ The answer has the same request ID in its `X-Request-ID` header, and so have the
 | 403 `forbidden` | The `Host` is not the public authority, or the `Origin` is repeated or missing from `MCP_ALLOWED_ORIGINS`. |
 | 403 `insufficient_scope` | The token lacks the scope named in the challenge. A discovery or listing request needs `graph:read` or `plan:generate`. |
 | 408, 413 | The body did not arrive within the read timeout or the client canceled the request (408), or the body exceeds its [limit](mcp.md#limits) (413). |
-| 429 | The client IP budget or the issuer and tenant budget is spent. See the notes below. |
+| 429 | The client IP budget or the issuer and tenant budget is spent, and `reason` in `mcp.access` says which (`address` or `tenant`). See the notes below. |
 | 503 | Redis could not decide (`storage.failed`), the token could not be checked (`auth.key_refresh_failed`), a large request waited too long for others ([limits](mcp.md#limits)), or the process is draining. Retry after `Retry-After`. |
 
 - For `invalid_token`, first check that the token header has the `typ` `at+jwt`, then that the audience is exactly `MCP_PUBLIC_URL` and not the API audience. Continue with the other steps for a 401. [HTTP authentication](#http-authentication)

@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+**Upgrade considerations:**
+
+- **Log records:** Nothing to do. `auth.key_refresh_failed` has a new `error_class`, `tls`, for a certificate that cannot be verified, so an alert on `connection` for that case needs `tls` too. The access records of a 429 have a `reason`, and the lines of the Redis client are JSON records now.
+
+### Fixed
+
+- `auth.key_refresh_failed` named a certificate that the service cannot verify, as with a private authority, the same as a refused connection (`connection`). Its class is `tls` now, also for other failures of the TLS handshake.
+- `mcp.access` and `http.access` with status 429 did not say which budget ran out. They have `"reason":"address"` for the budget of the client IP and `"reason":"tenant"` for the quota of the tenant. The answer to the caller is the same as before.
+- While Redis could not be reached, the Redis client wrote plain text lines between the JSON records, one for each failed attempt. They are `redis.client_failed` records at `WARN` now, at most one every 30 seconds, with the class of the error and without the address or the password.
+
 ## [0.12.2] - 2026-12-24
 
 **Upgrade considerations:**
