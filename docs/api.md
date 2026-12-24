@@ -178,7 +178,7 @@ Unknown topic values echoed in validation error details follow bounded quoting r
   - Access token keys unavailable (verified mode): `Retry-After` from 1 to 30, the seconds until the next key refresh may start; details `access token keys temporarily unavailable`; no `WWW-Authenticate`.
   - Circuit breaker open after consecutive upstream failures: `Retry-After: 15`, details `reasoning temporarily unavailable` (`Retry-After: 1` while half-open and probe requests are in flight).
   - Concurrency limit reached (`LLM_QUEUE_TIMEOUT` exceeded): `Retry-After: 1`, details `reasoning temporarily unavailable`.
-  - Too many [large answers](#large-answers) open: `Retry-After: 1`, details `reasoning temporarily unavailable`.
+  - Too many [large answers](#large-answers) open: `Retry-After: 1`, details `too many large answers are open`.
   - Upstream capacity limit or rate throttling: `Retry-After: 5`, details `upstream throttled`.
   - In-flight request canceled during graceful shutdown: `Retry-After: 1`, details `server shutting down`.
 - **504 `gateway_timeout`**: details `reasoning exceeded deadline`; no `Retry-After`.

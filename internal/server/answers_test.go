@@ -184,7 +184,7 @@ func TestOpenAnswersAreLimited(t *testing.T) {
 		}
 	}
 	refused := serve(http.MethodGet, "/large", "192.0.2.1")
-	if body := string(refused.Response.Body()); refused.Response.StatusCode() != http.StatusServiceUnavailable || !strings.Contains(body, `"service_unavailable"`) || string(refused.Response.Header.Peek("Retry-After")) != "1" {
+	if body := string(refused.Response.Body()); refused.Response.StatusCode() != http.StatusServiceUnavailable || !strings.Contains(body, `"service_unavailable"`) || !strings.Contains(body, `"too many large answers are open"`) || string(refused.Response.Header.Peek("Retry-After")) != "1" {
 		t.Errorf("one large answer too many: status %d, %.200s", refused.Response.StatusCode(), body)
 	}
 	// A stored plan costs no model call, so it can be asked for again later.

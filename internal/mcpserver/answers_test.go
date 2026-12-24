@@ -185,7 +185,7 @@ func TestOpenAnswersAreLimitedForEachCaller(t *testing.T) {
 		awaitStreamable(t, writing)
 	}
 	for _, tool := range []string{"large", "typed"} {
-		if answer := ask("first", tool); !strings.Contains(answer, refused) || !strings.Contains(answer, "service_unavailable") {
+		if answer := ask("first", tool); !strings.Contains(answer, refused) || !strings.Contains(answer, "service_unavailable") || !strings.Contains(answer, "too many large answers are open") {
 			t.Errorf("one %s answer too many: %.300s", tool, answer)
 		}
 	}

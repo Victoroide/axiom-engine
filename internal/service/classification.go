@@ -37,6 +37,8 @@ func ClassifyError(err error, shuttingDown bool) Failure {
 		f.Status, f.Response.Error, f.Response.Details = http.StatusGatewayTimeout, "gateway_timeout", "reasoning exceeded deadline"
 	case errors.Is(err, ErrThrottled):
 		f.Status, f.Response.Error, f.Response.Details = http.StatusServiceUnavailable, "service_unavailable", "upstream throttled"
+	case errors.Is(err, ErrTooManyLargeAnswers):
+		f.Status, f.Response.Error, f.Response.Details = http.StatusServiceUnavailable, "service_unavailable", ErrTooManyLargeAnswers.Error()
 	case errors.Is(err, ErrCircuitOpen) || errors.As(err, &unavailable):
 		f.Status, f.Response.Error, f.Response.Details = http.StatusServiceUnavailable, "service_unavailable", "reasoning temporarily unavailable"
 	case shuttingDown:

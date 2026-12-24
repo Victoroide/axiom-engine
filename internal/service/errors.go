@@ -15,6 +15,10 @@ var ErrUpstreamUnavailable = fmt.Errorf("upstream unavailable: %w", ErrUpstream)
 // ErrUpstreamRejected indicates an upstream rejection other than throttling.
 var ErrUpstreamRejected = fmt.Errorf("upstream rejected request: %w", ErrUpstream)
 
+// ErrTooManyLargeAnswers indicates that a caller, or all callers together, have
+// too much of large answers open.
+var ErrTooManyLargeAnswers = errors.New("too many large answers are open")
+
 // ErrInvalidOutput indicates an unusable upstream response.
 var ErrInvalidOutput = fmt.Errorf("invalid upstream output: %w", ErrUpstream)
 

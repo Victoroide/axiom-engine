@@ -33,7 +33,7 @@ func limitAnswers() fiber.Handler {
 		}
 		release, ok := open.Admit(answerCaller(c), len(body))
 		if !ok {
-			failure := service.ClassifyError(&service.UnavailableError{RetryAfter: time.Second}, false)
+			failure := service.ClassifyError(&service.UnavailableError{RetryAfter: time.Second, Err: service.ErrTooManyLargeAnswers}, false)
 			response.Header.Del("Idempotent-Replayed")
 			c.Set(fiber.HeaderRetryAfter, "1")
 			return c.Status(failure.Status).JSON(failure.Response)
