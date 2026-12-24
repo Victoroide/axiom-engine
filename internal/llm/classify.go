@@ -35,6 +35,10 @@ func classify(err error) error {
 	if err == nil {
 		return nil
 	}
+	var read *service.UpstreamError
+	if errors.As(err, &read) {
+		return err
+	}
 	message := strings.ToLower(err.Error())
 	header, rest, _ := strings.Cut(message, "\n")
 	detail, _, _ := strings.Cut(rest, "\n")

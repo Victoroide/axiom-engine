@@ -104,7 +104,7 @@ func TestReleaseArchiveLauncher(t *testing.T) {
 		{name: "raw rust log filter", executable: "axiom-server", settings: []string{"BAML_LOG=off"}, signal: syscall.SIGTERM},
 		{name: "launcher warn malformed", executable: "axiom-server-launch", settings: []string{"BAML_LOG=warn"}, badReply: true, signal: syscall.SIGTERM},
 		{name: "launcher warning malformed", executable: "axiom-server-launch", settings: []string{"BAML_LOG=WaRnInG"}, badReply: true, signal: syscall.SIGTERM},
-		{name: "raw warn malformed", executable: "axiom-server", settings: []string{"BAML_LOG=warn"}, wantPrompt: true, wantCompletion: true, badReply: true, signal: syscall.SIGTERM},
+		{name: "raw warn malformed", executable: "axiom-server", settings: []string{"BAML_LOG=warn"}, badReply: true, signal: syscall.SIGTERM},
 		{name: "launcher internal debug", executable: "axiom-server-launch", settings: []string{"BAML_INTERNAL_LOG=debug"}, signal: syscall.SIGTERM},
 		{name: "launcher internal debug malformed", executable: "axiom-server-launch", settings: []string{"BAML_INTERNAL_LOG=debug"}, badReply: true, signal: syscall.SIGTERM},
 		{name: "raw internal debug", executable: "axiom-server", settings: []string{"BAML_LOG=off", "BAML_INTERNAL_LOG=debug"}, wantCompletion: true, signal: syscall.SIGTERM},

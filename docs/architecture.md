@@ -96,7 +96,7 @@ sequenceDiagram
             Handler-->>Caller: 503 Service Unavailable
         else Circuit Closed / Half-Open
             Breaker->>Planner: GenerateTopic(TopicRequest)
-            Planner->>Bedrock: GenerateTopicPlan (via BAML CFFI)
+            Planner->>Bedrock: GenerateTopicReply (via BAML CFFI)
             alt Upstream Error (throttling returns 503 instead)
                 Bedrock-->>Planner: Inference failure
                 Planner-->>Breaker: Upstream error
@@ -246,7 +246,11 @@ For other providers these settings are ignored, and the client configures no ret
 
 ### Second Try of a Topic
 
-The service itself repeats a model call in one case only: the model wrote a reply, and it cannot be used. That is a reply that is not the requested JSON, one cut at `LLM_MAX_OUTPUT_TOKENS`, or one without an item for its topic. All of these must be true:
+The service itself repeats a model call in one case only: the model wrote a reply, and it cannot be used. That is a reply that is not the requested JSON, one cut at `LLM_MAX_OUTPUT_TOKENS`, or one without an item for its topic.
+
+Valid JSON is read directly. Other text is repaired if it is not much larger than a plan, at most 256 KB, and counts as not usable otherwise.
+
+For a second try, all of these must be true:
 
 - The call was no second try itself, and the plan has second tries left (`LLM_MAX_RETRIES_PER_PLAN`).
 - `REQUEST_TIMEOUT` leaves at least as much time as the first call took.

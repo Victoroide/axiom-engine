@@ -41,6 +41,7 @@ func TestSecondTryOfTopic(t *testing.T) {
 		{"cut in the first item", complete[:60], "length", complete, 200, 2, true},
 		{"cut in the topic", `{"items":[` + functions + `,{"topic":"Recursion","priority":2,"prerequisite_chain":[],"explanation":"Sec`, "length", `{"items":[` + recursion + `]}`, 200, 2, false},
 		{"topic missing", `{"items":[` + functions + `]}`, "stop", `{"items":[` + recursion + `]}`, 200, 2, false},
+		{"more values than a plan has", `{"items":[` + strings.Repeat("{},", 1099) + `{}]}`, "stop", complete, 200, 2, true},
 		{"prose twice", "Here is your plan.", "stop", "Here it is again.", 502, 2, true},
 		{"no text", "", "stop", complete, 502, 1, true},
 		{"no text at the limit", "", "length", complete, 502, 1, true},

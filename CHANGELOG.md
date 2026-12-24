@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - `LLM_MAX_OUTPUT_TOKENS` was 2,048 and now depends on the model: 16,000 for the models of Anthropic, Google and OpenAI, 4,096 for Amazon Nova and OpenAI-compatible servers, and still 2,048 for Ollama and other models on Bedrock. See [Default reply limit](docs/configuration.md#default-reply-limit).
   - `REQUEST_TIMEOUT` is 55 seconds instead of 20, and `LLM_TIMEOUT` 45 seconds instead of 15, or less if you set a shorter `REQUEST_TIMEOUT`. `SHUTDOWN_TIMEOUT` follows with 60 seconds.
 - The guides name current models. `gpt-4.1-mini`, which was in the example for assistants, is shut down on 14 January 2027.
+- Replies that are valid JSON are now read by the service itself. The model library only repairs the others, up to 256 KB; a larger one counts as `unreadable_reply` and gets the second try.
 
 ### Fixed
 
