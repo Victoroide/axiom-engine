@@ -80,6 +80,14 @@ services:
     ports: !override ["127.0.0.1:9090:8080"]
 ```
 
+To start the published image without a checkout, keep `docker-compose.yml` and `.env` in one folder and write this into `docker-compose.override.yml` there. `docker compose up -d` then pulls the image and builds nothing. Without an `image:` line Compose looks for a `Dockerfile` in the folder and fails with `failed to read dockerfile: open Dockerfile: no such file or directory`.
+
+```yaml
+services:
+  axiom-engine:
+    image: ghcr.io/victoroide/axiom-engine:v0.12.1
+```
+
 ## Local and OpenAI-compatible providers
 
 AxiomEngine can execute planning without AWS credentials by pointing to a local or hosted OpenAI-compatible model server (such as Ollama, vLLM, or LM Studio).
@@ -253,8 +261,11 @@ The examples use version 0.12.1. Replace it with the release you install.
 To verify build provenance using the GitHub CLI:
 
 ```sh
-gh attestation verify oci://ghcr.io/victoroide/axiom-engine:v0.12.1 --repo Victoroide/axiom-engine
+gh attestation verify oci://ghcr.io/victoroide/axiom-engine:v0.12.1 --repo Victoroide/axiom-engine \
+  --cert-identity 'https://github.com/Victoroide/axiom-engine/.github/workflows/release.yml@refs/tags/v0.12.1'
 ```
+
+`--repo` alone proves that this repository built the image, not for which release: the same command accepts an image of 0.12.0. `--cert-identity` fixes the release.
 
 To verify the Cosign signature, use cosign v3 or later. The identity expression must name the exact release tag, with each dot written as `[.]`. An expression that ends in `refs/tags/v` also accepts an image that was signed for another release.
 
@@ -306,7 +317,9 @@ Each release attaches:
 
 ### Verify a release
 
-The examples use version 0.12.1. Replace it with the release you install.
+The examples use version 0.12.1. Replace it with the release you install. On arm64, write `linux_arm64` for `linux_amd64` in every command.
+
+The checks need `gh` 2.49 or later, the first release with `gh attestation` (the Debian 13 package is 2.46.0 and answers `unknown command "attestation"`), `cosign` v3 or later (from the release page of the Sigstore project; check the file against its `cosign_checksums.txt`) and `curl`. `openssl` is needed for the token in the examples and `jq` only for the inventory check. The archive itself needs only `tar` and `sha256sum`.
 
 To download the release assets using the GitHub CLI:
 
@@ -317,6 +330,8 @@ gh release download v0.12.1 --repo Victoroide/axiom-engine \
   --pattern 'axiom-engine_0.12.1.sigstore.json' \
   --pattern 'axiom-engine_0.12.1.intoto.jsonl'
 ```
+
+`gh release download` and `gh attestation verify` need `gh auth login` or `GH_TOKEN`, even though the repository is public. Without a GitHub account, open the release page of the tag, copy the link of each file you need and download it with `curl -fLO <link>`. `sha256sum -c` and the `cosign` commands work on these files in the same way; `cosign verify-blob-attestation` replaces `gh attestation verify`.
 
 When validating against the complete checksum list, ensure all archives are downloaded, then verify their checksums:
 
@@ -339,8 +354,11 @@ cosign verify-blob \
 Verify build provenance for an archive against the repository attestations using the GitHub CLI:
 
 ```sh
-gh attestation verify axiom-engine_0.12.1_linux_amd64.tar.gz --repo Victoroide/axiom-engine
+gh attestation verify axiom-engine_0.12.1_linux_amd64.tar.gz --repo Victoroide/axiom-engine \
+  --cert-identity 'https://github.com/Victoroide/axiom-engine/.github/workflows/release.yml@refs/tags/v0.12.1'
 ```
+
+Without `--cert-identity` the command proves that this repository built the file, not which release.
 
 Verify the archive against the attached Sigstore provenance bundle using Cosign, substituting the release tag:
 
@@ -354,6 +372,11 @@ cosign verify-blob-attestation \
 ```
 
 Verify signatures, checksums, and provenance before extracting or running any release archive.
+
+Three results look like other faults:
+- A successful `gh attestation verify` exits with 0. In a script or with its output sent to a file it prints nothing; in a terminal it prints `Verification succeeded`.
+- `HTTP 404` from `gh attestation verify` means that GitHub knows no provenance for the digest of this file, so the file is not the release archive. Download it again.
+- `invalid signature when validating ASN.1 encoded signature` from `cosign verify-blob` means that `checksums.txt` differs from the signed file. Download it again.
 
 For an archive that contains the [native library inventory](#supply-chain), check that the target matches the archive platform and compare the listed SHA-256 with the native file after extraction (requires `jq`). For example, in the extracted Linux amd64 archive run the following.
 
@@ -392,9 +415,70 @@ The binary health probe tests liveness against `/livez`, inheriting the exported
 ./axiom-server-launch healthcheck
 ```
 
+`healthcheck` reads the same settings as the server, `PORT` and the token included, and fails with an error if one is missing or differs: with the server on `PORT=9090`, the probe needs `PORT=9090` too. From another shell, `curl http://127.0.0.1:9090/livez` needs no setting.
+
 `./axiom-server-launch help` lists all commands, and `./axiom-server-launch version` prints the version. Both load the native library and find it in the same way.
 
 `SIGTERM` starts a [graceful shutdown](#graceful-shutdown). The process exits with status 0 when in-flight requests finish before the deadline.
+
+### Run an archive as a service
+
+A service manager starts the program without the environment of your shell and often without a usable home directory. The launcher needs no library setting for that. Only for 0.12.1 and earlier, add `BAML_LIBRARY_DISABLE_DOWNLOAD=true` and `BAML_LIBRARY_PATH` with the full path below `/opt/axiom-engine` to the settings file (see [Run an archive](#run-an-archive)). This example for systemd was run on Debian 13 with the archive in `/opt/axiom-engine`. Run the first commands in the directory where you extracted the archive. The settings go into a file that only root can read, because it holds the token and your provider key. systemd reads it before it starts the service as the user `axiom`, which has no login and no home directory:
+
+```sh
+sudo useradd --system --no-create-home --shell /usr/sbin/nologin axiom
+sudo cp -r axiom-engine_0.12.1_linux_amd64 /opt/axiom-engine
+sudo install -d -m 700 /etc/axiom
+sudo install -m 600 /dev/null /etc/axiom/axiom.env
+printf 'AXIOM_INTERNAL_TOKEN=%s\n' "$(openssl rand -hex 32)" | sudo tee -a /etc/axiom/axiom.env >/dev/null
+```
+
+Add the other settings to `/etc/axiom/axiom.env`, one `NAME=value` on each line, without `export` and without quotes. A file that `GRAPH_FILE` names must be readable by the user `axiom` and lie outside `/etc/axiom`, `/home`, `/root` and `/tmp`, which the service cannot read. Then write the unit, start it and probe it:
+
+```sh
+sudo tee /etc/systemd/system/axiom-engine.service >/dev/null <<'EOF'
+[Unit]
+Description=Axiom Engine
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=axiom
+Group=axiom
+EnvironmentFile=/etc/axiom/axiom.env
+ExecStart=/opt/axiom-engine/axiom-server-launch
+Restart=on-failure
+RestartSec=2
+TimeoutStopSec=30
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+PrivateDevices=true
+ProtectKernelTunables=true
+ProtectKernelModules=true
+ProtectControlGroups=true
+RestrictSUIDSGID=true
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+LockPersonality=true
+MemoryDenyWriteExecute=true
+CapabilityBoundingSet=
+SystemCallFilter=@system-service
+
+[Install]
+WantedBy=multi-user.target
+EOF
+sudo systemctl daemon-reload
+sudo systemctl enable --now axiom-engine
+curl --retry 5 --retry-connrefused http://127.0.0.1:8080/livez
+```
+
+- **Stop time:** after a stop request, systemd ends the process with `SIGKILL` once `TimeoutStopSec` has passed. Keep it at or above `SHUTDOWN_DRAIN_DELAY + SHUTDOWN_TIMEOUT + 5` seconds, as in [Graceful shutdown](#graceful-shutdown). The 30 seconds fit the defaults, so raise it together with either setting or with `REQUEST_TIMEOUT`, which raises the default of `SHUTDOWN_TIMEOUT`.
+- **Crash:** `Restart=on-failure` starts the service again after 2 seconds when the process is killed or exits with an error. It does not after `systemctl stop` or a clean exit.
+- **Reload:** without `GRAPH_RELOAD_ENABLED=true`, `SIGHUP` stops the service, so the unit has no `ExecReload`. With it, add `ExecReload=/bin/kill -HUP $MAINPID` under `[Service]` and run `sudo systemctl daemon-reload`. `sudo systemctl reload axiom-engine` then publishes the changed `GRAPH_FILE` and writes `graph.reload` to the journal (see [Curriculum rollout](operations.md#curriculum-rollout)).
+- **Restrictions:** the unit ran with all of them, answering `/livez`, `/readyz` and a study order request. A plan that calls a model provider was not tried under them, so check each restriction that you add with your provider.
+- **Checks and logs:** use `curl` on `/livez` as the probe, because `healthcheck` needs the settings of the service. `journalctl -u axiom-engine` shows the [log records](#log-format).
+- **New version:** stop the service and move `/opt/axiom-engine` aside before you copy the new directory there. `cp -r` into an existing directory puts the new one inside it, and the service keeps running the old version.
 
 ### Check the native library before startup
 
@@ -594,7 +678,7 @@ curl http://127.0.0.1:8080/readyz
 
 Both probes check local process state only. They call no upstream dependency, bypass rate limiting and do not evaluate authorization headers. For full endpoint details, see [API reference](api.md).
 
-The CLI subcommand `axiom-server healthcheck` queries `http://127.0.0.1:<PORT>/livez` with a 3-second timeout. It exits with code 0 on status 200, and with code 1 if the request fails or returns another status. The Docker image uses this command for container health checks, so the container stays healthy while draining.
+The CLI subcommand `axiom-server healthcheck` queries `http://127.0.0.1:<PORT>/livez` with a 3-second timeout. It reads and checks the same settings as the server first, so a missing token or another `PORT` than the server's makes it fail too. It exits with code 0 on status 200, and with code 1 if the request fails or returns another status. The Docker image uses this command for container health checks, so the container stays healthy while draining.
 
 In Kubernetes, point `livenessProbe` at `/livez` and `readinessProbe` at `/readyz`. Set `SHUTDOWN_DRAIN_DELAY` (see [configuration](configuration.md)) so ingress controllers and endpoint slices can propagate pod removal before the listener closes.
 

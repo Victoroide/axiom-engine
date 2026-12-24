@@ -249,7 +249,7 @@ To run it from the source instead, follow the steps below. Without a model accou
    docker compose up --build
    ```
 
-The container runs as non-root UID/GID `65532:65532` with a read-only filesystem, dropped capabilities and port 8080 bound to loopback (`http://127.0.0.1:8080`); see [Docker Compose](docs/deployment.md#docker-compose).
+The container runs as non-root UID/GID `65532:65532` with a read-only filesystem, dropped capabilities and port 8080 bound to loopback (`http://127.0.0.1:8080`); see [Docker Compose](docs/deployment.md#docker-compose). Without a checkout, an `image:` line in `docker-compose.override.yml` starts the published image instead of building one; the same section shows it.
 
 ### Local Development
 
