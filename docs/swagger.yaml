@@ -475,6 +475,71 @@ definitions:
     - name
     - prerequisites
     type: object
+  domain.TopicCheckRequest:
+    properties:
+      failed_topics:
+        description: |-
+          FailedTopics lists the topics the learner failed, and every checked topic
+          that the learner failed. At least one is required, and at most the larger of
+          MAX_FAILED_TOPICS and MAX_MASTERED_TOPICS are allowed.
+        example:
+        - Design Patterns
+        items:
+          type: string
+        minItems: 1
+        type: array
+      mastered_topics:
+        description: |-
+          MasteredTopics lists the topics the learner knows, and every checked topic
+          that the learner passed. Here a mastered topic counts as proof that the
+          learner knows its prerequisites too, unless one of them, at any depth, is in
+          failed_topics.
+        example:
+        - Classes
+        items:
+          type: string
+        type: array
+    required:
+    - failed_topics
+    type: object
+  domain.TopicCheckResponse:
+    properties:
+      check:
+        allOf:
+        - $ref: '#/definitions/domain.Topic'
+        description: Check is the topic to test the learner on next. It is null once
+          the gap is found.
+        x-nullable: true
+      known_topics:
+        description: |-
+          KnownTopics lists the prerequisites of the failed topics that count as
+          known, sorted by name.
+        example:
+        - Classes
+        - Objects
+        - Variables
+        items:
+          type: string
+        type: array
+      open_count:
+        description: |-
+          OpenCount is the number of topics that can still be the gap below the failed
+          topic in question. It is 0 once the gap is found.
+        example: 3
+        type: integer
+      start_with:
+        allOf:
+        - $ref: '#/definitions/domain.Topic'
+        description: |-
+          StartWith is a failed topic whose prerequisites all count as known. It is
+          null while there is a topic to check.
+        x-nullable: true
+    required:
+    - check
+    - known_topics
+    - open_count
+    - start_with
+    type: object
   domain.TopicPathResponse:
     properties:
       dependents:
@@ -1456,6 +1521,229 @@ paths:
       - InternalToken: []
       - BearerAuth: []
       summary: Get a topic's prerequisite path
+      tags:
+      - Curriculum
+  /api/v1/topics/check:
+    post:
+      consumes:
+      - application/json
+      description: Use this when a learner failed a topic and nobody knows which prerequisite
+        is missing. The answer names one topic to test. Test the learner on it, add
+        it to mastered_topics or to failed_topics, and send both lists again, until
+        check is null and start_with names the topic to begin with. A mastered topic
+        counts as proof that the learner knows its prerequisites too, unless one of
+        them, at any depth, is in failed_topics; the other topic routes do not assume
+        this. known_topics lists what counts as known, and can be sent as mastered_topics
+        to the other routes. failed_topics can have as many topics as the larger of
+        MAX_FAILED_TOPICS and MAX_MASTERED_TOPICS. No model is called and the service
+        stores nothing about the learner. An Idempotency-Key header has no effect.
+        Verified mode requires the graph:read scope.
+      operationId: getTopicToCheck
+      parameters:
+      - description: Failed topics and optional mastered topics
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/domain.TopicCheckRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          headers:
+            X-RateLimit-Limit:
+              description: Maximum requests per IP window
+              type: integer
+            X-RateLimit-Remaining:
+              description: Requests remaining in the IP window
+              type: integer
+            X-RateLimit-Reset:
+              description: Seconds until the IP window resets
+              type: integer
+            X-Request-ID:
+              description: Resolved request correlation identifier
+              type: string
+          schema:
+            $ref: '#/definitions/domain.TopicCheckResponse'
+        "400":
+          description: Invalid request, or a topic in both lists
+          headers:
+            X-RateLimit-Limit:
+              description: Maximum requests per IP window
+              type: integer
+            X-RateLimit-Remaining:
+              description: Requests remaining in the IP window
+              type: integer
+            X-RateLimit-Reset:
+              description: Seconds until the IP window resets
+              type: integer
+            X-Request-ID:
+              description: Resolved request correlation identifier
+              type: string
+          schema:
+            $ref: '#/definitions/domain.ErrorResponse'
+        "401":
+          description: Missing or invalid credentials
+          headers:
+            WWW-Authenticate:
+              description: Bearer challenge in verified mode
+              type: string
+            X-Request-ID:
+              description: Resolved request correlation identifier
+              type: string
+          schema:
+            $ref: '#/definitions/domain.ErrorResponse'
+        "403":
+          description: Verified access token lacks graph:read
+          headers:
+            WWW-Authenticate:
+              description: Bearer challenge in verified mode
+              type: string
+            X-Request-ID:
+              description: Resolved request correlation identifier
+              type: string
+          schema:
+            $ref: '#/definitions/domain.ErrorResponse'
+        "408":
+          description: Request not read within the 10 s read timeout, or canceled
+            by the client
+          headers:
+            X-RateLimit-Limit:
+              description: Maximum requests per IP window
+              type: integer
+            X-RateLimit-Remaining:
+              description: Requests remaining in the IP window
+              type: integer
+            X-RateLimit-Reset:
+              description: Seconds until the IP window resets
+              type: integer
+            X-Request-ID:
+              description: Resolved request correlation identifier
+              type: string
+          schema:
+            $ref: '#/definitions/domain.ErrorResponse'
+        "413":
+          description: Request Entity Too Large
+          headers:
+            X-RateLimit-Limit:
+              description: Maximum requests per IP window
+              type: integer
+            X-RateLimit-Remaining:
+              description: Requests remaining in the IP window
+              type: integer
+            X-RateLimit-Reset:
+              description: Seconds until the IP window resets
+              type: integer
+            X-Request-ID:
+              description: Resolved request correlation identifier
+              type: string
+          schema:
+            $ref: '#/definitions/domain.ErrorResponse'
+        "415":
+          description: Unsupported Media Type
+          headers:
+            X-RateLimit-Limit:
+              description: Maximum requests per IP window
+              type: integer
+            X-RateLimit-Remaining:
+              description: Requests remaining in the IP window
+              type: integer
+            X-RateLimit-Reset:
+              description: Seconds until the IP window resets
+              type: integer
+            X-Request-ID:
+              description: Resolved request correlation identifier
+              type: string
+          schema:
+            $ref: '#/definitions/domain.ErrorResponse'
+        "422":
+          description: Unknown curriculum topic
+          headers:
+            X-RateLimit-Limit:
+              description: Maximum requests per IP window
+              type: integer
+            X-RateLimit-Remaining:
+              description: Requests remaining in the IP window
+              type: integer
+            X-RateLimit-Reset:
+              description: Seconds until the IP window resets
+              type: integer
+            X-Request-ID:
+              description: Resolved request correlation identifier
+              type: string
+          schema:
+            $ref: '#/definitions/domain.ErrorResponse'
+        "429":
+          description: IP or tenant rate limit exceeded
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying
+              type: integer
+            X-RateLimit-Limit:
+              description: Maximum requests per IP window
+              type: integer
+            X-RateLimit-Remaining:
+              description: Requests remaining in the IP window
+              type: integer
+            X-RateLimit-Reset:
+              description: Seconds until the IP window resets
+              type: integer
+            X-Request-ID:
+              description: Resolved request correlation identifier
+              type: string
+          schema:
+            $ref: '#/definitions/domain.ErrorResponse'
+        "431":
+          description: Request headers exceed the server limit
+          headers:
+            X-RateLimit-Limit:
+              description: Maximum requests per IP window
+              type: integer
+            X-RateLimit-Remaining:
+              description: Requests remaining in the IP window
+              type: integer
+            X-RateLimit-Reset:
+              description: Seconds until the IP window resets
+              type: integer
+            X-Request-ID:
+              description: Resolved request correlation identifier
+              type: string
+          schema:
+            $ref: '#/definitions/domain.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          headers:
+            X-Request-ID:
+              description: Resolved request correlation identifier
+              type: string
+          schema:
+            $ref: '#/definitions/domain.ErrorResponse'
+        "503":
+          description: Shared storage or access token keys unavailable, too many large
+            answers open, or server shutdown
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying
+              type: integer
+            X-RateLimit-Limit:
+              description: Maximum requests per IP window
+              type: integer
+            X-RateLimit-Remaining:
+              description: Requests remaining in the IP window
+              type: integer
+            X-RateLimit-Reset:
+              description: Seconds until the IP window resets
+              type: integer
+            X-Request-ID:
+              description: Resolved request correlation identifier
+              type: string
+          schema:
+            $ref: '#/definitions/domain.ErrorResponse'
+      security:
+      - InternalToken: []
+      - BearerAuth: []
+      summary: Find the missing prerequisite of a failed topic, one check at a time
       tags:
       - Curriculum
   /api/v1/topics/next:

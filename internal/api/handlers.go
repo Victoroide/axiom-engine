@@ -28,7 +28,8 @@ type Handler struct {
 	timeout     time.Duration
 	maxTopics   int
 	maxMastered int
-	// maxStudyTargets limits the targets of a study order.
+	// maxStudyTargets limits the targets of a study order and the failed topics
+	// of a topic check.
 	maxStudyTargets int
 	logger          *slog.Logger
 }
@@ -51,6 +52,7 @@ func (h *Handler) RegisterRoutes(app *fiber.App, replay fiber.Handler) {
 	v1.Get("/topics/:topic/path", h.handleTopicPath).Name("graph:read/path")
 	v1.Post("/topics/next", h.handleNextTopics).Name("graph:read/next-topics")
 	v1.Post("/topics/order", h.handleStudyOrder).Name("graph:read/study-order")
+	v1.Post("/topics/check", h.handleTopicCheck).Name("graph:read/topic-check")
 	v1.Post("/adaptive-plan/stream", h.handlePlanStream).Name("plan:generate/stream")
 	v1.Get("/tutor/student/:student_id/cognitive-graph", h.handleCognitiveGraph).Name("graph:read/cognitive-graph")
 }

@@ -40,6 +40,8 @@ const (
 	nextBody  = `{"mastered_topics":["Variables","Objects","Classes"],"target_topics":["Design Patterns"]}`
 	orderPath = "/api/v1/topics/order"
 	orderBody = `{"target_topics":["Design Patterns"],"mastered_topics":["Variables","Objects","Classes"]}`
+	checkPath = "/api/v1/topics/check"
+	checkBody = `{"failed_topics":["Design Patterns"],"mastered_topics":["Classes"]}`
 	validBody = `{"student_id":"student-42","course_id":"cs101","failed_topics":["Recursion"],"vark_profile":"visual"}`
 )
 
@@ -245,6 +247,15 @@ func TestSwaggerResponses(t *testing.T) {
 		{name: "study order unsupported media", method: http.MethodPost, path: orderPath, body: orderBody, status: 415, code: "unsupported_media_type", prepare: func(r *http.Request) { r.Header.Set("Content-Type", "text/plain") }},
 		{name: "study order unknown topic", method: http.MethodPost, path: orderPath, body: `{"target_topics":["Unknown"]}`, status: 422, code: "validation_error"},
 		{name: "study order rate limited", method: http.MethodPost, path: orderPath, body: orderBody, status: 429, code: "rate_limit_exceeded", configure: func(c *config.Config) { c.RateLimitMax = 1 }, prime: true},
+		{name: "topic check success", method: http.MethodPost, path: checkPath, body: checkBody, status: 200},
+		{name: "topic check gap found", method: http.MethodPost, path: checkPath, body: `{"failed_topics":["Variables"]}`, status: 200},
+		{name: "topic check invalid body", method: http.MethodPost, path: checkPath, body: `{`, status: 400, code: "invalid_request_body"},
+		{name: "topic check without a failed topic", method: http.MethodPost, path: checkPath, body: `{}`, status: 400, code: "validation_error"},
+		{name: "topic check with a topic in both lists", method: http.MethodPost, path: checkPath, body: `{"failed_topics":["Recursion"],"mastered_topics":["Recursion"]}`, status: 400, code: "validation_error"},
+		{name: "topic check unauthorized", method: http.MethodPost, path: checkPath, body: checkBody, status: 401, code: "unauthorized", prepare: func(r *http.Request) { r.Header.Del("X-Internal-Token") }},
+		{name: "topic check unsupported media", method: http.MethodPost, path: checkPath, body: checkBody, status: 415, code: "unsupported_media_type", prepare: func(r *http.Request) { r.Header.Set("Content-Type", "text/plain") }},
+		{name: "topic check unknown topic", method: http.MethodPost, path: checkPath, body: `{"failed_topics":["Unknown"]}`, status: 422, code: "validation_error"},
+		{name: "topic check rate limited", method: http.MethodPost, path: checkPath, body: checkBody, status: 429, code: "rate_limit_exceeded", configure: func(c *config.Config) { c.RateLimitMax = 1 }, prime: true},
 		{name: "health", method: http.MethodGet, path: "/health", status: 200},
 		{name: "liveness", method: http.MethodGet, path: "/livez", status: 200},
 		{name: "readiness", method: http.MethodGet, path: "/readyz", status: 200},
@@ -472,6 +483,7 @@ func TestSwaggerRecoveredPanic(t *testing.T) {
 		{http.MethodPost, planPath},
 		{http.MethodPost, nextPath},
 		{http.MethodPost, orderPath},
+		{http.MethodPost, checkPath},
 		{http.MethodGet, graphPath},
 		{http.MethodGet, "/api/v1/topics"},
 		{http.MethodGet, "/api/v1/topics/Recursion/path"},
