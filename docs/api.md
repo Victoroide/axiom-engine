@@ -147,7 +147,7 @@ Unknown topic values echoed in validation error details follow bounded quoting r
 | `409 Conflict` | `idempotency_key_in_progress` | Concurrent request with the same `Idempotency-Key` is in progress |
 | `413 Payload Too Large` | `payload_too_large` | Inbound request body exceeds the 64 KiB (65,536 bytes) limit |
 | `415 Unsupported Media Type` | `unsupported_media_type` | Missing, malformed, unsupported charset, or non-JSON `Content-Type` on a JSON request route |
-| `422 Unprocessable Entity` | `curriculum_context_too_large` | Complete neighborhood or prerequisite order exceeds an edge, entry, per-topic byte, or request byte limit |
+| `422 Unprocessable Entity` | `curriculum_context_too_large` | The plan exceeds an edge, byte or call limit, also after [long topics](configuration.md#long-topics) are divided |
 | `422 Unprocessable Entity` | `idempotency_key_mismatch` | Same `Idempotency-Key` reused with a different request body fingerprint |
 | `422 Unprocessable Entity` | `validation_error` | Unknown topic in `failed_topics`, `mastered_topics`, `target_topics`, `topics`, `mastered`, `target_topic`, or `/api/v1/topics/{topic}/path` |
 | `429 Too Many Requests` | `rate_limit_exceeded` | Client IP budget or enabled tenant budget is exhausted |
@@ -167,7 +167,7 @@ Unknown topic values echoed in validation error details follow bounded quoting r
 - **408 `request_timeout`**: details `Request Timeout` (10 s read deadline exceeded) or `request canceled` (client canceled the request); no `Retry-After`.
 - **409 `idempotency_key_in_progress`**: details `request with this Idempotency-Key is still in progress`; `Retry-After: 1`.
 - **415 `unsupported_media_type`**: details `Content-Type must be application/json`; no `Retry-After`.
-- **422 `curriculum_context_too_large`**: details `curriculum context exceeds the prompt budget`; no `Retry-After`.
+- **422 `curriculum_context_too_large`**: details `curriculum context exceeds the prompt budget; send fewer failed_topics, or mastered_topics that the learner already knows`; no `Retry-After`.
 - **422 `idempotency_key_mismatch`**: details `Idempotency-Key was used with a different request body`; no `Retry-After`.
 - **429 `rate_limit_exceeded`**: details `too many requests`; `Retry-After` in whole seconds.
 - **500 `internal_error`**: details `Internal Server Error` (route error or recovered route panic) or `reasoning failed` (pipeline failure or recovered planner panic); no `Retry-After`.
@@ -304,7 +304,7 @@ Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-respo
 - **422 Unprocessable Entity**:
   - `validation_error`: Unknown topic in `failed_topics` or `mastered_topics`.
   - `idempotency_key_mismatch`: `Idempotency-Key` reused with a different request body.
-  - `curriculum_context_too_large`: `{"error":"curriculum_context_too_large","details":"curriculum context exceeds the prompt budget"}` before any topic is dispatched (see [Curriculum prompt budget](configuration.md#curriculum-prompt-budget)).
+  - `curriculum_context_too_large`: `{"error":"curriculum_context_too_large","details":"curriculum context exceeds the prompt budget; send fewer failed_topics, or mastered_topics that the learner already knows"}` before any topic is dispatched (see [Curriculum prompt budget](configuration.md#curriculum-prompt-budget)).
 - **502 Bad Gateway**: `model returned no usable item` when the reply is unfinished, cannot be parsed or omits a requested topic; `upstream reasoning failed` for other model provider failures.
 - **503 Service Unavailable**: Shared rate-limit or idempotency storage unavailable (`Retry-After: 1`), access token keys unavailable (`Retry-After` from 1 to 30), circuit breaker open (`Retry-After: 15`, or `1` while half-open probes are in flight), concurrency limit reached (`Retry-After: 1`), upstream throttling (`Retry-After: 5`), or server shutdown (`Retry-After: 1`).
 - **504 Gateway Timeout**: Pipeline execution exceeded `REQUEST_TIMEOUT` or `LLM_TIMEOUT`.
@@ -482,7 +482,7 @@ Emitted as each topic completes downstream generation. Completion order reflects
 
 - `topic`: Canonical topic name string.
 - `index`: Zero-based index of the topic's first occurrence in `failed_topics` after canonical comparison.
-- `items_generated`: Count of study items generated for this topic (`0` if topic generation failed).
+- `items_generated`: Count of study items generated for this topic (`0` if topic generation failed). A [long topic](configuration.md#long-topics) has several model calls but one event, with the sum.
 
 ```text
 event: topic
@@ -961,7 +961,7 @@ A topic in both lists returns 400. The body limit of 64 KiB applies to both list
 #### After the gap is found
 
 - `start_with` is only the first topic to study. The study order with `known_topics` as `mastered_topics` lists everything that is left.
-- For an [adaptive plan](#post-apiv1adaptive-plan), send only the topics that the learner failed at the start as `failed_topics`, and `known_topics` as `mastered_topics`. The failed checks are prerequisites of these topics, so the plan has them anyway. Sending them too gives the same topics, but costs one model call for each, and a plan accepts at most `MAX_FAILED_TOPICS`.
+- For an [adaptive plan](#post-apiv1adaptive-plan), send only the topics that the learner failed at the start as `failed_topics`, and `known_topics` as `mastered_topics`. The failed checks are prerequisites of these topics, so the plan has them anyway. Sending them too gives the same topics, but costs at least one model call for each, and a plan accepts at most `MAX_FAILED_TOPICS`.
 - To look for the next gap once the learner has learned `start_with`, move it from `failed_topics` to `mastered_topics` and ask again.
 - If the learner later fails a topic of `known_topics`, an earlier check was misleading. Add the topic to `failed_topics`, remove it from `mastered_topics` if it is there, because a topic in both lists returns 400, and ask again. The search then goes on below it.
 

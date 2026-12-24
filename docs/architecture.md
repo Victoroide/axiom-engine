@@ -125,7 +125,7 @@ sequenceDiagram
 
 1. **Request binding and validation**: The handler decodes the JSON body, and `internal/service/validation.go` applies the [validation rules](api.md#validation-rules). They cover the topic counts against `MAX_FAILED_TOPICS` and `MAX_MASTERED_TOPICS`, the optional `vark_profile` (`visual`, `auditory`, `read_write`, `kinesthetic`) and the identifier format. A topic in both `failed_topics` and `mastered_topics` rejects the request with HTTP 400 `validation_error`.
 2. **Topic existence verification**: The service checks every topic in `failed_topics` and `mastered_topics` against the in-memory graph (`internal/service/validation.go`). If a topic is absent, execution stops and the response is HTTP 422 `validation_error` with the list of unknown topics.
-3. **Curriculum preparation**: The service extracts one depth-two bidirectional neighborhood for all failed topics, including edges that touch depth-two nodes. It computes each topic's full prerequisite chain in post-order and removes mastered entries from the order sent upstream. Before it starts any call, it checks the [curriculum prompt budget](configuration.md#curriculum-prompt-budget) across all prepared topic inputs.
+3. **Curriculum preparation**: The service extracts one depth-two bidirectional neighborhood for all failed topics, including edges that touch depth-two nodes. It computes each topic's full prerequisite chain in post-order and removes mastered entries from the order sent upstream. A topic that does not fit into one call is [divided into several](configuration.md#long-topics). Before it starts any call, the service checks the [curriculum prompt budget](configuration.md#curriculum-prompt-budget) across all prepared inputs.
 4. **Parallel topic fan-out**: An `errgroup.Group` starts one goroutine for each failed topic, at most `LLM_MAX_CONCURRENCY` at once (`internal/service/reasoning.go`). Until the [circuit breaker](#circuit-breaker-settings) is closed, the topics run one after the other instead. Each topic runs these steps in order:
    1. Acquire a permit from the process-wide weighted semaphore (`LLM_MAX_CONCURRENCY`) within `LLM_QUEUE_TIMEOUT`. If the wait expires, the topic fails. See [Queue Saturation](operations.md#queue-saturation).
    2. Check the shared circuit breaker before dispatch.
@@ -174,7 +174,7 @@ See [LLM output handling](../SECURITY.md#llm-output-handling) for the trust boun
 
 Upstream model inference isolates learner identity from prompt construction. When `ReasoningService` runs the per-topic fan-out, `TopicRequest` gives the BAML adapter and the model provider four inputs:
 
-- `graph_context`: the shared neighborhood triples (`GraphTuple[]`) around all failed topics.
+- `graph_context`: the shared neighborhood triples (`GraphTuple[]`) around all failed topics. A call of a divided topic has only the relations that it needs.
 - `target_topic`: the failed concept being evaluated.
 - `prerequisite_order`: the topological prerequisite order from the knowledge graph, without mastered concepts.
 - `vark_profile`: the requested form of the links (`visual`, `auditory`, `read_write`, or `kinesthetic`), empty if the request has none. The prompt then lists all twelve resource types.
@@ -195,7 +195,7 @@ Defaults and bounds of each setting are in [Configuration](configuration.md#envi
 | LLM concurrency bound | `LLM_MAX_CONCURRENCY` | Process-local weighted semaphore that bounds in-flight planner calls across HTTP requests or MCP tool calls in that process. |
 | LLM queue timeout | `LLM_QUEUE_TIMEOUT` | Maximum wait for a concurrency permit before the breaker check. See [Queue Saturation](operations.md#queue-saturation). |
 | LLM timeout | `LLM_TIMEOUT` | Bounds the wait for an individual planner result. Must fit within `REQUEST_TIMEOUT`. See [Timeouts](#timeouts). |
-| Max failed topics | `MAX_FAILED_TOPICS` | Bounds the topics of one plan, each with its own model call. Exceeding it returns 400 `validation_error`. |
+| Max failed topics | `MAX_FAILED_TOPICS` | Bounds the topics of one plan, and its model calls without second tries. More topics return 400 `validation_error`, more calls 422 `curriculum_context_too_large`. |
 | Max mastered topics | `MAX_MASTERED_TOPICS` | Bounds accepted learner history topics. The targets of a study order and the failed topics of a topic check call no model, so the larger of this limit and `MAX_FAILED_TOPICS` bounds them. Exceeding it returns 400 `validation_error`. |
 | Rate limiting | `RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW`, `REDIS_URL` | Sliding-window IP limiter on `/api/v1`, after authentication. Exceeding it returns 429 `rate_limit_exceeded`. See [Rate Limiting](api.md#rate-limiting). |
 | Request body limit | fixed, 64 KiB (65,536 bytes) | Fiber application body limit. Exceeding it returns 413 `payload_too_large`. |
@@ -248,11 +248,11 @@ For other providers these settings are ignored, and the client configures no ret
 
 The service itself repeats a model call in one case only: the model wrote a reply, and it cannot be used. That is a reply that is not the requested JSON, one cut at `LLM_MAX_OUTPUT_TOKENS`, or one without an item for its topic. All of these must be true:
 
-- The topic has had only one call, and the plan has second tries left (`LLM_MAX_RETRIES_PER_PLAN`).
+- The call was no second try itself, and the plan has second tries left (`LLM_MAX_RETRIES_PER_PLAN`).
 - `REQUEST_TIMEOUT` leaves at least as much time as the first call took.
 - The request is still active, the circuit breaker is closed, and a concurrency permit is free. A second try does not wait in the queue.
 
-If the first reply has items but none for its topic, the service keeps them and asks only for what is missing: the topic and the prerequisites without an item. Otherwise it sends the same request again. All checks of a plan run on both replies together.
+If the first reply has items but none for its topic, the service keeps them and asks only for what is missing: the topic and the prerequisites without an item. Of a [divided topic](configuration.md#long-topics), only the call with the nearest prerequisites must explain the topic; each other call needs an item for at least one of its prerequisites. Otherwise it sends the same request again. All checks of a plan run on both replies together.
 
 Every other failure ends the plan as before: a reply without text or stopped by a filter, which can be a refusal, a rejected request, throttling, a connection error, a timeout and a panic. A refusal written as ordinary text looks like any other reply that cannot be read, so it gets a second try. If the second call fails too, its error decides the response. If `REQUEST_TIMEOUT` ends it, the response is HTTP 504, and the breaker does not count the call.
 
@@ -315,7 +315,7 @@ The service exposes these Prometheus metrics:
 - `axiom_plan_prompt_budget_rejections_total`: Counter of plan requests rejected before dispatch for exceeding the curriculum prompt budget. It has no labels.
 - `axiom_circuit_breaker_state`: Gauge function, evaluated on each scrape, that returns the circuit breaker state: `0` (closed), `1` (half-open), `2` (open).
 - `axiom_plan_items_dropped_total{reason}`: Counter of plan items removed during pipeline processing. The fixed `reason` labels are:
-  - `duplicate`: removed during merge deduplication.
+  - `duplicate`: removed during merge deduplication. Each call of a [long topic](configuration.md#long-topics) can explain the topic again, so these are no sign of a problem.
   - `validation`: removed because the topic is unknown to the graph, outside the requested prerequisite closure, or matches a mastered topic.
 - `axiom_plan_resources_dropped_total`: Counter of recommended study resources removed by output policy validation.
 - `axiom_plan_prerequisites_missing_total`: Counter of prerequisites that were requested from the model and have no item in the returned plan. Each distinct prerequisite counts once per plan.

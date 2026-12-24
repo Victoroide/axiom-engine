@@ -163,7 +163,7 @@ LLM_BASE_URL=http://host.docker.internal:11434/v1
 
 For another OpenAI-compatible server, use `host.docker.internal` and that server's port in `LLM_BASE_URL`, and follow [Generic OpenAI-compatible endpoints](#generic-openai-compatible-endpoints) for the other settings. Then review these settings for a local model:
 
-- `LLM_TIMEOUT`: raise it above the time of the slowest answer. The first answer includes loading the model, so it takes longer than later ones. A request that exceeds `LLM_TIMEOUT` returns HTTP 504 `gateway_timeout`. A slow model can have more than five minutes, for example `LLM_TIMEOUT=10m` with `REQUEST_TIMEOUT=10m20s`. A proxy between the service and Ollama must then wait at least as long.
+- `LLM_TIMEOUT`: raise it above the time of the slowest answer. The first answer includes loading the model, so it takes longer than later ones. A [long topic](configuration.md#long-topics) sends two to four calls at once: if Ollama answers them one after the other, the timeout must cover all of them. A request that exceeds `LLM_TIMEOUT` returns HTTP 504 `gateway_timeout`. A slow model can have more than five minutes, for example `LLM_TIMEOUT=10m` with `REQUEST_TIMEOUT=10m20s`. A proxy between the service and Ollama must then wait at least as long.
 - `REQUEST_TIMEOUT`: raise it with `LLM_TIMEOUT`, because it must be at least `LLM_TIMEOUT`. For example, a first answer of 17 seconds needs `LLM_TIMEOUT=30s` and `REQUEST_TIMEOUT=35s`.
 - `SHUTDOWN_TIMEOUT`: leave it unset. Its default rises with `REQUEST_TIMEOUT`, and a lower value cuts plans that still run. Raise `stop_grace_period` in `docker-compose.yml` instead, in this example to `45s`, or Compose can kill the container during the drain. See [Graceful shutdown](#graceful-shutdown).
 - `LLM_MAX_CONCURRENCY`: leave it at its default. Ollama queues requests itself, and a topic that waits in that queue uses up `LLM_TIMEOUT`.
@@ -201,7 +201,7 @@ When using non-Bedrock providers, AWS credentials, regions, and SDK retry option
 
 These steps use [Docker Compose](#docker-compose) with a token in `.env`.
 
-1. Choose the curriculum. The image has one with 130 topics: set `GRAPH_FILE` in `.env` to the path under [Choosing a curriculum](#choosing-a-curriculum). For a learner without mastered topics, 17 of its topics return HTTP 422 until you raise `LLM_MAX_PREREQUISITES` to `24` ([Effect of the default limits](configuration.md#effect-of-the-default-limits)). With Ollama and its default context of 4,096 tokens, 48 do. There also load a context of 8,192 tokens and set `LLM_OLLAMA_CONTEXT_TOKENS=8192`.
+1. Choose the curriculum. The image has one with 130 topics: set `GRAPH_FILE` in `.env` to the path under [Choosing a curriculum](#choosing-a-curriculum). 17 of its topics need two to four model calls for a learner without mastered topics ([Effect of the default limits](configuration.md#effect-of-the-default-limits)). With Ollama and its default context of 4,096 tokens, some shorter topics are divided too.
 
 2. For your own curriculum, write a [curriculum file](knowledge-graph.md#graph_file-format-and-validation) and mount its directory in `docker-compose.override.yml`. Here `/srv/axiom/graphs` holds the file `course.json`:
 
