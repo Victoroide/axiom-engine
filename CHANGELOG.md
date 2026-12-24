@@ -10,6 +10,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - In `mcp-http`, large requests that wait for their turn now count toward the 64 MiB of request bodies that one caller can have at the same time, and toward the 128 MiB of all callers together. Before, only bodies that were still arriving counted. A caller that has no other body there is always admitted. A further request gets HTTP 503 `service_unavailable` with `Retry-After: 1`, as before. See [Limits](docs/mcp.md#limits).
 - With `SWAGGER_ENABLED=true`, all requests for a file of the API reference page share one copy of it in memory. Before, the service copied the file for each request. The answers are the same.
+- With `HTTP_LISTENER=net-http`, a client that reads a large answer slowly over HTTP/1.1 costs less processor time.
 
 ## [0.9.1] - 2026-12-23
 

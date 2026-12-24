@@ -217,12 +217,17 @@ func (h *httpBridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			fctx.SetUserValue(credentialTrailerKey{}, true)
 			defer fctx.RemoveUserValue(credentialTrailerKey{})
 		}
+		stop := func() {}
 		if r.ProtoMajor == 1 {
-			ctx, stop := socket.watchHTTP1Peer(r.Context())
+			exchange.peer.incoming, stop = socket.watchHTTP1Peer(r.Context())
 			defer stop()
-			exchange.peer.incoming = ctx
 		}
 		h.dispatch(fctx)
+		if fctx.Response.BodyStream() == nil {
+			// The answer is complete, so no work is left that a client which leaves
+			// could end. The client can take long to read it.
+			stop()
+		}
 	}
 	writeHTTPResponse(w, r.Method, &fctx.Response, exchange.buffer[:])
 	if r.ProtoMajor == 1 && errors.Is(err, fasthttp.ErrBodyTooLarge) {
