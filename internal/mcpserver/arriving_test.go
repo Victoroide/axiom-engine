@@ -168,6 +168,8 @@ func TestRemoteHandlerCountsOnlyArrivingBodies(t *testing.T) {
 // caller open as may arrive at the same time. The next one is refused, and only
 // for this caller.
 func TestRemoteHandlerCountsBodiesOfOpenRequests(t *testing.T) {
+	// The test computes on a clock of its own, so it shares the processors.
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		probe := &decodingProbe{open: make(chan struct{})}
 		proceed := sync.OnceFunc(func() { close(probe.open) })
@@ -225,6 +227,8 @@ func (w slowReader) Write(p []byte) (int, error) {
 // caller than may arrive at the same time. No answer is taken, and the library
 // keeps each body until then.
 func TestRemoteHandlerCountsBodiesUntilTheAnswer(t *testing.T) {
+	// The test computes on a clock of its own, so it shares the processors.
+	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		h := largeBodyHandlerFor(t, &countingPlanner{}, nil, func(*http.Request) string { return "caller" })
 		size := largeOrder(t).ContentLength

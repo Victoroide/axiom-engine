@@ -52,22 +52,14 @@ func TestHandlersAcceptEveryTopicTheSettingsAllow(t *testing.T) {
 		{"raised limits", 10, 2672},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			cfg := streamableConfig(t)
 			cfg.MaxFailedTopics, cfg.Mastery.MaxTopics = tc.failed, tc.mastered
 			// Only the sizes count here, so a slow machine must not reach a time limit.
 			cfg.RequestTimeout, cfg.WriteTimeout = time.Hour, 2*time.Hour
 			g, names := graphOfLongestNames(t, tc.failed+tc.mastered, 2*tc.mastered)
-			remote, err := NewRemoteHandler(cfg, graph.StaticCurriculum(g), &countingPlanner{}, streamableLogger(), "test-version", RemoteOptions{Gate: &recordingGate{}})
-			if err != nil {
-				t.Fatal(err)
-			}
 			failed, mastered, id := names[:tc.failed], names[tc.failed:tc.failed+tc.mastered], strings.Repeat("x", 128)
-			for transport, h := range map[string]http.Handler{
-				"remote":     remote,
-				"in process": NewStreamableHTTPHandler(cfg, g, &countingPlanner{}, streamableLogger(), "test-version", true),
-			} {
-				srv := httptest.NewServer(h)
-				t.Cleanup(srv.Close)
+			for _, transport := range []string{"remote", "in process"} {
 				short := names[tc.failed+tc.mastered:]
 				for tool, args := range map[string]any{
 					"generate_study_plan": PlanInput{FailedTopics: failed, MasteredTopics: mastered, VARKProfile: "read_write", StudentID: id, CourseID: id},
@@ -77,6 +69,17 @@ func TestHandlersAcceptEveryTopicTheSettingsAllow(t *testing.T) {
 					"get_topic_to_check":  TopicCheckInput{FailedTopics: short[:tc.mastered], MasteredTopics: short[tc.mastered:]},
 				} {
 					t.Run(transport+"/"+tool, func(t *testing.T) {
+						t.Parallel()
+						// A handler limits the large bodies that it decodes at the same time, so each request gets its own.
+						h := NewStreamableHTTPHandler(cfg, g, &countingPlanner{}, streamableLogger(), "test-version", true)
+						if transport == "remote" {
+							var err error
+							if h, err = NewRemoteHandler(cfg, graph.StaticCurriculum(g), &countingPlanner{}, streamableLogger(), "test-version", RemoteOptions{Gate: &recordingGate{}}); err != nil {
+								t.Fatal(err)
+							}
+						}
+						srv := httptest.NewServer(h)
+						t.Cleanup(srv.Close)
 						data, err := json.Marshal(args)
 						if err != nil {
 							t.Fatal(err)
