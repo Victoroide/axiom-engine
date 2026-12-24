@@ -12,7 +12,7 @@ func TestAdapterSendsOptionsThatModelsAccept(t *testing.T) {
 		openAI         = `{"max_completion_tokens":2048}`
 		anthropic      = `{"max_tokens":2048}`
 		compatible     = `{"max_tokens":2048,"temperature":0.1}`
-		google         = `{"generationConfig":{"maxOutputTokens":2048,"temperature":0.1}}`
+		google         = `{"generationConfig":{"maxOutputTokens":2048}}`
 		currentBedrock = `{"additionalModelRequestFields":{},"inferenceConfig":{"maxTokens":2048}}`
 		bedrock        = `{"additionalModelRequestFields":{},"inferenceConfig":{"maxTokens":2048,"temperature":0.1}}`
 	)

@@ -207,7 +207,8 @@ func (f *providerFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Req
 }
 
 // refusedOption reports an option that current OpenAI and Anthropic models
-// answer with HTTP 400. Anthropic models have the same rule on Bedrock.
+// answer with HTTP 400. Anthropic models have the same rule on Bedrock, and
+// later Gemini models can refuse a temperature.
 func refusedOption(provider string, body []byte) bool {
 	var request struct {
 		MaxTokens       any `json:"max_tokens"`
@@ -215,11 +216,15 @@ func refusedOption(provider string, body []byte) bool {
 		InferenceConfig struct {
 			Temperature any `json:"temperature"`
 		} `json:"inferenceConfig"`
+		GenerationConfig struct {
+			Temperature any `json:"temperature"`
+		} `json:"generationConfig"`
 	}
 	if json.Unmarshal(body, &request) != nil {
 		return true
 	}
-	return provider == "openai" && request.MaxTokens != nil || request.Temperature != nil || request.InferenceConfig.Temperature != nil
+	return provider == "openai" && request.MaxTokens != nil || request.Temperature != nil ||
+		request.InferenceConfig.Temperature != nil || request.GenerationConfig.Temperature != nil
 }
 
 func (f *providerFixture) reply(w http.ResponseWriter, r *http.Request, mode string, body []byte) {

@@ -94,11 +94,11 @@ Every request limits the reply to `LLM_MAX_OUTPUT_TOKENS`. How it does so, and w
 |---|---|---|
 | `anthropic` | `max_tokens` | not sent |
 | `aws-bedrock` | `maxTokens` | `0.1`, not sent to Claude and OpenAI GPT models, except `gpt-oss` |
-| `google-ai` | `maxOutputTokens` | `0.1`, which Gemini 3.6 Flash and newer ignore |
+| `google-ai` | `maxOutputTokens` | not sent |
 | `ollama`, `openai-generic` | `max_tokens` | `0.1` |
 | `openai` | `max_completion_tokens` | not sent |
 
-- Claude 4.7 and later answer a `temperature` of `0.1` with HTTP 400. OpenAI reasoning models can do the same for `temperature` and for `max_tokens`. Without `temperature` the default of the model applies, and replies to the same request can vary more.
+- Claude 4.7 and later answer a `temperature` of `0.1` with HTTP 400. OpenAI reasoning models can do the same for `temperature` and for `max_tokens`, and later Gemini models for `temperature`. Without `temperature` the default of the model applies, and replies to the same request can vary more.
 - An OpenAI-compatible server behind `openai` must know `max_completion_tokens` and end a complete reply with the finish reason `stop`. If it does not, use `openai-generic` and move the key from `OPENAI_API_KEY` to `LLM_API_KEY`. If a server behind `openai-generic` refuses `max_tokens` or `temperature`, because it passes them on to a model that reasons, use `openai` with `LLM_BASE_URL`.
 - On Bedrock, Claude and OpenAI GPT models are recognized by `anthropic.claude` or `openai.gpt-` in `LLM_MODEL`, also with a region prefix such as `us.` or in the ARN of an inference profile. With an ARN that does not name its model, such as that of an application inference profile or of provisioned throughput, `temperature` is sent and a current Claude or GPT model refuses the request. Use the model ID or the system inference profile instead.
 
@@ -305,12 +305,12 @@ The table shows separate escape-heavy fixtures at their accounted limits, with e
 
 | Provider and fixture selection | Accounted bytes | Rendered UTF-8 bytes | JSON payload bytes |
 |---|---:|---:|---:|
-| `anthropic`, `claude-haiku-4-5` | 16,384 | 12,539 | 15,668 |
-| `aws-bedrock`, `amazon.nova-micro-v1:0` | 16,384 | 12,539 | 15,714 |
-| `google-ai`, `gemini-2.5-flash` | 16,384 | 12,539 | 15,669 |
-| `ollama`, `mistral:v0.3` | 4,480 | 3,281 | 3,778 |
-| `openai`, `gpt-4.1-mini` | 16,384 | 12,539 | 15,677 |
-| `openai-generic`, `meta-llama/Llama-3.1-8B-Instruct` | 16,384 | 12,539 | 15,679 |
+| `anthropic`, `claude-haiku-4-5` | 16,384 | 12,618 | 15,748 |
+| `aws-bedrock`, `amazon.nova-micro-v1:0` | 16,384 | 12,618 | 15,794 |
+| `google-ai`, `gemini-2.5-flash` | 16,384 | 12,618 | 15,731 |
+| `ollama`, `mistral:v0.3` | 4,480 | 3,360 | 3,858 |
+| `openai`, `gpt-4.1-mini` | 16,384 | 12,618 | 15,755 |
+| `openai-generic`, `meta-llama/Llama-3.1-8B-Instruct` | 16,384 | 12,618 | 15,757 |
 
 ## Tracing
 
