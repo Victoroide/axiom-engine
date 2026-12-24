@@ -8,7 +8,7 @@ import (
 )
 
 const (
-	maxExplanationRunes   = 1000
+	maxExplanationRunes   = domain.MaxExplanationRunes
 	maxResourceTitleRunes = domain.MaxResourceTitleRunes
 )
 

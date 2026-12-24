@@ -7,10 +7,10 @@
       "readOnlyHint": false,
       "title": "Generate study plan"
     },
-    "description": "Generate a prerequisite-ordered study plan for curriculum topics a learner failed. Calls a language model and can take many seconds. Give the user the links of the plan too. Where resources_source is model, say that a model wrote them and nobody checked them.",
+    "description": "Generate a prerequisite-ordered study plan for curriculum topics a learner failed. Calls a language model and can take many seconds. Give the user the links of the plan too. Where resources_source is model, say that a model wrote them and nobody checked them. To explain a topic whose explanation_source is approved, give its explanation whole, as written or translated, never shortened.",
     "inputSchema": "sha256:c608168f8c664149aaf9ea1f4ed1a54e9f6e0c4c41d1138e925e17579a3afeee",
     "name": "generate_study_plan",
-    "outputSchema": "sha256:25e444d5b83ac8e02baf9b7878f21bc7a621ae1ba1b734fc42844bfd66afd4de",
+    "outputSchema": "sha256:508849c89b4b6328059091a30897ecc6b2c6966d771bc4833b17b8d3e93ea95f",
     "title": "Generate study plan"
   },
   "get_cognitive_graph": {
@@ -33,10 +33,10 @@
       "readOnlyHint": true,
       "title": "Get next topics"
     },
-    "description": "List topics that are not mastered and whose direct prerequisites are all mastered, with the links that the operator approved",
+    "description": "List topics that are not mastered and whose direct prerequisites are all mastered, with the explanations and links that the operator approved. To explain a topic that has such an explanation, give it whole, as written or translated, never shortened",
     "inputSchema": "sha256:e57438c0d727ab77afc1e3327b3968e69438e8cb9282bcc4edef157efa99ffb4",
     "name": "get_next_topics",
-    "outputSchema": "sha256:afa0559336e7bb2c024908bb522c4a89610cdf4bb78921adef6cecf5b6824507",
+    "outputSchema": "sha256:21feb8b64ceda4a8ce0543dd7040220b832df2bb1f24f68cc3dc39587f37d63e",
     "title": "Get next topics"
   },
   "get_study_order": {
@@ -46,10 +46,10 @@
       "readOnlyHint": true,
       "title": "Get study order"
     },
-    "description": "List the target topics and all their prerequisites that are not mastered, in study order, with the links that the operator approved",
+    "description": "List the target topics and all their prerequisites that are not mastered, in study order, with the explanations and links that the operator approved. To explain a topic that has such an explanation, give it whole, as written or translated, never shortened",
     "inputSchema": "sha256:542f686e057a797f61f7f187d883043695aae4741cf90e5251797210cdc913d5",
     "name": "get_study_order",
-    "outputSchema": "sha256:d60cd0f3c65e6a0145b17860e45275981b95f69270e94bf67e5fa2f4673d50b2",
+    "outputSchema": "sha256:1178a06bd9d1c65c7f7f43deb5d5ef9f02712c6c4b37e56b82e930d7e2ead95c",
     "title": "Get study order"
   },
   "get_topic_path": {

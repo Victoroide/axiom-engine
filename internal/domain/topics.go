@@ -7,11 +7,16 @@ type Topic struct {
 	Dependents    []string `json:"dependents" validate:"required" example:"Dynamic Programming,Merge Sort"`
 }
 
-// StudyTopic is a topic to study, with the links that the operator approved for it.
+// StudyTopic is a topic to study, with the explanation and the links that the
+// operator approved for it.
 type StudyTopic struct {
 	Name          string   `json:"name" validate:"required" example:"Recursion"`
 	Prerequisites []string `json:"prerequisites" validate:"required" example:"Functions"`
 	Dependents    []string `json:"dependents" validate:"required" example:"Dynamic Programming,Merge Sort"`
+
+	// Explanation is the text that the operator approved for the topic, as plain
+	// text. It is absent for a topic without one.
+	Explanation string `maxLength:"1000" json:"explanation,omitempty" jsonschema:"Text about the topic that the operator approved; absent if there is none" example:"Recursion solves a problem with a smaller copy of the same problem."`
 
 	// Resources holds at most three approved links of the topic, chosen as in a
 	// plan. Without a vark_profile in the request they are the first ones. It is

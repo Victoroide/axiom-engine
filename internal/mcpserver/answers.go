@@ -16,7 +16,8 @@ import (
 )
 
 // LargeAnswerBytes is the size from which an answer counts toward the limits of
-// OpenAnswers. A curriculum of a few hundred topics has only smaller ones.
+// OpenAnswers. A curriculum of a few hundred topics has larger ones only with long
+// approved explanations, names or links.
 const LargeAnswerBytes = 256 << 10
 
 // OpenAnswers limits the memory of large answers that their clients have not read

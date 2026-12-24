@@ -83,7 +83,7 @@ func newServer(cfg config.Config, curriculum *graph.Curriculum, planner service.
 		resourceLinks = service.NewResourceLinkChecker(cfg.ResourceLinks.Timeout, policy, recorder)
 	}
 	reasoning := service.NewReasoningServiceWithCurriculum(curriculum, planner, service.Options{Metrics: recorder, ResourceLinks: resourceLinks, ApprovedLinksOnly: cfg.ResourceLinks.ApprovedOnly, PromptBudget: cfg.PromptBudget, PreserveDisplayJoins: cfg.PreserveDisplayJoins, MaxMasteredTopics: cfg.Mastery.MaxTopics, LLMTimeout: cfg.LLMTimeout, MaxFailedTopics: cfg.MaxFailedTopics, MaxConcurrency: cfg.LLMMaxConcurrency, MaxRetriesPerPlan: cfg.LLMRetriesPerPlan, QueueTimeout: cfg.LLMQueueTimeout, Logger: logger})
-	plan := newTool("generate_study_plan", "Generate study plan", "Generate a prerequisite-ordered study plan for curriculum topics a learner failed. Calls a language model and can take many seconds. Give the user the links of the plan too. Where resources_source is model, say that a model wrote them and nobody checked them.", mcp.ToolAnnotations{DestructiveHint: boolHint(false), OpenWorldHint: boolHint(true)})
+	plan := newTool("generate_study_plan", "Generate study plan", "Generate a prerequisite-ordered study plan for curriculum topics a learner failed. Calls a language model and can take many seconds. Give the user the links of the plan too. Where resources_source is model, say that a model wrote them and nobody checked them. To explain a topic whose explanation_source is approved, give its explanation whole, as written or translated, never shortened.", mcp.ToolAnnotations{DestructiveHint: boolHint(false), OpenWorldHint: boolHint(true)})
 	plan.InputSchema = learningStyleSchema[PlanInput](plan.Name)
 	addTool(s, plan, func(ctx context.Context, _ *mcp.CallToolRequest, in PlanInput) (*mcp.CallToolResult, domain.PlanResponse, error) {
 		ctx, cancel := context.WithTimeout(ctx, cfg.RequestTimeout)
@@ -119,13 +119,13 @@ func newServer(cfg config.Config, curriculum *graph.Curriculum, planner service.
 		out, err := service.TopicPathContext(ctx, in.Topic, curriculum.Current().Graph())
 		return nil, out, toolError(ctx, err)
 	})
-	next := readOnlyTool("get_next_topics", "Get next topics", "List topics that are not mastered and whose direct prerequisites are all mastered, with the links that the operator approved")
+	next := readOnlyTool("get_next_topics", "Get next topics", "List topics that are not mastered and whose direct prerequisites are all mastered, with the explanations and links that the operator approved. To explain a topic that has such an explanation, give it whole, as written or translated, never shortened")
 	next.InputSchema = learningStyleSchema[NextTopicsInput](next.Name)
 	addTool(s, next, func(ctx context.Context, _ *mcp.CallToolRequest, in NextTopicsInput) (*mcp.CallToolResult, domain.NextTopicsResponse, error) {
 		out, err := service.NextTopicsContext(ctx, domain.NextTopicsRequest{MasteredTopics: in.MasteredTopics, TargetTopics: in.TargetTopics, Limit: in.Limit, VARKProfile: optional(in.VARKProfile)}, cfg.MaxFailedTopics, cfg.Mastery.MaxTopics, curriculum.Current().Graph())
 		return nil, out, toolError(ctx, err)
 	})
-	order := readOnlyTool("get_study_order", "Get study order", "List the target topics and all their prerequisites that are not mastered, in study order, with the links that the operator approved")
+	order := readOnlyTool("get_study_order", "Get study order", "List the target topics and all their prerequisites that are not mastered, in study order, with the explanations and links that the operator approved. To explain a topic that has such an explanation, give it whole, as written or translated, never shortened")
 	order.InputSchema = learningStyleSchema[StudyOrderInput](order.Name)
 	addTool(s, order, func(ctx context.Context, _ *mcp.CallToolRequest, in StudyOrderInput) (*mcp.CallToolResult, domain.StudyOrderResponse, error) {
 		out, err := service.StudyOrderContext(ctx, domain.StudyOrderRequest{TargetTopics: in.TargetTopics, MasteredTopics: in.MasteredTopics, VARKProfile: optional(in.VARKProfile)}, cfg.MaxStudyOrderTargets(), cfg.Mastery.MaxTopics, curriculum.Current().Graph())
