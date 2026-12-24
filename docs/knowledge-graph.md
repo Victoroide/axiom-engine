@@ -280,6 +280,17 @@ Example output for the embedded seed:
 - Each pair appears once, sorted by name, and the list ends after 100 pairs.
 - Startup and reload do not look for similar names.
 
+#### Reading the Relations
+
+Validation refuses a reversed relation only if it closes a cycle. Most do not, such as `Functions` needs `Recursion`: the file is valid, and learners get the topics in the wrong order. Somebody who knows the subject has to read the relations. With `jq`, the first command prints each one as a sentence, and the second draws them all as a Mermaid diagram. Without `jq`, ask whoever runs the service for the output.
+
+```sh
+jq -r '.[] | select(.subject) | if .relation == "is_a" then "\(.subject) is a kind of \(.object)" else "\(.subject) needs \(.object)" end' graph.json
+jq -r '[.[] | select(.subject)] | ([.[] | .subject, .object] | unique) as $n | "graph TD", ($n | to_entries[] | "  n\(.key)[\"\(.value | gsub("\"";"#quot;"))\"]"), (.[] | . as $t | "  n\($n | index($t.object)) --> n\($n | index($t.subject))")' graph.json
+```
+
+To see the picture, paste the output of the second command into a Markdown file or a comment on GitHub, between a line with ` ```mermaid ` and a line with ` ``` `. Each arrow leads from a topic to one that builds on it.
+
 ## Example Computer Science Curriculum
 
 The repository ships an optional larger curriculum in [examples/graphs/computer-science.json](../examples/graphs/computer-science.json). It is also bundled into the runtime container image at `/usr/share/axiom-engine/graphs/computer-science.json`.
