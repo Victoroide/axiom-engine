@@ -25,10 +25,11 @@ if [[ "${#libraries[@]}" -ne 1 ]]; then
   echo "Expected one bundled native library" >&2
   exit 1
 fi
-unset "${!AXIOM_AUTH_@}" AXIOM_INTERNAL_TOKEN AXIOM_INTERNAL_TOKEN_PREVIOUS BAML_LOG
+# The launcher finds the library beside it; with no home folder a download
+# attempt would end the server, as it does under a service manager.
+unset "${!AXIOM_AUTH_@}" AXIOM_INTERNAL_TOKEN AXIOM_INTERNAL_TOKEN_PREVIOUS BAML_LOG \
+  BAML_LIBRARY_PATH BAML_LIBRARY_DISABLE_DOWNLOAD HOME XDG_CACHE_HOME
 export AXIOM_AUTH_DISABLED=true
-export BAML_LIBRARY_PATH=${libraries[0]}
-export BAML_LIBRARY_DISABLE_DOWNLOAD=true
 export PORT=${RELEASE_SMOKE_PORT:-8080}
 (
   cd "$directory"

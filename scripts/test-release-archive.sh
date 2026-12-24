@@ -2,7 +2,7 @@
 set -euo pipefail
 
 cd "$(dirname "$0")/.."
-test_dir=$(cd "${RELEASE_TEST_DIR:-${TMPDIR:-/tmp}}" && pwd)
+test_dir=$(cd "${RELEASE_TEST_DIR:-${TMPDIR:-/tmp}}" && pwd -P)
 scratch=$(mktemp -d "$test_dir/axiom-release-test.XXXXXX")
 trap 'rm -rf "$scratch"' EXIT
 export SOURCE_DATE_EPOCH=1700000000
@@ -135,24 +135,6 @@ if [[ "${1:-}" != --runtime-only ]]; then
   echo 'Archive digest, component version and native byte substitutions rejected'
 fi
 
-awk '
-  /^#### Run an extracted archive$/ { section = 1 }
-  section && /^```sh$/ { code = 1; next }
-  code && /^```$/ { exit }
-  code { print }
-' "$directory/README.md" > "$scratch/archive-env.sh"
-if [[ ! -s "$scratch/archive-env.sh" ]]; then
-  echo "The bundled README is missing the offline archive setup" >&2
-  exit 1
-fi
-(
-  cd "$directory"
-  unset BAML_LIBRARY_PATH BAML_LIBRARY_DISABLE_DOWNLOAD
-  # shellcheck source=/dev/null
-  source "$scratch/archive-env.sh"
-  test "$BAML_LIBRARY_PATH" = "${libraries[0]}"
-  test "$BAML_LIBRARY_DISABLE_DOWNLOAD" = true
-)
 grep -Fxq './axiom-server-launch' "$directory/README.md"
 probe="$scratch/launcher environment"
 mkdir "$probe"
@@ -185,6 +167,56 @@ done
 env -i "${settings[@]}" "$probe/axiom-server-launch" mcp
 echo 'Launcher exec environment verified with all 64 legacy credential spellings'
 
+# The launcher uses the native library beside it unless a path is set.
+library_probe="$scratch/launcher library"
+mkdir "$library_probe" "$scratch/elsewhere"
+cp "$directory/axiom-server-launch" "$library_probe/"
+cat > "$library_probe/axiom-server" <<'SH'
+#!/bin/sh
+printf 'path=%s download=%s args=%s\n' "${BAML_LIBRARY_PATH-unset}" "${BAML_LIBRARY_DISABLE_DOWNLOAD-unset}" "$*"
+SH
+chmod 755 "$library_probe/axiom-server"
+expect_library() {
+  local want=$1
+  shift
+  local got
+  got=$("$@")
+  if [[ "$got" != "$want" ]]; then
+    printf 'Launcher library: expected %s\n but got %s\n' "$want" "$got" >&2
+    exit 1
+  fi
+}
+in_folder() {
+  local folder=$1
+  shift
+  (cd "$folder" && "$@")
+}
+launch=(env -i PATH=/usr/bin:/bin)
+expect_library 'path=unset download=unset args=a b' "${launch[@]}" "$library_probe/axiom-server-launch" a b
+mkdir "$library_probe/libbaml_cffi-folder.so"
+ln -s "$scratch/missing" "$library_probe/libbaml_cffi-dangling.so"
+expect_library 'path=unset download=unset args=a b' "${launch[@]}" "$library_probe/axiom-server-launch" a b
+touch "$library_probe/libbaml_cffi-fixture.so"
+beside="path=$library_probe/libbaml_cffi-fixture.so download=true args=a b"
+expect_library "$beside" "${launch[@]}" "$library_probe/axiom-server-launch" a b
+expect_library "$beside" "${launch[@]}" BAML_LIBRARY_PATH= "$library_probe/axiom-server-launch" a b
+expect_library "$beside" in_folder "$scratch/elsewhere" "${launch[@]}" "$library_probe/axiom-server-launch" a b
+expect_library "$beside" in_folder "$library_probe" "${launch[@]}" ./axiom-server-launch a b
+expect_library "$beside" in_folder "$scratch" "${launch[@]}" "launcher library/axiom-server-launch" a b
+expect_library "$beside" in_folder "$scratch" "${launch[@]}" CDPATH="$scratch" "launcher library/axiom-server-launch" a b
+expect_library 'path=/set/by/the/user download=false args=a b' \
+  "${launch[@]}" BAML_LIBRARY_PATH=/set/by/the/user BAML_LIBRARY_DISABLE_DOWNLOAD=false "$library_probe/axiom-server-launch" a b
+expect_library "path=/set/by/the/user download=unset args=a b" \
+  "${launch[@]}" BAML_LIBRARY_PATH=/set/by/the/user "$library_probe/axiom-server-launch" a b
+expect_library "path=$library_probe/libbaml_cffi-fixture.so download= args=a b" \
+  "${launch[@]}" BAML_LIBRARY_DISABLE_DOWNLOAD= "$library_probe/axiom-server-launch" a b
+rm "$library_probe/libbaml_cffi-fixture.so"
+touch "$library_probe/libbaml_cffi-fixture.dylib"
+expect_library "path=$library_probe/libbaml_cffi-fixture.dylib download=true args=a b" "${launch[@]}" "$library_probe/axiom-server-launch" a b
+touch "$library_probe/libbaml_cffi-second.so"
+expect_library 'path=unset download=unset args=a b' "${launch[@]}" "$library_probe/axiom-server-launch" a b
+echo 'Launcher library lookup verified: beside it, set value, two files, none, no regular file'
+
 for guide in "$directory/README.md" docs/mcp.md; do
   awk '
     /^```sh$/ { shell = 1; block = ""; invokes_mcp = 0; next }
@@ -203,7 +235,7 @@ done
 echo 'Offline archive setup and MCP examples verified'
 RELEASE_ARCHIVE_TEST_INSTALL="$directory" BAML_LIBRARY_PATH="${libraries[0]}" \
   CGO_ENABLED=1 BAML_LIBRARY_DISABLE_DOWNLOAD=true BAML_LOG=off \
-  go test -trimpath ./cmd/server -run '^TestReleaseArchiveLauncher$' -count=1 -v
+  go test -trimpath ./cmd/server -run '^TestReleaseArchiveLauncher(Library)?$' -count=1 -v
 ./scripts/release-archive-smoke.sh "$archive"
 for token_variable in AXIOM_INTERNAL_TOKEN AXIOM_INTERNAL_TOKEN_PREVIOUS; do
   echo "Checking archive smoke with inherited $token_variable"
