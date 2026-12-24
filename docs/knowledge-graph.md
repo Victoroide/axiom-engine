@@ -54,6 +54,12 @@ Distinct stored node names cannot share the same canonical form. During graph lo
 
 Original spellings, casing, and spacing of stored graph nodes are preserved in memory and returned in API responses.
 
+### Language
+
+Write the topic names in the language of your learners. The keys and relations of the file stay in English.
+
+For a study plan, the service asks the model to write explanations and resource titles in the language of the topic names. A model can still answer in English, above all a small one. An [approved explanation](#approved-explanations) always keeps your text.
+
 ## Querying Topics and Prerequisite Paths
 
 `InMemoryGraph` provides methods for inspecting topics, direct neighbor relationships, and topological study paths:

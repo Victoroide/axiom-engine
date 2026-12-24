@@ -23,8 +23,8 @@ func TestPromptBudgetPreservesPromptBytes(t *testing.T) {
 		mastered []string
 		digest   string
 	}{
-		{nil, "7b9aaaec3391cf574e75fc91ec8a3a955a081c27a9ef04341692b2312f09700a"},
-		{[]string{"Functions"}, "0af57299358683337d3f4aaee19da7827cc5cfd84e1f355a7036e1ef6a4f4227"},
+		{nil, "7f18b82091ac0bd06df2e16a9fe9994b0a956d7bb482e288d13306e460c971bb"},
+		{[]string{"Functions"}, "5c6da46ff5167d67bfebc4f0ac268b5175ce0cd459df4e32cff659d88bd08ab2"},
 	} {
 		plan, err := svc.GeneratePlan(t.Context(), domain.AdaptivePlanRequest{
 			FailedTopics: []string{" rEcursion ", "Recursion"}, MasteredTopics: tc.mastered, VARKProfile: "visual",
@@ -46,7 +46,7 @@ func TestPromptBudgetMaximumRender(t *testing.T) {
 	topic := strings.Repeat("𐌰", 128)
 	baseURL, bodies := promptFixtureEndpoint(t, "openai", topic)
 	planner := New(config.LLM{Provider: "openai", Model: "gpt-4.1-mini", BaseURL: baseURL, APIKey: "fixture-key"})
-	checkMaximumRender(t, planner, config.DefaultPromptBudget(), bodies, "openai", topic, 2048, 16_384, 15_466, 13)
+	checkMaximumRender(t, planner, config.DefaultPromptBudget(), bodies, "openai", topic, 2048, 16_384, 15_545, 13)
 }
 
 func TestPromptBudgetOllamaContext(t *testing.T) {
@@ -58,8 +58,8 @@ func TestPromptBudgetOllamaContext(t *testing.T) {
 		digest                string
 		inputTokens           int
 	}{
-		{"default reply limit", "", 128, 2048, 4480, 3574, "44f2decaee6cc88e1ea099f3de74f26315c64f0f729f9c25074e2415af1acc43", 1997},
-		{"longer replies", "3000", 32, 3000, 3528, 2622, "dfa6884f868559bdea7c9f40968220be1f0eaefe8d5a00d994804433a227ebde", 1045},
+		{"default reply limit", "", 128, 2048, 4480, 3653, "29912b88e29376b6907ccfcf643dc3af860b13581a5eb4a1bb4ad11c5a5cbffa", 2013},
+		{"longer replies", "3000", 32, 3000, 3528, 2701, "da18a754ef7ed5eac46effab739ef51d8832cfa56955cbb809b6838d268fdd8a", 1061},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			topic := strings.Repeat("𐌰", tc.topicRunes)

@@ -291,12 +291,12 @@ A topic that fits into one model call gets one, with the shared neighborhood and
 ### Derivation and fixtures
 
 For Ollama:
-- The `mistral:v0.3` calibration measured 614 tokens for the fixed spans with framing. The remaining curriculum allowance budgets up to one token per accounted curriculum byte for this profile.
-- The maximum-render fixture used 1,997 input tokens including framing and the leading token. With the default reply limit it uses 4,045 of 4,096 tokens.
+- The `mistral:v0.3` calibration measured 630 tokens for the fixed spans with framing. The remaining curriculum allowance budgets up to one token per accounted curriculum byte for this profile.
+- The maximum-render fixture used 2,013 input tokens including framing and the leading token. With the default reply limit it uses 4,061 of 4,096 tokens.
 - Sources: [Ollama context settings](https://docs.ollama.com/context-length) · [Ollama Mistral v0.3 chat template](https://ollama.com/library/mistral:v0.3/blobs/1ff5b64b61b9) · [Pinned Mistral v0.3 tokenizer](https://huggingface.co/mistralai/Mistral-7B-Instruct-v0.3/blob/c170c70/tokenizer.json)
 
 For the general per-topic cap:
-- The template can produce at most 15,466 rendered UTF-8 bytes. The fixed text is 2,167 bytes.
+- The template can produce at most 15,545 rendered UTF-8 bytes. The fixed text is 2,246 bytes.
 - Each edge or prerequisite line costs at least one more byte in accounting than in the render because the line break is escaped.
 - A render with at most 12 such lines has at most 13,027 curriculum bytes, since each line is at most 1,042 bytes and the target and style add at most 523 bytes. With 13 or more lines, subtract at least 13 from the 13,312-byte curriculum allowance.
 - A fixture with 13 edges and unescaped four-byte Unicode characters attains the resulting maximum. For the 4,480-byte Ollama cap, one edge suffices to attain the maximum of 3,574 rendered UTF-8 bytes.

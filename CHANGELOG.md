@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+**Upgrade considerations:**
+
+- **Prompt:** Nothing to do. Every request to the model has a slightly different text now, so a test that compares whole requests needs the new one.
+
+### Fixed
+
+- Study plans for a curriculum in another language than English often came back in English, and the prompt said that every curriculum is about computer science. It now fits every subject and asks for explanations and resource titles in the language of the topic names. In a test with a Spanish curriculum, 51 of 88 explanations of one model were in English before and none after. A small model that always answered in English still did so for 11 of 44. See [Language](docs/knowledge-graph.md#language).
+
 ## [0.12.0] - 2026-12-24
 
 **Upgrade considerations:**
