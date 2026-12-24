@@ -32,6 +32,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `vark_profile` is now optional in `POST /api/v1/adaptive-plan`, `POST /api/v1/adaptive-plan/stream` and `generate_study_plan`, as it already is in the study order and the next topics. Without it, a plan can have links of all twelve resource types, still at most three for each item, and a topic with approved links has its first three. Any other text than the four values, also an empty one, still gets HTTP 400. Over MCP, `null` now means none in `generate_study_plan`, `get_study_order` and `get_next_topics`; before, it was a tool error. The guides now also say what the field does not do: there is no good evidence that material in a preferred form improves learning. See [Validation rules](docs/api.md#validation-rules).
 - The server instructions for assistants now also say when to use `get_topic_to_check`. To stay short, they no longer say to ask the user for the exact names if `list_topics` is not allowed.
 - Without Redis, the plans stored for an `Idempotency-Key` are now compressed in memory. 10,000 plans with ten topics need about a third of the memory, and those with one topic about two thirds. A replayed plan is the same as before. See [Rate limit, replay and storage settings](docs/configuration.md#rate-limit-replay-and-storage-settings).
+- The search in the topic list needs less processor time: with 2,000 topics about a twentieth, with the built-in curriculum about half. The answers are the same.
 
 ## [0.9.2] - 2026-12-23
 

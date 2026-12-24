@@ -22,11 +22,11 @@ func (g *InMemoryGraph) TopicsContext(ctx context.Context, filter string) ([]dom
 	}
 	topics := make([]domain.Topic, 0, len(g.nodes))
 	filter = Canonical(filter)
-	for name := range g.nodes {
+	for folded, name := range g.canonical {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if !strings.Contains(Canonical(name), filter) {
+		if !strings.Contains(folded, filter) {
 			continue
 		}
 		topic, err := g.topic(ctx, name)

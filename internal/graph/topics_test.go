@@ -91,3 +91,11 @@ func TestTopicUnicodeMatching(t *testing.T) {
 		t.Fatal(path)
 	}
 }
+
+func TestTopicSearchDoesNotFoldStoredNames(t *testing.T) {
+	g := NewInMemoryGraph()
+	// Folding one name allocates several times, and the graph has 23 of them.
+	if allocations := testing.AllocsPerRun(20, func() { g.Topics("no such topic") }); allocations > 23 {
+		t.Errorf("a search without a match allocated %.0f times", allocations)
+	}
+}
