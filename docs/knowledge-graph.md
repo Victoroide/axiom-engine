@@ -62,6 +62,8 @@ Write the topic names in the language of your learners. The keys and relations o
 
 For a study plan, the service asks the model to write explanations and resource titles in the language of the topic names. A model can still answer in English, above all a small one. An [approved explanation](#approved-explanations) always keeps your text.
 
+If a topic name has two meanings, such as `Networks` in biology, a link of the model can belong to the other subject. `RESOURCE_LINK_APPROVED_ONLY=true` keeps links of the model out of the plans.
+
 ## Querying Topics and Prerequisite Paths
 
 `InMemoryGraph` provides methods for inspecting topics, direct neighbor relationships, and topological study paths:

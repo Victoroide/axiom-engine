@@ -321,7 +321,7 @@ The reasoning pipeline produces the following span hierarchy for `POST /api/v1/a
   - `gen_ai.operation.name`: `"chat"`
   - `gen_ai.provider.name` & `gen_ai.system`: standardized provider name (`aws.bedrock`, `gcp.gemini`, `openai`, `anthropic`; `ollama` and `openai-generic` remain documented custom values). These convention values differ deliberately from the configuration spellings for Bedrock (`aws-bedrock`) and Google AI (`google-ai`).
   - `gen_ai.request.model`: configured model identifier.
-  - `gen_ai.request.max_tokens`: value of `LLM_MAX_OUTPUT_TOKENS`, `2048` by default.
+  - `gen_ai.request.max_tokens`: value of `LLM_MAX_OUTPUT_TOKENS`, or the [default for the model](configuration.md#default-reply-limit).
   - `gen_ai.request.temperature`: `0.1`, only when the request [sends a temperature](configuration.md#model-provider-settings).
   - `gen_ai.usage.input_tokens`: prompt tokens counted by the BAML collector.
   - `gen_ai.usage.output_tokens`: completion tokens counted by the BAML collector.
