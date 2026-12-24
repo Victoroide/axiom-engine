@@ -102,7 +102,7 @@ func newStreamableHandler(s *mcp.Server, logger *slog.Logger, opts streamableOpt
 	}
 	s.AddReceivingMiddleware(releaseLargeBody)
 	large := newLargeBodies(opts.toolTimeout)
-	arriving := &arrivingBodies{bytes: map[string]int64{}}
+	arriving, answers := &arrivingBodies{bytes: map[string]int64{}}, NewOpenAnswers()
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		originAllowed := validStreamableOrigin(r)
 		if opts.origins != nil {
@@ -202,7 +202,13 @@ func newStreamableHandler(s *mcp.Server, logger *slog.Logger, opts streamableOpt
 			return
 		}
 		defer release()
-		r = r.Clone(ctx)
+		answer := &answerWriter{ResponseWriter: w}
+		if opts.caller != nil {
+			answer.admit = func(length int) (func(), bool) { return answers.Admit(caller, length) }
+		}
+		defer answer.end()
+		w = answer
+		r = r.Clone(context.WithValue(ctx, answerKey{}, answer))
 		// The July transport ignores resume cursors. Older bindings reject this
 		// header on POST, which the SDK also does on its July path.
 		r.Header.Del("Last-Event-ID")
