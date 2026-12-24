@@ -34,9 +34,9 @@ The server implements a bounded shutdown lifecycle over standard I/O:
 
 ### Remote endpoint
 
-`axiom-server mcp-http` serves the seven tools to remote callers over the stateless Streamable HTTP binding of protocol revision 2026-07-28. The ordinary HTTP server and `axiom-server mcp` never open this listener, and stopping the command withdraws remote access. See [MCP Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) and [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
+`axiom-server mcp-http` serves the seven tools to remote callers over the stateless Streamable HTTP binding of protocol revision 2026-07-28. It also answers [older clients](#older-clients). The ordinary HTTP server and `axiom-server mcp` never open this listener, and stopping the command withdraws remote access. See [MCP Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) and [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
 
-The TypeScript client 2.6.0 connects with the option `versionNegotiation: { mode: 'auto' }` and the Python client 2.4.0 with its default setting, while the 1.x versions of both cannot connect and work only over stdio.
+The official TypeScript clients 2.6.0 and 1.32.3 and the Python clients 2.4.1 and 1.30.0 connect with their default settings. The TypeScript client 2.6.0 uses revision 2026-07-28 only with the option `versionNegotiation: { mode: 'auto' }`.
 
 The command checks its settings before binding. It starts only with verified authentication, an enabled Redis tenant quota, TLS files, a public URL, and a successful Redis check. Startup errors for MCP-specific settings name the setting and omit its value. See [Remote endpoint settings](configuration.md#remote-mcp-endpoint).
 
@@ -112,7 +112,18 @@ The request `id` can have up to 256 bytes, counted as the body writes it, with q
 
 Each tool call is bounded by `REQUEST_TIMEOUT` and then returns a `gateway_timeout` [tool error](#tool-error-handling). Response writes are bounded by `REQUEST_TIMEOUT + 10s`. A client closing its request cancels only that request's reasoning.
 
-`Accept` must allow both `application/json` and `text/event-stream`, otherwise the request receives HTTP 400. The response is JSON unless `Accept` ranks `text/event-stream` above `application/json`. The default Go client sends both with equal preference and receives JSON. Only protocol revision 2026-07-28 is supported; the `initialize` request of an older client, or a request that gives another version in both header and body, receives an unsupported-version error listing the supported revision.
+`Accept` must allow both `application/json` and `text/event-stream`, otherwise a request for discovery, the tool list or a tool receives HTTP 400. The response is JSON unless `Accept` ranks `text/event-stream` above `application/json`. The default Go client sends both with equal preference and receives JSON. A request that gives another version than 2026-07-28 in both header and metadata receives an unsupported-version error listing this revision.
+
+#### Older clients
+
+The endpoint also answers clients that open with `initialize`, in revision 2025-11-25 or 2025-06-18. The same token, scopes, budgets and limits apply. Nothing is kept between two requests: the endpoint gives out no session ID, and `GET` and `DELETE` receive HTTP 405.
+
+- `initialize`, `ping` and the notifications `initialized`, `cancelled` and `roots/list_changed` need either scope and use the IP budget, like discovery. Some clients send a notification after each tool call, so a call counts twice there.
+- A call ends when the client closes its request, or at `REQUEST_TIMEOUT`. `notifications/cancelled` is accepted but does not stop it.
+- Older requests have no `Mcp-Method` and `Mcp-Name` headers. If they have one that differs from the body, they receive HTTP 400.
+- If a proxy in front of the endpoint allows or limits tools by these headers, let it set `Mcp-Protocol-Version: 2026-07-28` on every request that it forwards. The endpoint then refuses older clients and compares all three headers with the body. A check in the proxy alone is not enough, because a client can name a header in `Connection`, and the proxy then does not forward it.
+- While replicas of two versions run, a replica of a version without this part refuses these clients.
+- A later release can end this support when the common clients open with 2026-07-28. Its changelog then says so.
 
 #### Providers, reload, shutdown, and privacy
 
@@ -172,7 +183,7 @@ Without `LLM_PROVIDER`, the tool uses `aws-bedrock`, so add `AWS_REGION`. Its cr
 
 ### Connect an assistant over HTTPS
 
-A client of the [remote endpoint](#remote-endpoint) needs protocol revision 2026-07-28 and an access token for `MCP_PUBLIC_URL`. Your issuer decides how a person or an application gets that token. In Claude Code, keep it in an environment variable and add the server once:
+A client of the [remote endpoint](#remote-endpoint) needs an access token for `MCP_PUBLIC_URL` and one of the protocol revisions 2026-07-28, 2025-11-25 and 2025-06-18. Your issuer decides how a person or an application gets that token. In Claude Code, keep it in an environment variable and add the server once:
 
 ```sh
 claude mcp add-json --scope user axiom-engine '{"type":"http","url":"https://mcp.example/mcp","headers":{"Authorization":"Bearer ${AXIOM_TOKEN}"}}'
@@ -180,13 +191,16 @@ claude mcp add-json --scope user axiom-engine '{"type":"http","url":"https://mcp
 
 Claude Code replaces `${AXIOM_TOKEN}` each time it starts, so the file holds no token. Start `claude` with `AXIOM_TOKEN` set. A server from a `.mcp.json` file of a project works the same way, but Claude Code asks before it uses one.
 
-Tested on 2026-12-24 with the endpoint of release 0.12.1:
+Tested on 2026-12-24:
 
 | Client | Version | Result |
 |---|---|---|
 | Claude Code | 2.1.357 | Connects and calls the tools. |
-| MCP Inspector | 2.20.0 | Connects with `--protocol-era auto`. By default it asks for an older revision and prints that the endpoint requires 2026-07-28. |
-| OpenCode | 1.19.6 | Does not connect and prints `SSE error: Non-200 status code (405)`. It also asks for an older revision, and the message hides the answer to that request. |
+| Cursor, command line | 2026.12.23 | Connects and lists the tools, as an [older client](#older-clients). |
+| Gemini CLI | 0.74.1 | Connects, as an older client. |
+| MCP Inspector | 2.20.0 | Connects and lists the tools, as an older client. With `--protocol-era auto` it uses revision 2026-07-28. |
+| OpenCode | 1.19.6 | Connects and calls the tools, as an older client. |
+| OpenCode | 2.6.7 | Connects and lists the tools. |
 
 **A private certificate authority.** If a private authority signed the certificates, both sides need its certificate as a PEM file:
 
@@ -200,7 +214,7 @@ A client that cannot connect can still answer, from general knowledge and withou
 - `UNABLE_TO_VERIFY_LEAF_SIGNATURE`: the client does not trust the certificate (`NODE_EXTRA_CA_CERTS`).
 - `ECONNREFUSED`: the address is wrong or the service is stopped.
 - `Server rejected the configured Authorization header (HTTP 401)`: the token is missing, expired or for another audience, or `AXIOM_TOKEN` is not set.
-- A message about revision 2026-07-28 from a client that supports it: the per-IP budget is spent. A 429 on discovery makes the client fall back to an older revision, and only that answer is shown.
+- `HTTP 429` with `rate_limit_exceeded`: the per-IP budget is spent. Connecting and listing the tools use it too.
 
 The `status` and `reason` of the [`mcp.access`](operations.md#remote-mcp-endpoint) records show what the service answered, and the table there names the first check for each status.
 
@@ -463,7 +477,7 @@ npx @modelcontextprotocol/inspector \
 
 Use the [library of your platform](deployment.md#run-an-archive) and the settings of your [model provider](configuration.md#model-provider-settings). To keep an API key out of the shell history, pass it from a variable, for example `-e OPENAI_API_KEY="$OPENAI_API_KEY"`. While the Inspector runs, the key is still visible in the process list, so do not do this on a machine that you share.
 
-The command above starts the local server. For the remote endpoint, give the URL and the token. The version in the [table](#connect-an-assistant-over-https) needs `--protocol-era auto`:
+The command above starts the local server. For the remote endpoint, give the URL and the token. With `--protocol-era auto`, the version in the [table](#connect-an-assistant-over-https) uses revision 2026-07-28 instead of an older one:
 
 ```sh
 npx @modelcontextprotocol/inspector --cli https://mcp.example/mcp --transport http \
@@ -476,7 +490,7 @@ npx @modelcontextprotocol/inspector --cli https://mcp.example/mcp --transport ht
 
 ### In-process Streamable HTTP
 
-`internal/mcpserver.NewStreamableHTTPHandler` constructs an `http.Handler` for in-process use with the seven curriculum tools. It accepts `POST` with `Mcp-Protocol-Version: 2026-07-28` and the corresponding JSON-RPC request metadata, returning JSON or request-scoped SSE. It allows an absent `Origin` and checks that a supplied origin matches the request scheme and host. See [MCP Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http).
+`internal/mcpserver.NewStreamableHTTPHandler` constructs an `http.Handler` for in-process use with the seven curriculum tools. It accepts `POST` with `Mcp-Protocol-Version: 2026-07-28` and the corresponding JSON-RPC request metadata, returning JSON or request-scoped SSE. It allows an absent `Origin` and checks that a supplied origin matches the request scheme and host. Unlike the remote endpoint, it refuses [older clients](#older-clients), with an error that names the revision. See [MCP Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http).
 
 Reuse one handler across requests to share `LLM_MAX_CONCURRENCY` and `LLM_QUEUE_TIMEOUT`. The body and the request ID have the [limits](#limits) of the remote endpoint. The handler sets no read deadline, so set `ReadTimeout` on the hosting `http.Server`. Closing a response cancels reasoning and graph traversal for that request. The fixed HTTP registry advertises tool discovery and invocation. The hosting `http.Server` owns graceful shutdown and drains active requests.
 

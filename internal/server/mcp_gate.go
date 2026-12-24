@@ -20,9 +20,12 @@ type mcpPrincipalKey struct{}
 type mcpRequestKey struct{}
 
 // mcpRequest carries the operation that the gate authorized, for the access
-// log. It holds only protocol method and tool names from a fixed list, and the
-// reason of a 429.
-type mcpRequest struct{ method, tool, reason string }
+// log. It holds only protocol method and tool names from a fixed list, whether
+// the client speaks an earlier revision, and the reason of a 429.
+type mcpRequest struct {
+	method, tool, reason string
+	earlier              bool
+}
 
 // mcpGate authenticates remote callers and admits their operations. It is
 // the only way a request reaches a tool.
@@ -82,7 +85,7 @@ func (g *mcpGate) Authorize(w http.ResponseWriter, r *http.Request, op mcpserver
 		return false
 	}
 	if request, ok := ctx.Value(mcpRequestKey{}).(*mcpRequest); ok {
-		request.method, request.tool = op.Method, op.Tool
+		request.method, request.tool, request.earlier = op.Method, op.Tool, op.Earlier
 	}
 	if !slices.ContainsFunc(op.Scopes, principal.HasScope) {
 		w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope", scope="`+op.Scopes[0]+`", resource_metadata="`+g.metadata+`"`)

@@ -35,6 +35,8 @@ type Operation struct {
 	// Scopes lists the scopes that authorize the operation. One is enough.
 	// The first is the scope to request when no scope matches.
 	Scopes []string
+	// Earlier tells that the client speaks a revision before July 2026.
+	Earlier bool
 }
 
 // RunsTool reports whether the operation runs a tool and so uses tenant quota.
@@ -75,14 +77,16 @@ type RemoteOptions struct {
 // NewRemoteHandler constructs the stateless handler for a protected endpoint.
 // Every request passes the origin policy and the gate before any tool runs.
 // Responses are JSON unless the client prefers an event stream. Only discovery,
-// tool listing and the seven tools are served.
+// tool listing and the seven tools are served. A client of the two revisions
+// before July 2026 can also send initialize, ping and three notifications.
 func NewRemoteHandler(cfg config.Config, curriculum *graph.Curriculum, planner service.Planner, logger *slog.Logger, version string, opts RemoteOptions) (http.Handler, error) {
 	if opts.Gate == nil {
 		return nil, errors.New("mcpserver: a remote handler requires a gate")
 	}
+	capabilities := &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}}
 	s := newServer(cfg, curriculum, planner, logger, version, mcp.ServerOptions{
 		SupportedProtocolVersions: []string{streamableProtocolVersion},
-		Capabilities:              &mcp.ServerCapabilities{Tools: &mcp.ToolCapabilities{}},
+		Capabilities:              capabilities,
 	}, nil, opts.Metrics)
 	s.AddReceivingMiddleware(limitToolCalls(cfg.RequestTimeout))
 	if opts.Lifecycle != nil {
@@ -91,6 +95,7 @@ func NewRemoteHandler(cfg config.Config, curriculum *graph.Curriculum, planner s
 	return newStreamableHandler(s, logger, streamableOptions{
 		bodyLimit: requestBodyLimit(cfg), writeTimeout: cfg.WriteTimeout, readTimeout: opts.ReadTimeout, requestTimeout: opts.RequestTimeout, toolTimeout: cfg.RequestTimeout,
 		negotiate: true, origins: &opts.Origins, gate: opts.Gate, caller: opts.Caller,
+		earlier: &mcp.InitializeResult{Capabilities: capabilities, Instructions: instructions, ServerInfo: &mcp.Implementation{Name: "axiom-engine", Version: version}},
 	}), nil
 }
 
@@ -147,7 +152,11 @@ func classify(method, tool string) (Operation, *jsonrpc.Error) {
 		}
 		return Operation{}, &jsonrpc.Error{Code: jsonrpc.CodeInvalidParams, Message: "unknown tool"}
 	}
-	return Operation{}, &jsonrpc.Error{Code: jsonrpc.CodeMethodNotFound, Message: "method not available on this endpoint"}
+	return Operation{}, methodNotAvailable()
+}
+
+func methodNotAvailable() *jsonrpc.Error {
+	return &jsonrpc.Error{Code: jsonrpc.CodeMethodNotFound, Message: "method not available on this endpoint"}
 }
 
 // prefersEventStream reports whether the Accept header ranks the event stream

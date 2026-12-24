@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+**Upgrade considerations:**
+
+- **Older MCP clients:** `mcp-http` now also answers clients that open with `initialize`.
+  - Proxies: nothing to do, unless a proxy in front of it allows or limits tools by the headers `Mcp-Method` or `Mcp-Name`, which these clients do not send. Let such a proxy set `Mcp-Protocol-Version: 2026-07-28` on every request that it forwards, and the endpoint refuses older clients as before.
+  - Replicas: upgrade all of them before such a client connects, because a replica of an earlier version refuses it.
+
+### Added
+
+- `mcp-http` answers clients of protocol revisions 2025-11-25 and 2025-06-18. Gemini CLI 0.74.1, OpenCode 1.19.6 and the TypeScript client with its default setting could not connect before. The same tokens, scopes, budgets and limits apply, and nothing is kept between two requests. `mcp.access` marks these requests with `older_revision`. See [Older clients](docs/mcp.md#older-clients).
+
 ### Changed
 
 - A topic name typed in another character width or with the digits of another script is found now: `圆(第24章)` finds `圆（第２４章）`, and `الدرس 12` finds `الدرس ١٢`. This applies to requests, to the topic search and to the replies of a model, and only if no name matches as before and exactly one topic fits. Names that were found before mean the same topic. See [Node Naming](docs/knowledge-graph.md#node-naming).

@@ -252,7 +252,7 @@ At `WARN`, requests still succeed with the cached keys for `keys_valid_seconds`.
 - `server.failed` names a setting that stopped startup.
 - An error of the MCP library appears at `ERROR` with its text as `msg` and no other field, for example `jsonrpc2 internal error`. The library writes no other records.
 
-An access record holds the request ID, HTTP method, route (`/mcp`, `metadata` or `unmatched`), status, duration and client IP. Once the token is verified and the operation is recognized, it also holds `rpc_method` and, for a tool call, `tool`. Requests then denied for scope or quota hold these fields too, so read `status` to see the outcome. With status 429, `reason` tells which budget ran out: `address` or `tenant`. It never holds tokens, issuer, tenant or caller values.
+An access record holds the request ID, HTTP method, route (`/mcp`, `metadata` or `unmatched`), status, duration and client IP. Once the token is verified and the operation is recognized, it also holds `rpc_method` and, for a tool call, `tool`, and `older_revision: true` marks a request of an [older client](mcp.md#older-clients). Requests then denied for scope or quota hold these fields too, so read `status` to see the outcome. With status 429, `reason` tells which budget ran out: `address` or `tenant`. It never holds tokens, issuer, tenant or caller values.
 
 `client_disconnected: true` marks an answer that did not reach the client, because a write failed or the client left before the answer was written:
 

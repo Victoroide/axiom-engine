@@ -157,6 +157,7 @@ fuzz: ## Fuzz parsers and output policy without the native library
 	go test ./internal/config -run='^$$' -fuzz='^FuzzLoad$$' -fuzztime=$(FUZZTIME)
 	go test ./internal/api -run='^$$' -fuzz='^FuzzStrictJSON$$' -fuzztime=$(FUZZTIME)
 	go test ./internal/service -run='^$$' -fuzz='^FuzzOutputPolicy$$' -fuzztime=$(FUZZTIME)
+	go test ./internal/mcpserver -run='^$$' -fuzz='^FuzzEarlierRequest$$' -fuzztime=$(FUZZTIME)
 
 lint: ## Vet build variants and check Go code and workflow files
 	@command -v shellcheck >/dev/null || { echo "shellcheck is required for workflow linting; install it and add it to PATH" >&2; exit 1; }

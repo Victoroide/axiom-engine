@@ -92,6 +92,9 @@ type streamableOptions struct {
 	// caller names the authenticated caller. Without it, the bodies of the open
 	// requests have no limit.
 	caller func(*http.Request) string
+	// earlier answers initialize requests of the revisions before July 2026. If it
+	// is nil, clients of these revisions are refused.
+	earlier *mcp.InitializeResult
 }
 
 func newStreamableHandler(s *mcp.Server, logger *slog.Logger, opts streamableOptions) http.Handler {
@@ -163,27 +166,20 @@ func newStreamableHandler(s *mcp.Server, logger *slog.Logger, opts streamableOpt
 			writeStreamableError(w, http.StatusBadRequest, nil, &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: fmt.Sprintf("request ID must be a string or integer of at most %d bytes", maxRequestIDBytes)})
 			return
 		}
-		name, failure := validateStreamableHeaders(r.Header, request)
+		operation, name, failure := opts.check(r.Header, request)
 		if failure != nil {
-			if request.Method == "initialize" {
-				failure = initializeFailure(request.Params, failure)
-			}
 			writeStreamableError(w, http.StatusBadRequest, request.ID, failure)
 			return
 		}
-		if opts.gate != nil {
-			operation, failure := classify(request.Method, name)
-			if failure != nil {
-				writeStreamableError(w, http.StatusBadRequest, request.ID, failure)
-				return
-			}
-			if !opts.gate.Authorize(w, r, operation) {
-				return
-			}
+		if opts.gate != nil && !opts.gate.Authorize(w, r, operation) {
+			return
 		}
 		cost, depth := measureBody(body)
 		if depth > maxBodyDepth {
 			writeStreamableError(w, http.StatusBadRequest, request.ID, &jsonrpc.Error{Code: jsonrpc.CodeInvalidRequest, Message: fmt.Sprintf("request nests objects and arrays deeper than %d levels", maxBodyDepth)})
+			return
+		}
+		if operation.Earlier && answerEarlier(w, request, *opts.earlier) {
 			return
 		}
 		if opts.requestTimeout > 0 {
@@ -192,7 +188,7 @@ func newStreamableHandler(s *mcp.Server, logger *slog.Logger, opts streamableOpt
 			r = r.WithContext(ctx)
 		}
 		// Only one of the two is used below. Do not keep both during the wait.
-		if rewriteID {
+		if rewriteID || operation.Earlier {
 			body = nil
 		} else {
 			request.Params = nil
@@ -215,7 +211,14 @@ func newStreamableHandler(s *mcp.Server, logger *slog.Logger, opts streamableOpt
 		if name != "" {
 			r.Header.Set(nameHeader, name)
 		}
+		id := request.ID
 		if rewriteID {
+			id = json.RawMessage(streamableEncodedID)
+			w = &streamableResponseIDWriter{ResponseWriter: w, id: request.ID, subscription: request.Method == "subscriptions/listen"}
+		}
+		if operation.Earlier {
+			body = currentRequest(r.Header, id, request, operation.Tool)
+		} else if rewriteID {
 			id, _ := jsonrpc.MakeID(streamableIntegerID)
 			var err error
 			body, err = jsonrpc.EncodeMessage(&jsonrpc.Request{ID: id, Method: request.Method, Params: request.Params})
@@ -223,7 +226,6 @@ func newStreamableHandler(s *mcp.Server, logger *slog.Logger, opts streamableOpt
 				http.Error(w, "invalid MCP request", http.StatusBadRequest)
 				return
 			}
-			w = &streamableResponseIDWriter{ResponseWriter: w, id: request.ID, subscription: request.Method == "subscriptions/listen"}
 		}
 		r.ContentLength = int64(len(body))
 		r.Body = io.NopCloser(bytes.NewReader(body))
@@ -233,6 +235,25 @@ func newStreamableHandler(s *mcp.Server, logger *slog.Logger, opts streamableOpt
 		}
 		sdk.ServeHTTP(w, r)
 	})
+}
+
+// check validates the form of a request. It returns the operation, which stays
+// empty without a gate, and for the current revision the name in the headers.
+func (opts streamableOptions) check(header http.Header, request streamableEnvelope) (operation Operation, name string, failure *jsonrpc.Error) {
+	if params, earlier := readEarlier(header, request); earlier && opts.earlier != nil {
+		if operation, failure = classifyEarlier(request, params); failure == nil {
+			failure = checkEarlierHeaders(header, operation)
+		}
+		return operation, "", failure
+	}
+	name, failure = validateStreamableHeaders(header, request)
+	if failure != nil && request.Method == "initialize" {
+		failure = initializeFailure(request.Params, failure)
+	}
+	if failure == nil && opts.gate != nil {
+		operation, failure = classify(request.Method, name)
+	}
+	return operation, name, failure
 }
 
 // sdkHandler builds the SDK handler. A configured origin policy is also given
@@ -245,6 +266,9 @@ func sdkHandler(s *mcp.Server, logger *slog.Logger, opts streamableOptions, json
 		Logger:                       libraryLogger(logger),
 		PropagateRequestCancellation: true,
 		DisableLocalhostProtection:   opts.origins != nil,
+		// The body has already passed the limit. In the current form, a request of
+		// an earlier revision is a little longer.
+		MaxRequestBodyBytes: opts.bodyLimit + maxOtherBodyBytes,
 	})
 	if opts.origins != nil {
 		protection := http.NewCrossOriginProtection()
