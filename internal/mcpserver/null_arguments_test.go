@@ -93,7 +93,8 @@ func TestNullArgumentsOfEveryTool(t *testing.T) {
 			refused("no_such_argument", nil, `unexpected additional properties ["no_such_argument"]`)
 			for name, property := range schema.Properties {
 				if slices.Contains(schema.Required, name) && isList(property) {
-					refused(name, nil, name+" must contain at least one topic")
+					refused(name, nil, "validating /properties/"+name+`: type: null has type "null", want "array"`)
+					refused(name, []string{}, name+" must contain at least one topic")
 				} else if slices.Contains(schema.Required, name) {
 					refused(name, nil, "validating /properties/"+name)
 				} else if got := callTool(t, cs, tool, argumentsWith(schema, name, nil)); !reflect.DeepEqual(got, without) {
@@ -109,6 +110,17 @@ func TestNullArgumentsOfEveryTool(t *testing.T) {
 	}
 	if _, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: "no_such_tool", Arguments: map[string]any{"q": nil}}); err == nil || !strings.Contains(err.Error(), "unknown tool") {
 		t.Errorf("a tool that does not exist: %v", err)
+	}
+}
+
+// Some clients accept only one type for each argument.
+func TestInputSchemasNameOneType(t *testing.T) {
+	for tool, schema := range listedSchemas(t, session(t, successfulPlanner)) {
+		for name, property := range schema.Properties {
+			if property.Type == "" || len(property.Types) != 0 {
+				t.Errorf("%s: %s has the types %q", tool, name, property.Types)
+			}
+		}
 	}
 }
 

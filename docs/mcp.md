@@ -278,7 +278,7 @@ A later version can add fields to a result. Ignore fields you do not know.
 
 ### Optional arguments
 
-In every tool, an optional argument that is `null` counts as left out, as in the HTTP API, even if its input schema does not offer `null`. A required argument, an argument that the tool does not have and an element of a list still end in a tool error if they are `null`.
+In every tool, an optional argument that is `null` counts as left out, as in the HTTP API, although no input schema offers `null`. A required argument, an argument that the tool does not have and an element of a list still end in a tool error if they are `null`.
 
 ### `generate_study_plan`
 
