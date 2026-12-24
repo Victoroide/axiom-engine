@@ -110,7 +110,7 @@ export AXIOM_INTERNAL_TOKEN="$(openssl rand -hex 32)"
 make run
 ```
 
-The default curriculum budget for `mistral:v0.3` fits a 4,096-token context. When provisioning a different context, set `LLM_OLLAMA_CONTEXT_TOKENS` to match it. Confirm the loaded context with `ollama ps`. [Ollama context settings](https://docs.ollama.com/context-length) · [Curriculum prompt budget](configuration.md#curriculum-prompt-budget)
+The default curriculum budget for `mistral:v0.3` fits a 4,096-token context. When provisioning a different context, set `LLM_OLLAMA_CONTEXT_TOKENS` to match it. Confirm the loaded context with `ollama ps`. The service asks Ollama for answers without reasoning, which needs version 0.12.4 or later; `LLM_REASONING_EFFORT=default` [leaves it to the model](configuration.md#reasoning-effort). [Ollama context settings](https://docs.ollama.com/context-length) · [Curriculum prompt budget](configuration.md#curriculum-prompt-budget)
 
 ### Ollama with Docker Compose
 
@@ -192,7 +192,7 @@ The container stays healthy when the model server does not answer. Plan requests
 
 ### Generic OpenAI-compatible endpoints
 
-For vLLM, LM Studio, or self-hosted model gateways. Use `openai-generic` rather than `openai` with `LLM_BASE_URL`, unless the server knows `max_completion_tokens` (see [Model provider settings](configuration.md#model-provider-settings)):
+For vLLM, LM Studio, or self-hosted model gateways. Use `openai-generic` rather than `openai` with `LLM_BASE_URL`, unless the server knows `max_completion_tokens` (see [Model provider settings](configuration.md#model-provider-settings)). For Qwen and similar models that reason before they answer, set [`LLM_REASONING_EFFORT=none`](configuration.md#reasoning-effort):
 
 ```sh
 export LLM_PROVIDER=openai-generic
@@ -586,6 +586,7 @@ When the service starts successfully, it emits `server.started` and `server.list
    - `shutdown_drain_delay`: pre-shutdown listener drain delay duration string.
    - `llm_max_concurrency`: maximum concurrent in-flight LLM calls.
    - `llm_max_output_tokens`: maximum tokens of one model reply.
+   - `llm_reasoning_effort`: [reasoning effort](configuration.md#reasoning-effort) in use; `default` leaves it to the model.
    - `max_failed_topics`: maximum accepted unique failed topics.
    - `cors_origins_count`: integer count of allowed CORS origins.
    - `trusted_proxies_count`: integer count of configured trusted proxies.
@@ -599,7 +600,7 @@ When the service starts successfully, it emits `server.started` and `server.list
    - `axiom-server mcp-http` leaves out `port`, `swagger_enabled`, `shutdown_drain_delay` and `cors_origins_count`. There `auth` is always `verified`, and `metrics_enabled` is `true` only when `MCP_METRICS_ADDR` serves metrics. The record holds no address, host or key. After this record it writes `mcp.listening` instead of `server.listening`.
 
 ```json
-{"level":"INFO","msg":"server.started","version":"v0.13.1","port":"8080","auth":"token","llm_provider":"aws-bedrock","llm_model":"amazon.nova-micro-v1:0","swagger_enabled":true,"metrics_enabled":false,"rate_limit_max":50,"rate_limit_window":"1m0s","request_timeout":"55s","llm_timeout":"45s","llm_queue_timeout":"2s","shutdown_timeout":"1m0s","shutdown_drain_delay":"0s","llm_max_concurrency":16,"llm_max_output_tokens":4096,"max_failed_topics":10,"cors_origins_count":0,"trusted_proxies_count":0,"graph_source":"embedded","graph_tuples":20,"approved_links":0,"approved_explanations":0,"baml_version":"v0.226.3","aws_region_source":"AWS_REGION"}
+{"level":"INFO","msg":"server.started","version":"v0.13.1","port":"8080","auth":"token","llm_provider":"aws-bedrock","llm_model":"amazon.nova-micro-v1:0","swagger_enabled":true,"metrics_enabled":false,"rate_limit_max":50,"rate_limit_window":"1m0s","request_timeout":"55s","llm_timeout":"45s","llm_queue_timeout":"2s","shutdown_timeout":"1m0s","shutdown_drain_delay":"0s","llm_max_concurrency":16,"llm_max_output_tokens":4096,"llm_reasoning_effort":"default","max_failed_topics":10,"cors_origins_count":0,"trusted_proxies_count":0,"graph_source":"embedded","graph_tuples":20,"approved_links":0,"approved_explanations":0,"baml_version":"v0.226.3","aws_region_source":"AWS_REGION"}
 ```
 
 In default Bedrock mode, an empty `aws_region_source` produces the `llm.region.unresolved` warning at `WARN`, subject to `LOG_LEVEL`. Set `BEDROCK_REQUIRE_EXPLICIT_REGION=true` to require `AWS_REGION` before startup can succeed. See [Region Resolution](configuration.md#region-resolution).
