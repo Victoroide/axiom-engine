@@ -167,7 +167,7 @@ Unknown topic values echoed in validation error details follow bounded quoting r
 - **408 `request_timeout`**: details `Request Timeout` (10 s read deadline exceeded) or `request canceled` (client canceled the request); no `Retry-After`.
 - **409 `idempotency_key_in_progress`**: details `request with this Idempotency-Key is still in progress`; `Retry-After: 1`.
 - **415 `unsupported_media_type`**: details `Content-Type must be application/json`; no `Retry-After`.
-- **422 `curriculum_context_too_large`**: details `curriculum context exceeds the prompt budget; send fewer failed_topics, or mastered_topics that the learner already knows`; no `Retry-After`.
+- **422 `curriculum_context_too_large`**: details `curriculum context exceeds the prompt budget; send fewer failed_topics if there are several, or mastered_topics that the learner already knows; if neither helps, the topic needs a larger prompt budget`; no `Retry-After`.
 - **422 `idempotency_key_mismatch`**: details `Idempotency-Key was used with a different request body`; no `Retry-After`.
 - **429 `rate_limit_exceeded`**: details `too many requests`; `Retry-After` in whole seconds.
 - **500 `internal_error`**: details `Internal Server Error` (route error or recovered route panic) or `reasoning failed` (pipeline failure or recovered planner panic); no `Retry-After`.
@@ -305,7 +305,7 @@ Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-respo
 - **422 Unprocessable Entity**:
   - `validation_error`: Unknown topic in `failed_topics` or `mastered_topics`.
   - `idempotency_key_mismatch`: `Idempotency-Key` reused with a different request body.
-  - `curriculum_context_too_large`: `{"error":"curriculum_context_too_large","details":"curriculum context exceeds the prompt budget; send fewer failed_topics, or mastered_topics that the learner already knows"}` before any topic is dispatched (see [Curriculum prompt budget](configuration.md#curriculum-prompt-budget)).
+  - `curriculum_context_too_large`: `{"error":"curriculum_context_too_large","details":"curriculum context exceeds the prompt budget; send fewer failed_topics if there are several, or mastered_topics that the learner already knows; if neither helps, the topic needs a larger prompt budget"}` before any topic is dispatched (see [Curriculum prompt budget](configuration.md#curriculum-prompt-budget)).
 - **502 Bad Gateway**: `model returned no usable item` when the reply is unfinished, cannot be parsed or omits a requested topic; `upstream reasoning failed` for other model provider failures.
 - **503 Service Unavailable**: Shared rate-limit or idempotency storage unavailable (`Retry-After: 1`), access token keys unavailable (`Retry-After` from 1 to 30), circuit breaker open (`Retry-After: 15`, or `1` while half-open probes are in flight), concurrency limit reached (`Retry-After: 1`), upstream throttling (`Retry-After: 5`), or server shutdown (`Retry-After: 1`).
 - **504 Gateway Timeout**: Pipeline execution exceeded `REQUEST_TIMEOUT` or `LLM_TIMEOUT`.

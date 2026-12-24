@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- A single long topic could get HTTP 422 `curriculum_context_too_large` if its names have many bytes, as in Arabic and Hindi, mostly with the limits for Ollama. The service divided a topic by the number of prerequisites only. It now divides a part that is too large again, until each one fits. In a curriculum of 130 topics with Hindi names, 14 topics were refused and none is now. Plans that worked before make the same calls. The advice in the error now also fits a request with one topic.
+
 ## [0.13.0] - 2026-12-24
 
 **Upgrade considerations:**

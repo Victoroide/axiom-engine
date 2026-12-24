@@ -11,25 +11,40 @@ import (
 
 // divideTopic returns several smaller calls for a topic that does not fit into
 // one. Each asks for a part of the prerequisites in study order and carries only
-// the relations that connect this part with the topic. The first call has the
+// the relations that connect this part with the topic. A part that does not fit
+// is halved until it does or has a single prerequisite. The first call has the
 // nearest prerequisites and must explain the topic itself, unless it has an approved
 // explanation. A topic that asks for no prerequisites keeps one call. More than
 // maxCalls calls do not fit into the plan.
-func divideTopic(ctx context.Context, g *graph.InMemoryGraph, request TopicRequest, chain []string, longest, maxCalls int) ([]preparedTopic, error) {
+func divideTopic(ctx context.Context, g *graph.InMemoryGraph, request TopicRequest, chain []string, longest, maxCalls int, size func(preparedTopic) (int, bool)) ([]preparedTopic, error) {
 	order := request.PrerequisiteOrder
-	last := max(1, (len(order)+longest-1)/longest) - 1
-	if last >= maxCalls {
+	count := max(1, (len(order)+longest-1)/longest)
+	if count > maxCalls {
 		return nil, &PromptBudgetError{}
 	}
-	parts := make([]preparedTopic, last+1)
-	for i := range parts {
-		part := order[i*len(order)/len(parts) : (i+1)*len(order)/len(parts)]
+	lists := make([][]string, count)
+	for i := range lists {
+		lists[count-1-i] = order[i*len(order)/count : (i+1)*len(order)/count]
+	}
+	parts := make([]preparedTopic, 0, count)
+	for len(parts) < len(lists) {
+		i := len(parts)
+		part := lists[i]
 		relations, err := relationsOfPart(ctx, g, request.Topic, part, chain)
 		if err != nil {
 			return nil, err
 		}
 		request.GraphContext, request.PrerequisiteOrder = relations, part
-		parts[last-i] = preparedTopic{request: request, contextBytes: contextBytes(relations, request.VARKProfile), topicOptional: i != last}
+		call := preparedTopic{request: request, contextBytes: contextBytes(relations, request.VARKProfile), topicOptional: i > 0}
+		if _, fits := size(call); !fits && len(part) > 1 {
+			if len(lists) == maxCalls {
+				return nil, &PromptBudgetError{}
+			}
+			half := len(part) / 2
+			lists = slices.Replace(lists, i, i+1, part[half:], part[:half])
+			continue
+		}
+		parts = append(parts, call)
 	}
 	return parts, nil
 }

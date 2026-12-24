@@ -88,10 +88,10 @@ func (p *PreparedPlan) prepareCurriculum(ctx context.Context, requested []string
 		}
 	}
 	remainingBytes := budget.MaxRequestBytes
-	// size returns the accounted bytes of a call and whether the limits admit it.
+	// size returns the accounted bytes of a call and whether the limits for one call admit it.
 	size := func(call preparedTopic) (int, bool) {
 		total := call.contextBytes + topicBytes(call.request)
-		return total, len(call.request.GraphContext) <= budget.MaxEdges && total <= min(budget.MaxTopicBytes, remainingBytes)
+		return total, len(call.request.GraphContext) <= budget.MaxEdges && total <= budget.MaxTopicBytes
 	}
 	sharedBytes := 0
 	if p.edges <= budget.MaxEdges {
@@ -125,8 +125,8 @@ func (p *PreparedPlan) prepareCurriculum(ctx context.Context, requested []string
 			}
 		}
 		calls := []preparedTopic{{request: TopicRequest{GraphContext: subgraph, Topic: topic, PrerequisiteOrder: order, VARKProfile: req.VARKProfile}, contextBytes: sharedBytes}}
-		_, fits := size(calls[0])
-		divided := !fits || len(order) > budget.MaxPrerequisites
+		callBytes, fits := size(calls[0])
+		divided := !fits || callBytes > remainingBytes || len(order) > budget.MaxPrerequisites
 		if divided {
 			// An earlier topic of the plan already asks for the other prerequisites.
 			calls[0].request.PrerequisiteOrder = rest
@@ -143,7 +143,7 @@ func (p *PreparedPlan) prepareCurriculum(ctx context.Context, requested []string
 			}
 		}
 		if divided {
-			calls, err = divideTopic(ctx, g, calls[0].request, chain, min(config.PartPrerequisites, budget.MaxPrerequisites), p.service.maxFailedTopics-len(p.topics))
+			calls, err = divideTopic(ctx, g, calls[0].request, chain, min(config.PartPrerequisites, budget.MaxPrerequisites), p.service.maxFailedTopics-len(p.topics), size)
 			if err != nil {
 				return err
 			}
@@ -151,7 +151,7 @@ func (p *PreparedPlan) prepareCurriculum(ctx context.Context, requested []string
 		for _, call := range calls {
 			callBytes, fits := size(call)
 			// Divided topics count with all their calls against the limit for one plan.
-			if !fits || len(p.topics) == p.service.maxFailedTopics {
+			if !fits || callBytes > remainingBytes || len(p.topics) == p.service.maxFailedTopics {
 				return &PromptBudgetError{}
 			}
 			remainingBytes -= callBytes
