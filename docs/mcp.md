@@ -34,7 +34,7 @@ The server implements a bounded shutdown lifecycle over standard I/O:
 
 ### Remote endpoint
 
-`axiom-server mcp-http` serves the six tools to remote callers over the stateless Streamable HTTP binding of protocol revision 2026-07-28. The ordinary HTTP server and `axiom-server mcp` never open this listener, and stopping the command withdraws remote access. See [MCP Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) and [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
+`axiom-server mcp-http` serves the seven tools to remote callers over the stateless Streamable HTTP binding of protocol revision 2026-07-28. The ordinary HTTP server and `axiom-server mcp` never open this listener, and stopping the command withdraws remote access. See [MCP Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http) and [MCP authorization](https://modelcontextprotocol.io/specification/2026-07-28/basic/authorization).
 
 The TypeScript client 2.6.0 connects with the option `versionNegotiation: { mode: 'auto' }` and the Python client 2.4.0 with its default setting, while the 1.x versions of both cannot connect and work only over stdio.
 
@@ -70,7 +70,7 @@ Authentication runs first. The server then decodes the request, checks the `Mcp-
 |---|---|
 | `server/discover`, `tools/list` | Either `graph:read` or `plan:generate` |
 | `tools/call` for `generate_study_plan` | `plan:generate` |
-| `tools/call` for `get_cognitive_graph`, `get_next_topics`, `get_study_order`, `get_topic_path`, `list_topics` | `graph:read` |
+| `tools/call` for `get_cognitive_graph`, `get_next_topics`, `get_study_order`, `get_topic_path`, `get_topic_to_check`, `list_topics` | `graph:read` |
 
 A caller lacking a required scope receives HTTP 403 with `WWW-Authenticate: Bearer error="insufficient_scope", scope="<needed scope>", resource_metadata="<metadata URL>"`. Discovery and listing challenges ask for `graph:read`.
 
@@ -101,7 +101,7 @@ One caller, which is one subject or [registered client](configuration.md#verifie
 The body limit follows from the topic limits: 64 KiB plus 1,539 bytes for each topic that `MAX_FAILED_TOPICS` and `MAX_MASTERED_TOPICS` allow together, and never more than 4 MiB. With the defaults it is 850,426 bytes.
 
 - For up to 2,682 topics, a request fits if it names each topic once, written as in `list_topics`, and the rest stays within 64 KiB. The script of the names and the JSON escaping do not matter.
-- A study order can have two lists of `MAX_MASTERED_TOPICS` topics, which share this limit. Up to 2,672 topics in each list, they fit if a name takes at most 784 bytes on average as the body writes it. A name of 128 characters needs at most 771 bytes, or more if some of its characters take two `\u` escapes, as emoji do.
+- A study order and a topic check can have two lists of `MAX_MASTERED_TOPICS` topics, which share this limit. Up to 2,672 topics in each list, they fit if a name takes at most 784 bytes on average as the body writes it. A name of 128 characters needs at most 771 bytes, or more if some of its characters take two `\u` escapes, as emoji do.
 - A larger body receives HTTP 413 with a JSON-RPC error that names the limit. Some clients do not show this text; look for `status` 413 in `mcp.access`.
 
 The endpoint also limits how much memory large requests use at the same time. A body of up to 64 KiB never waits for others, unless it has thousands of objects or arrays, which no tool needs. A larger one can wait, and this time counts toward `REQUEST_TIMEOUT`. If its turn does not come within that time, the request receives HTTP 503 `service_unavailable` with `Retry-After: 1`.
@@ -125,7 +125,7 @@ Each tool call is bounded by `REQUEST_TIMEOUT` and then returns a `gateway_timeo
 
 ## Client Configuration
 
-Five of the six tools read only the curriculum and need no model provider. For them, run `axiom-server-launch mcp` from an extracted release archive with the library of your platform:
+Six of the seven tools read only the curriculum and need no model provider. For them, run `axiom-server-launch mcp` from an extracted release archive with the library of your platform:
 
 ```json
 {
@@ -198,11 +198,11 @@ The tracing provider flushes on stdin EOF and signal shutdown. On a signal, tool
 
 ## Available Tools
 
-The MCP server exposes six tools. `tools/list` returns a title and hints for each, over stdio and over the [remote endpoint](#remote-endpoint).
+The MCP server exposes seven tools. `tools/list` returns a title and hints for each, over stdio and over the [remote endpoint](#remote-endpoint).
 
 ### Instructions for assistants
 
-The server also sends the field `instructions` of the protocol in the answers to `initialize` and `server/discover`. The text says that an assistant can pass the names of the user as they are and finds the right ones with `list_topics`, which tools give the order of study without a model, that the links in their answers are approved by the operator, and what `generate_study_plan` costs. It is the same for every client, whatever the scopes of its token. The field is optional: a client decides whether its model sees the text.
+The server also sends the field `instructions` of the protocol in the answers to `initialize` and `server/discover`. The text says that an assistant can pass the names of the user as they are and finds the right ones with `list_topics`, which tool finds the missing prerequisite of a failed topic, which tools give the order of study without a model, that the links in their answers are approved by the operator, and what `generate_study_plan` costs. It is the same for every client, whatever the scopes of its token. The field is optional: a client decides whether its model sees the text.
 
 ### Titles and hints
 
@@ -215,9 +215,10 @@ Each tool sends its title as `title` and as `annotations.title`. A client shows 
 | `get_next_topics` | Get next topics | `readOnlyHint` true, `idempotentHint` false, `openWorldHint` false |
 | `get_study_order` | Get study order | `readOnlyHint` true, `idempotentHint` false, `openWorldHint` false |
 | `get_topic_path` | Get topic path | `readOnlyHint` true, `idempotentHint` false, `openWorldHint` false |
+| `get_topic_to_check` | Get topic to check | `readOnlyHint` true, `idempotentHint` false, `openWorldHint` false |
 | `list_topics` | List topics | `readOnlyHint` true, `idempotentHint` false, `openWorldHint` false |
 
-The five graph tools only read the loaded curriculum. `generate_study_plan` calls the configured model and uses provider tokens, so it is not marked read-only. `destructiveHint` and `idempotentHint` have a meaning only when `readOnlyHint` is false. For the read-only tools the server leaves out the first and sends the second with its default, false.
+The six graph tools only read the loaded curriculum. `generate_study_plan` calls the configured model and uses provider tokens, so it is not marked read-only. `destructiveHint` and `idempotentHint` have a meaning only when `readOnlyHint` is false. For the read-only tools the server leaves out the first and sends the second with its default, false.
 
 A hint is information, not a permission. Each client decides how to use it. The hints do not change the [scopes](#scopes-and-methods), the quota, the inputs or the outputs of a tool.
 
@@ -308,6 +309,21 @@ For one target, the tool arguments and the `structuredContent` of the result are
 ```
 
 Each approved link adds about 150 bytes. With three links for each topic, an order of 84 topics of the example curriculum has 47 KB instead of 9 KB, and one of all 130 topics 72 KB instead of 13 KB. A client can keep an answer of that length from its model, which then does not see the order. With one link for each topic, the 130 topics have 33 KB.
+
+### `get_topic_to_check`
+
+Names the one topic to test a learner on next, to find which prerequisite of a failed topic is missing. After each test, add the topic to one of the two lists and call again, until `start_with` names the topic to begin with. It calls no model and stores nothing about the learner. It takes the same input and returns the same output as [`POST /api/v1/topics/check`](api.md#post-apiv1topicscheck), which also defines the choice, the limits and an example.
+
+If the learner can simply tell you what they know, send that as `mastered_topics` to `get_study_order`; then no check is needed.
+
+- **Parameters**:
+  - `failed_topics` (array of strings, required): Failed concepts, and every checked topic that the learner failed, within the larger of `MAX_FAILED_TOPICS` and `MAX_MASTERED_TOPICS`.
+  - `mastered_topics` (array of strings, optional): Known concepts, and every checked topic that the learner passed, within `MAX_MASTERED_TOPICS`. A topic in both lists is an error.
+- **Output**: Structured JSON object containing `check` and `start_with` (one is an object with `name`, `prerequisites`, and `dependents`, the other `null`), `open_count` (number of topics that can still be the gap), and `known_topics` (array of names).
+
+This tool assumes that a learner who knows a topic also knows its prerequisites. The other tools do not assume this. A mastered topic that requires a failed one is no proof of its prerequisites. `known_topics` shows every topic taken for known. One wrong answer leads to the wrong place, so use a short test for each check, for example two of three questions right, not a single question.
+
+Once the gap is found, `get_study_order` with `known_topics` as `mastered_topics` lists everything that is left. The API reference says how to [go on from there](api.md#after-the-gap-is-found), also if a check was misleading.
 
 ### `list_topics`
 
@@ -421,7 +437,7 @@ Use the [library of your platform](deployment.md#run-an-archive) and the setting
 
 ### In-process Streamable HTTP
 
-`internal/mcpserver.NewStreamableHTTPHandler` constructs an `http.Handler` for in-process use with the six curriculum tools. It accepts `POST` with `Mcp-Protocol-Version: 2026-07-28` and the corresponding JSON-RPC request metadata, returning JSON or request-scoped SSE. It allows an absent `Origin` and checks that a supplied origin matches the request scheme and host. See [MCP Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http).
+`internal/mcpserver.NewStreamableHTTPHandler` constructs an `http.Handler` for in-process use with the seven curriculum tools. It accepts `POST` with `Mcp-Protocol-Version: 2026-07-28` and the corresponding JSON-RPC request metadata, returning JSON or request-scoped SSE. It allows an absent `Origin` and checks that a supplied origin matches the request scheme and host. See [MCP Streamable HTTP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/transports/streamable-http).
 
 Reuse one handler across requests to share `LLM_MAX_CONCURRENCY` and `LLM_QUEUE_TIMEOUT`. The body and the request ID have the [limits](#limits) of the remote endpoint. The handler sets no read deadline, so set `ReadTimeout` on the hosting `http.Server`. Closing a response cancels reasoning and graph traversal for that request. The fixed HTTP registry advertises tool discovery and invocation. The hosting `http.Server` owns graceful shutdown and drains active requests.
 
