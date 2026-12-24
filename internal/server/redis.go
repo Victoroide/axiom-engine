@@ -21,10 +21,11 @@ import (
 	"github.com/Victoroide/axiom-engine/internal/config"
 )
 
-func openRedis(cfg config.Redis) (*redisstorage.Storage, error) {
+func openRedis(cfg config.Redis, logger *slog.Logger) (*redisstorage.Storage, error) {
 	if cfg.URL == "" {
 		return nil, nil
 	}
+	useRedisLogger(logger)
 	client, err := newRedisClient(cfg)
 	if err != nil {
 		return nil, err
