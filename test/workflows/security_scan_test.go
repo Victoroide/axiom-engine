@@ -38,6 +38,8 @@ type workflowFile struct {
 
 type job struct {
 	Name           string
+	If             string
+	Needs          []string
 	RunsOn         string `yaml:"runs-on"`
 	TimeoutMinutes int    `yaml:"timeout-minutes"`
 	Permissions    map[string]string
@@ -60,6 +62,7 @@ type step struct {
 	If   string
 	Uses string
 	Run  string
+	Env  map[string]string
 	With map[string]any
 }
 
