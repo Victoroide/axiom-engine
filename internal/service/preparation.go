@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"slices"
 	"strconv"
 	"time"
 
@@ -74,6 +75,10 @@ func (p *PreparedPlan) prepareCurriculum(ctx context.Context, requested []string
 	for _, topic := range req.MasteredTopics {
 		mastered[topic] = true
 	}
+	failed := make(map[string]bool, len(req.FailedTopics))
+	for _, topic := range req.FailedTopics {
+		failed[topic] = true
+	}
 	indices := make(map[string]int, len(req.FailedTopics))
 	for index, topic := range requested {
 		key := graph.Canonical(topic)
@@ -128,7 +133,10 @@ func (p *PreparedPlan) prepareCurriculum(ctx context.Context, requested []string
 		hasText := g.ApprovedExplanation(topic) != ""
 		if hasText {
 			p.approved[topic] = true
-			if len(calls[0].request.PrerequisiteOrder) == 0 {
+			// The call for another failed topic must explain that topic.
+			open := slices.DeleteFunc(calls[0].request.PrerequisiteOrder, func(prerequisite string) bool { return failed[prerequisite] })
+			calls[0].request.PrerequisiteOrder = open
+			if len(open) == 0 {
 				p.finished = append(p.finished, domain.TopicProgress{Topic: topic, Index: indices[graph.Canonical(topic)], ItemsGenerated: approved + 1})
 				continue
 			}

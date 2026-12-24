@@ -16,7 +16,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - The object of a topic in the curriculum file can have an `explanation`, a text of at most 1,000 characters that you approve. Study plans then have this text, unchanged, instead of one of the model, with `"explanation_source": "approved"`. The study order and the next topics, over HTTP and MCP, return it in the new field `explanation`, without a model. Such a topic has only approved links. `validate-graph` names the topics without a text, and the start record counts those with one. See [Approved explanations](docs/knowledge-graph.md#approved-explanations).
-- Study plans call the model only for missing explanations. A plan that has a text for all its topics makes no model call: it works without a provider account, while the provider is down and while the circuit breaker is open. The README has [an example](README.md#without-a-model-account).
+- Study plans call the model only for missing explanations. A failed topic with a text needs no call for a prerequisite that is a failed topic too. A plan that has a text for all its topics makes no model call: it works without a provider account, while the provider is down and while the circuit breaker is open. The README has [an example](README.md#without-a-model-account).
 
 ## [0.11.0] - 2026-12-24
 
