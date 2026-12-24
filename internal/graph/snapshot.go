@@ -4,15 +4,41 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"io"
 	"sync/atomic"
+
+	"github.com/Victoroide/axiom-engine/internal/domain"
 )
 
 // Snapshot pairs an immutable curriculum graph with the digest of its source bytes.
 type Snapshot struct {
 	graph    *InMemoryGraph
 	revision string
+	list     topicList
+	sorted   topicList
+}
+
+// topicList is the encoded list of all topics, once a request has asked for it.
+type topicList struct{ data atomic.Pointer[[]byte] }
+
+// read encodes the list if none is there yet. Early callers do not wait for each
+// other, so that none depends on the client of another. All get the first list.
+func (l *topicList) read(ctx context.Context, g *InMemoryGraph, marshal func(any) ([]byte, error)) ([]byte, error) {
+	if data := l.data.Load(); data != nil {
+		return *data, ctx.Err()
+	}
+	topics, err := g.TopicsContext(ctx, "")
+	if err != nil {
+		return nil, err
+	}
+	data, err := marshal(domain.TopicsResponse{Topics: topics})
+	if err != nil {
+		return nil, err
+	}
+	l.data.CompareAndSwap(nil, &data)
+	return *l.data.Load(), nil
 }
 
 // Graph returns the immutable in-memory graph.
@@ -20,6 +46,17 @@ func (s *Snapshot) Graph() *InMemoryGraph { return s.graph }
 
 // Revision returns the SHA-256 of the local file, if loaded for reload.
 func (s *Snapshot) Revision() string { return s.revision }
+
+// TopicList returns the encoded list of all topics. All callers share it, so they
+// must not change it.
+func (s *Snapshot) TopicList(ctx context.Context) ([]byte, error) {
+	return s.list.read(ctx, s.graph, json.Marshal)
+}
+
+// SortedTopicList is TopicList as domain.MarshalSorted encodes it.
+func (s *Snapshot) SortedTopicList(ctx context.Context) ([]byte, error) {
+	return s.sorted.read(ctx, s.graph, domain.MarshalSorted)
+}
 
 // Curriculum is the source of the current snapshot for a serving process.
 type Curriculum struct {
