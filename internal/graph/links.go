@@ -114,8 +114,8 @@ func cleanExplanation(text *string) error {
 	if *text == "" {
 		return fmt.Errorf("has an empty explanation")
 	}
-	if utf8.RuneCountInString(*text) > domain.MaxExplanationRunes {
-		return fmt.Errorf("explanation exceeds %d runes", domain.MaxExplanationRunes)
+	if n := utf8.RuneCountInString(*text); n > domain.MaxExplanationRunes {
+		return fmt.Errorf("explanation has %d characters, at most %d are allowed", n, domain.MaxExplanationRunes)
 	}
 	for _, r := range *text {
 		switch r {
