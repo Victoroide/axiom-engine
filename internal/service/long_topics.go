@@ -16,8 +16,9 @@ const partPrerequisites = 7
 // divideTopic returns several smaller calls for a topic that does not fit into
 // one. Each asks for a part of the prerequisites in study order and carries only
 // the relations that connect this part with the topic. The first call has the
-// nearest prerequisites and must explain the topic itself. A topic that asks for
-// no prerequisites keeps one call. More than maxCalls calls do not fit into the plan.
+// nearest prerequisites and must explain the topic itself, unless it has an approved
+// explanation. A topic that asks for no prerequisites keeps one call. More than
+// maxCalls calls do not fit into the plan.
 func divideTopic(ctx context.Context, g *graph.InMemoryGraph, request TopicRequest, chain []string, longest, maxCalls int) ([]preparedTopic, error) {
 	needed := map[string]bool{request.Topic: true}
 	for _, prerequisite := range chain {
@@ -40,15 +41,15 @@ func divideTopic(ctx context.Context, g *graph.InMemoryGraph, request TopicReque
 			relations = slices.DeleteFunc(relations, func(t domain.GraphTuple) bool { return !needed[t.Subject] || !needed[t.Object] })
 		}
 		request.GraphContext, request.PrerequisiteOrder = relations, part
-		parts[last-i] = preparedTopic{request: request, contextBytes: contextBytes(relations, request.VARKProfile), earlier: i != last}
+		parts[last-i] = preparedTopic{request: request, contextBytes: contextBytes(relations, request.VARKProfile), topicOptional: i != last}
 	}
 	return parts, nil
 }
 
 // missingItem returns the topic if the reply cannot be used for this call, and ""
-// otherwise. A call for earlier prerequisites need not explain the topic again.
+// otherwise. A call that need not explain the topic must explain a prerequisite.
 func (p preparedTopic) missingItem(items []domain.PlanItem) string {
-	if !p.earlier {
+	if !p.topicOptional {
 		return missingTopic(items, []string{p.request.Topic})
 	}
 	if order := p.request.PrerequisiteOrder; len(withoutItem(order, items)) < len(order) {

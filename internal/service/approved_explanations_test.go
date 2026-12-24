@@ -3,7 +3,6 @@ package service
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -86,7 +85,11 @@ func TestApprovedExplanationsProperty(t *testing.T) {
 			if text := fmt.Sprintf("%+v", req); strings.Contains(text, approvedMark) {
 				return nil, fmt.Errorf("the request holds an approved text: %s", text)
 			}
-			return slices.Clone(replies[req.Topic]), nil
+			reply := slices.Clone(replies[req.Topic])
+			if len(req.PrerequisiteOrder) > 0 { // A topic with a text needs one of them.
+				reply = append(reply, domain.PlanItem{Topic: req.PrerequisiteOrder[0], Explanation: modelMark})
+			}
+			return reply, nil
 		})
 		opts := Options{Logger: slog.New(slog.DiscardHandler), LLMTimeout: time.Second, MaxFailedTopics: 10, ApprovedLinksOnly: rapid.Bool().Draw(t, "approved links only")}
 		if rapid.Bool().Draw(t, "check") {
@@ -144,18 +147,6 @@ func explainedGraph(t *testing.T, entries string) *graph.Snapshot {
 		t.Fatal(err)
 	}
 	return snapshot
-}
-
-// The model still has to answer for a failed topic, also if its text is approved.
-func TestApprovedExplanationDoesNotReplaceAReply(t *testing.T) {
-	g := explainedGraph(t, `,{"topic":"Recursion","explanation":"Approved"},{"topic":"Functions","explanation":"Approved"}`).Graph()
-	planner := plannerFunc(func(context.Context, TopicRequest) ([]domain.PlanItem, error) {
-		return []domain.PlanItem{{Topic: "Functions", Explanation: "Model"}}, nil
-	})
-	svc := NewReasoningService(g, planner, Options{LLMTimeout: time.Second, MaxFailedTopics: 1, Logger: slog.New(slog.DiscardHandler)})
-	if _, err := svc.GeneratePlan(t.Context(), domain.AdaptivePlanRequest{FailedTopics: []string{"Recursion"}}); !errors.Is(err, ErrInvalidOutput) {
-		t.Fatalf("error = %v, want %v", err, ErrInvalidOutput)
-	}
 }
 
 // The links of the model that go with its text are neither checked nor counted, and
@@ -220,11 +211,11 @@ func TestGraphReloadKeepsTheExplanationsOfARunningPlan(t *testing.T) {
 			curriculum := graph.NewCurriculum(tc.start)
 			planner := plannerFunc(func(_ context.Context, req TopicRequest) ([]domain.PlanItem, error) {
 				curriculum.Publish(tc.reload)
-				return []domain.PlanItem{{Topic: req.Topic, Explanation: "Model"}}, nil
+				return []domain.PlanItem{{Topic: "Functions", Explanation: "Model"}, {Topic: req.Topic, Explanation: "Model"}}, nil
 			})
 			svc := NewReasoningServiceWithCurriculum(curriculum, planner, Options{LLMTimeout: time.Second, MaxFailedTopics: 1, Logger: slog.New(slog.DiscardHandler)})
-			plan, err := svc.GeneratePlan(t.Context(), domain.AdaptivePlanRequest{FailedTopics: []string{"Functions"}})
-			if err != nil || len(plan.Items) != 1 || [2]string{plan.Items[0].Explanation, plan.Items[0].ExplanationSource} != tc.want {
+			plan, err := svc.GeneratePlan(t.Context(), domain.AdaptivePlanRequest{FailedTopics: []string{"Recursion"}})
+			if err != nil || len(plan.Items) != 2 || [2]string{plan.Items[0].Explanation, plan.Items[0].ExplanationSource} != tc.want {
 				t.Fatalf("plan = %+v, error = %v, want %v", plan.Items, err, tc.want)
 			}
 		})

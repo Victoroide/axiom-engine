@@ -155,12 +155,12 @@ type PipelineMeta struct {
 	// by the BFS subgraph traversal for the given failed topics.
 	SubgraphTuples int `json:"subgraph_tuples" validate:"required" example:"12"`
 
-	// TopicsProcessed is the count of failed topics that were individually
-	// sent to the LLM via the parallel fan-out stage.
+	// TopicsProcessed is the count of failed topics in the plan, also of those
+	// that needed no LLM call because their explanations are approved.
 	TopicsProcessed int `json:"topics_processed" validate:"required" example:"2"`
 
 	// ItemsGenerated is the total number of study items returned across
-	// all per-topic LLM calls before deduplication.
+	// all per-topic LLM calls before deduplication. It is 0 without a call.
 	ItemsGenerated int `json:"items_generated" validate:"required" example:"6"`
 
 	// ItemsValidated is the count of study items remaining after the

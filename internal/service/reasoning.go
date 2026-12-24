@@ -161,7 +161,14 @@ func (p *PreparedPlan) Generate(ctx context.Context, options ...PlanOption) (dom
 	for _, option := range options {
 		option(&opts)
 	}
+	// Without a call, nothing else notices that the request has ended.
+	if err := ctx.Err(); err != nil && len(p.topics) == 0 {
+		return domain.PlanResponse{}, err
+	}
 	if opts.progress != nil {
+		for _, topic := range p.finished {
+			opts.progress(topic)
+		}
 		opts.progress = joinProgress(p.topics, opts.progress)
 	}
 	opts.retries = &atomic.Int64{}
@@ -207,7 +214,7 @@ func (p *PreparedPlan) Generate(ctx context.Context, options ...PlanOption) (dom
 	_, outputSpan := telemetry.Start(ctx, "plan.validate_output")
 	defer outputSpan.End()
 	duplicates := countTotalItems(plans) - len(merged)
-	merged = useApprovedItems(merged, p.topics, p.snapshot.Graph())
+	merged = useApprovedItems(merged, p.approved, p.snapshot.Graph())
 	clearModelLinks(merged, p.snapshot.Graph(), s.approvedLinksOnly)
 	merged, resourcesDropped := sanitizeOutput(merged, req.VARKProfile, s.preserveDisplayJoins)
 	s.metrics.ObserveDroppedResources(resourcesDropped)

@@ -20,7 +20,7 @@ import (
 // the span of the request has it, with the whole answer.
 func TestApprovedExplanationsStayOutOfTheProviderCall(t *testing.T) {
 	const mark = "approved-only-here"
-	g, err := graph.Decode(strings.NewReader(`[{"subject":"Recursion","relation":"depends_on","object":"Functions"},{"topic":"Recursion","explanation":"` + mark + `"},{"topic":"Functions","explanation":"` + mark + `"}]`))
+	g, err := graph.Decode(strings.NewReader(`[{"subject":"Recursion","relation":"depends_on","object":"Functions"},{"topic":"Functions","explanation":"` + mark + `"}]`))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -37,8 +37,8 @@ func TestApprovedExplanationsStayOutOfTheProviderCall(t *testing.T) {
 	if err := json.Unmarshal(callProviderHTTP(t, app, providerFailure{mode: "ok", status: http.StatusOK}), &plan); err != nil {
 		t.Fatal(err)
 	}
-	if len(plan.Items) != 2 || plan.Items[0].Explanation != mark || plan.Items[1].Explanation != mark {
-		t.Fatalf("items = %+v, want both topics with the approved explanation", plan.Items)
+	if len(plan.Items) != 2 || plan.Items[0].Explanation != mark || plan.Items[1].Explanation == mark {
+		t.Fatalf("items = %+v, want the approved explanation for Functions only", plan.Items)
 	}
 	requests := f.capturedRequests()
 	if len(requests) != 1 || !strings.Contains(requests[0].body, "Recursion") || strings.Contains(fmt.Sprint(requests), mark) {
