@@ -11,7 +11,7 @@ func TestAdapterSendsOptionsThatModelsAccept(t *testing.T) {
 	const (
 		openAI         = `{"max_completion_tokens":4096}` // The fixture has a base URL.
 		anthropic      = `{"max_tokens":16000}`
-		ollama         = `{"max_tokens":2048,"temperature":0.1}`
+		ollama         = `{"max_tokens":2048,"reasoning_effort":"none","temperature":0.1}`
 		compatible     = `{"max_tokens":4096,"temperature":0.1}`
 		google         = `{"generationConfig":{"maxOutputTokens":16000}}`
 		currentBedrock = `{"additionalModelRequestFields":{},"inferenceConfig":{"maxTokens":16000}}`
@@ -51,19 +51,7 @@ func TestAdapterSendsOptionsThatModelsAccept(t *testing.T) {
 			if len(requests) != 1 {
 				t.Fatalf("requests = %d, want 1", len(requests))
 			}
-			var options map[string]any
-			if err := json.Unmarshal([]byte(requests[0].body), &options); err != nil {
-				t.Fatal(err)
-			}
-			for _, field := range []string{"model", "messages", "contents"} {
-				delete(options, field)
-			}
-			sent, err := json.Marshal(options)
-			if err != nil {
-				t.Fatal(err)
-			}
-			// The Bedrock client holds the temperature in single precision.
-			if got := strings.ReplaceAll(string(sent), "0.10000000149011612", "0.1"); got != tc.options {
+			if got := requestOptions(t, requests[0].body); got != tc.options {
 				t.Errorf("options = %s, want %s", got, tc.options)
 			}
 			recorded := false
@@ -75,4 +63,67 @@ func TestAdapterSendsOptionsThatModelsAccept(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Each value reaches the request in the one field that the provider documents.
+func TestAdapterSendsReasoningEffort(t *testing.T) {
+	const compatible = `{"max_tokens":300,"reasoning_effort":"%s","temperature":0.1}`
+	for _, tc := range []struct {
+		provider, unset, options string
+		values                   []string
+	}{
+		{"openai", `{"max_completion_tokens":300}`, `{"max_completion_tokens":300,"reasoning_effort":"%s"}`, []string{"none", "minimal", "low", "medium", "high"}},
+		{"openai-generic", `{"max_tokens":300,"temperature":0.1}`, compatible, []string{"none", "minimal", "low", "medium", "high"}},
+		{"ollama", `{"max_tokens":300,"temperature":0.1}`, compatible, []string{"", "none", "minimal", "low", "medium", "high"}},
+		{"anthropic", `{"max_tokens":300}`, `{"max_tokens":300,"output_config":{"effort":"%s"}}`, []string{"low", "medium", "high"}},
+		{"anthropic", `{"max_tokens":300}`, `{"max_tokens":300,"thinking":{"type":"disabled"}}`, []string{"none"}},
+		{"google-ai", `{"generationConfig":{"maxOutputTokens":300}}`, `{"generationConfig":{"maxOutputTokens":300,"thinkingConfig":{"thinkingLevel":"%s"}}}`, []string{"minimal", "low", "medium", "high"}},
+		{"aws-bedrock", `{"additionalModelRequestFields":{},"inferenceConfig":{"maxTokens":300,"temperature":0.1}}`, "", nil},
+	} {
+		want := map[string]string{"default": tc.unset}
+		if tc.provider != "ollama" {
+			want[""] = tc.unset
+		}
+		for _, value := range tc.values {
+			sent := value
+			if value == "" {
+				sent = "none"
+			}
+			want[value] = strings.ReplaceAll(tc.options, "%s", sent)
+		}
+		for effort, options := range want {
+			t.Run(tc.provider+"/"+effort, func(t *testing.T) {
+				f := newProviderFixture(t, tc.provider, "ok")
+				f.settings.MaxOutputTokens, f.settings.ReasoningEffort = 300, effort
+				if items, err := New(f.settings).GenerateTopic(t.Context(), topicRequest()); err != nil || len(items) != 1 {
+					t.Errorf("items = %+v, error = %v", items, err)
+				}
+				requests := f.capturedRequests()
+				if len(requests) != 1 {
+					t.Fatalf("requests = %d, want 1", len(requests))
+				}
+				if got := requestOptions(t, requests[0].body); got != options {
+					t.Errorf("options = %s, want %s", got, options)
+				}
+			})
+		}
+	}
+}
+
+// requestOptions returns the fields of a request body except its model and prompt.
+func requestOptions(t *testing.T, body string) string {
+	t.Helper()
+	var options map[string]any
+	if err := json.Unmarshal([]byte(body), &options); err != nil {
+		t.Fatal(err)
+	}
+	for _, field := range []string{"model", "messages", "contents"} {
+		delete(options, field)
+	}
+	sent, err := json.Marshal(options)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The Bedrock client holds the temperature in single precision.
+	return strings.ReplaceAll(string(sent), "0.10000000149011612", "0.1")
 }

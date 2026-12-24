@@ -168,6 +168,9 @@ func clientOptions(cfg config.LLM) map[string]any {
 		// templates of some models refuse or drop. This option is not in the request.
 		opts["default_role"] = "user"
 	}
+	// Without an effort in the request the model decides how much it reasons.
+	effort := cfg.Effort()
+	setsEffort := effort != config.ReasoningEffortDefault
 	switch cfg.Provider {
 	case "aws-bedrock":
 		if cfg.BedrockRegion != "" {
@@ -180,17 +183,33 @@ func clientOptions(cfg config.LLM) map[string]any {
 		opts["inference_configuration"] = inference
 		opts[complete] = []string{"end_turn", "stop_sequence"}
 	case "google-ai":
-		opts["generationConfig"] = map[string]any{"maxOutputTokens": cfg.OutputTokens()}
+		generation := map[string]any{"maxOutputTokens": cfg.OutputTokens()}
+		if setsEffort {
+			generation["thinkingConfig"] = map[string]any{"thinkingLevel": effort}
+		}
+		opts["generationConfig"] = generation
 		opts[complete] = []string{"STOP"}
 	case "openai":
 		opts["max_completion_tokens"] = cfg.OutputTokens()
+		if setsEffort {
+			opts["reasoning_effort"] = effort
+		}
 		opts[complete] = []string{"stop"}
 	case "anthropic":
 		opts["max_tokens"] = cfg.OutputTokens()
+		switch {
+		case effort == "none":
+			opts["thinking"] = map[string]any{"type": "disabled"}
+		case setsEffort:
+			opts["output_config"] = map[string]any{"effort": effort}
+		}
 		opts[complete] = []string{"end_turn", "stop_sequence"}
 	default:
 		opts["max_tokens"] = cfg.OutputTokens()
 		opts["temperature"] = plannerTemperature
+		if setsEffort {
+			opts["reasoning_effort"] = effort
+		}
 		// Compatible servers have several names for a normal end. These are max_tokens
 		// and the other ends that OpenAI, Mistral, DeepSeek and vLLM document, except
 		// tool calls, which no request asks for.

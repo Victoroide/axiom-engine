@@ -202,6 +202,62 @@ func TestBaseURLErrorNamesWhereTheAddressEnds(t *testing.T) {
 	}
 }
 
+func TestReasoningEffort(t *testing.T) {
+	remote := mcpHTTPEnv(t)
+	loaders := map[string]func(func(string) string) (Config, error){"HTTP": Load, "MCP": LoadMCP, "remote MCP": func(getenv func(string) string) (Config, error) {
+		cfg, _, err := LoadMCPHTTP(func(key string) string {
+			if value := getenv(key); value != "" && key != "AXIOM_AUTH_DISABLED" {
+				return value
+			}
+			return remote[key]
+		})
+		return cfg, err
+	}}
+	const invalid = "LLM_REASONING_EFFORT must be default, none, minimal, low, medium or high"
+	refused := map[string]string{
+		"anthropic/minimal": "LLM_REASONING_EFFORT=minimal is not supported for anthropic",
+		"google-ai/none":    "LLM_REASONING_EFFORT=none is not supported for google-ai",
+	}
+	for _, effort := range []string{"none", "minimal", "low", "medium", "high"} {
+		refused["aws-bedrock/"+effort] = "LLM_REASONING_EFFORT is not supported for aws-bedrock"
+	}
+	for name, load := range loaders {
+		for _, provider := range []string{"aws-bedrock", "openai", "anthropic", "google-ai", "ollama", "openai-generic"} {
+			for _, effort := range []string{"", "default", "none", "minimal", "low", "medium", "high", "xhigh", "max", "None", " low", "0"} {
+				t.Run(name+"/"+provider+"/"+effort, func(t *testing.T) {
+					env := map[string]string{
+						"AXIOM_AUTH_DISABLED": "true", "LLM_PROVIDER": provider, "LLM_MODEL": "chosen", "LLM_REASONING_EFFORT": effort,
+						"OPENAI_API_KEY": "test-key", "ANTHROPIC_API_KEY": "test-key", "GOOGLE_API_KEY": "test-key",
+					}
+					if provider == "openai-generic" {
+						env["LLM_BASE_URL"] = "https://example.com/v1"
+					}
+					want, wantError := effort, refused[provider+"/"+effort]
+					switch effort {
+					case "":
+						want = "default"
+						if provider == "ollama" {
+							want = "none"
+						}
+					case "xhigh", "max", "None", " low", "0":
+						wantError = invalid
+					}
+					c, err := load(func(k string) string { return env[k] })
+					if wantError != "" {
+						if err == nil || err.Error() != wantError {
+							t.Fatalf("error = %v, want %q", err, wantError)
+						}
+						return
+					}
+					if err != nil || c.LLM.ReasoningEffort != want || c.LLM.Effort() != want {
+						t.Fatalf("effort = %q, error = %v, want %q", c.LLM.ReasoningEffort, err, want)
+					}
+				})
+			}
+		}
+	}
+}
+
 func TestDefaultReplyLimitFitsTheModel(t *testing.T) {
 	const profileARN = "arn:aws:bedrock:us-east-1:123456789012:"
 	for _, tc := range []struct {

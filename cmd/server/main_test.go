@@ -398,7 +398,7 @@ func TestStartupRecordOmitsSecrets(t *testing.T) {
 				"rate_limit_max": float64(70), "rate_limit_window": "30s",
 				"request_timeout": "20s", "llm_timeout": "15s", "llm_queue_timeout": "2s",
 				"shutdown_timeout": "25s", "shutdown_drain_delay": "1s",
-				"llm_max_concurrency": float64(12), "llm_max_output_tokens": float64(4096), "max_failed_topics": float64(8),
+				"llm_max_concurrency": float64(12), "llm_max_output_tokens": float64(4096), "llm_reasoning_effort": "default", "max_failed_topics": float64(8),
 				"cors_origins_count": float64(1), "trusted_proxies_count": float64(2),
 				"graph_source": tc.graphSource, "graph_tuples": float64(1), "aws_region_source": "AWS_REGION",
 			} {
