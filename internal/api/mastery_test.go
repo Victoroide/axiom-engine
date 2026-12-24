@@ -95,6 +95,8 @@ func TestMasteryQueryStates(t *testing.T) {
 		status                int
 	}{
 		{query: "mastered=Merge%20Sort,Dynamic%20Programming", state: "mastered", status: 200},
+		{query: "", state: "unassessed", status: 200},
+		{query: "mastered", state: "unassessed", status: 200},
 		{query: "mastered=", state: "unassessed", status: 200},
 		{query: "mastered=,", state: "unassessed", status: 200},
 		{query: "mastered=Unknown", details: `mastered contains unknown topics: "Unknown"`, status: 422},

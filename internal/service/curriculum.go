@@ -35,9 +35,6 @@ func CognitiveGraphContext(ctx context.Context, requested []string, targets, mas
 		}
 		target = stored
 	}
-	if mastered == nil {
-		return g.GenerateCognitiveShadowContext(ctx, topics, target)
-	}
 	history := make([]string, 0, len(mastered))
 	for _, topic := range mastered {
 		if err := ctx.Err(); err != nil {

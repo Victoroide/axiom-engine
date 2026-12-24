@@ -158,7 +158,7 @@ func validationResponse(c fiber.Ctx, err *service.ValidationError) error {
 
 // handleCognitiveGraph returns a deterministic concept neighborhood.
 // @Summary Get cognitive shadow graph
-// @Description Return concept nodes annotated with failed, learning, mastered or unassessed state. Without the parameter mastered, the state mastered is a guess, not evidence. Verified mode requires the graph:read scope for GET and HEAD.
+// @Description Return concept nodes annotated with failed, learning, mastered or unassessed state. A topic is mastered only if the parameter mastered lists it; a topic with no evidence is unassessed. Verified mode requires the graph:read scope for GET and HEAD.
 // @ID getCognitiveGraph
 // @Tags Tutor
 // @Produce json
@@ -166,7 +166,7 @@ func validationResponse(c fiber.Ctx, err *service.ValidationError) error {
 // @Security BearerAuth
 // @Param student_id path string true "Student identifier" example(student-42)
 // @Param topics query string true "Comma-separated failed topic names; may be repeated" example(Polymorphism,Recursion)
-// @Param mastered query []string false "Mastered topic names; may be repeated or comma-separated. Send it empty if you know of none: topics without evidence are then unassessed instead of mastered" collectionFormat(multi)
+// @Param mastered query []string false "Mastered topic names; may be repeated or comma-separated. Topics that are not listed, not failed and not a prerequisite of a failed topic are unassessed" collectionFormat(multi)
 // @Param target_topic query string false "Center the subgraph on one topic; must be one of topics" example(Recursion)
 // @Success 200 {object} domain.CognitiveGraphResponse
 // @Failure 400 {object} domain.ErrorResponse
@@ -200,11 +200,8 @@ func (h *Handler) handleCognitiveGraph(c fiber.Ctx) error {
 		targets = append(targets, string(value))
 	}
 	var mastered []string
-	if values := c.Request().URI().QueryArgs().PeekMulti("mastered"); len(values) > 0 {
-		mastered = make([]string, 0)
-		for _, value := range values {
-			mastered = append(mastered, strings.Split(string(value), ",")...)
-		}
+	for _, value := range c.Request().URI().QueryArgs().PeekMulti("mastered") {
+		mastered = append(mastered, strings.Split(string(value), ",")...)
 	}
 	ctx := c.Context()
 	result, err := service.CognitiveGraphContext(ctx, requested, targets, mastered, h.maxTopics, h.maxMastered, h.curriculum.Current().Graph())

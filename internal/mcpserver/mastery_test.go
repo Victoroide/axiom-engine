@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"testing"
@@ -101,6 +102,38 @@ func TestCognitiveToolMasteredHistory(t *testing.T) {
 				if result.IsError || string(actual) != string(want) {
 					t.Fatalf("result=%s want=%s", data, want)
 				}
+			}
+		})
+	}
+}
+
+func TestCognitiveToolWithoutHistoryHasNoMasteredState(t *testing.T) {
+	want := map[string]string{"Recursion": "failed", "Functions": "learning", "Merge Sort": "unassessed", "Dynamic Programming": "unassessed"}
+	for name, args := range map[string]map[string]any{
+		"omitted":        {"topics": []string{"Recursion"}},
+		"null":           {"topics": []string{"Recursion"}, "mastered": nil},
+		"empty":          {"topics": []string{"Recursion"}, "mastered": []string{}},
+		"with a target":  {"topics": []string{"Recursion"}, "target_topic": "Recursion"},
+		"blank entries":  {"topics": []string{"Recursion"}, "mastered": []string{" ", ""}},
+		"unrelated list": {"topics": []string{"Recursion"}, "mastered": []string{"Variables"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			client := sessionWithConfig(t, masteryConfig(t), successfulPlanner)
+			result, err := client.CallTool(t.Context(), &mcp.CallToolParams{Name: "get_cognitive_graph", Arguments: args})
+			if err != nil {
+				t.Fatal(err)
+			}
+			data, _ := json.Marshal(result.StructuredContent)
+			var got domain.CognitiveGraphResponse
+			if err := json.Unmarshal(data, &got); err != nil || result.IsError {
+				t.Fatalf("result=%s err=%v", data, err)
+			}
+			states := make(map[string]string, len(got.Nodes))
+			for _, node := range got.Nodes {
+				states[node.ID] = node.CognitiveState
+			}
+			if !maps.Equal(states, want) {
+				t.Fatalf("states=%v want=%v", states, want)
 			}
 		})
 	}
