@@ -89,8 +89,8 @@ type streamableOptions struct {
 	negotiate bool
 	origins   *OriginPolicy
 	gate      Gate
-	// caller names the authenticated caller. Without it, the bodies that arrive
-	// at the same time have no limit.
+	// caller names the authenticated caller. Without it, the bodies of the open
+	// requests have no limit.
 	caller func(*http.Request) string
 }
 
@@ -136,20 +136,23 @@ func newStreamableHandler(s *mcp.Server, logger *slog.Logger, opts streamableOpt
 				return
 			}
 		}
-		arrived := func() {}
+		caller, arrived := "", func() {}
 		if opts.caller != nil {
+			caller = opts.caller(r)
 			var ok bool
-			if arrived, ok = arriving.admit(opts.caller(r), r.ContentLength, opts.bodyLimit); !ok {
+			if arrived, ok = arriving.admit(caller, r.ContentLength, opts.bodyLimit); !ok {
 				writeSaturated(w)
 				return
 			}
 			defer arrived()
 		}
 		body := readStreamableBody(w, r, opts.bodyLimit)
-		arrived()
 		if body == nil {
 			return
 		}
+		// From here on, the body counts with the length it has.
+		defer arriving.keep(caller, len(body))()
+		arrived()
 		request, ok := decodeStreamableEnvelope(body)
 		if !ok {
 			http.Error(w, "malformed MCP request", http.StatusBadRequest)

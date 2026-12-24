@@ -3,20 +3,20 @@ package mcpserver
 import "sync"
 
 const (
-	// callerBodiesBytes is how much one caller can send at the same time in
-	// request bodies. It is more than 70 of the largest bodies that the default
-	// limits allow.
+	// callerBodiesBytes is how much one caller can have at the same time in the
+	// bodies of its open requests. It is more than 70 of the largest bodies that
+	// the default limits allow.
 	callerBodiesBytes = 64 << 20
-	// allBodiesBytes is how much all callers together can send at the same time,
-	// apart from the first body of each caller.
+	// allBodiesBytes is the same for all callers together, apart from the room
+	// that each caller always has.
 	allBodiesBytes = 128 << 20
-	// minArrivingBytes is what a smaller body counts.
+	// minArrivingBytes is what a smaller body counts while it arrives.
 	minArrivingBytes = 32 << 10
 )
 
-// arrivingBodies limits the bodies that are still arriving, for each caller and
-// for all together. A caller that sends nothing else is always admitted, so the
-// slow connections of some callers never shut out another.
+// arrivingBodies limits the bodies of all open requests, for each caller and for
+// all together. Each caller always has room for one body of the largest length,
+// so the slow connections of some callers never shut out another.
 type arrivingBodies struct {
 	mu    sync.Mutex
 	bytes map[string]int64
@@ -34,9 +34,23 @@ func (a *arrivingBodies) admit(caller string, length, limit int64) (release func
 	length = max(length, minArrivingBytes)
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if own := a.bytes[caller]; own > 0 && (own+length > callerBodiesBytes || a.total+length > allBodiesBytes) {
+	if own := a.bytes[caller]; own > 0 && own+length > limit && (own+length > callerBodiesBytes || a.total+length > allBodiesBytes) {
 		return nil, false
 	}
+	return a.add(caller, length), true
+}
+
+// keep counts a body that has arrived until its request ends, because the library
+// keeps it that long. It is never refused, because the length that it had to
+// announce was admitted before.
+func (a *arrivingBodies) keep(caller string, length int) (release func()) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.add(caller, int64(length))
+}
+
+// add counts length for the caller until release is called. It needs a.mu.
+func (a *arrivingBodies) add(caller string, length int64) (release func()) {
 	a.bytes[caller] += length
 	a.total += length
 	return sync.OnceFunc(func() {
@@ -46,5 +60,5 @@ func (a *arrivingBodies) admit(caller string, length, limit int64) (release func
 		if a.bytes[caller] -= length; a.bytes[caller] == 0 {
 			delete(a.bytes, caller)
 		}
-	}), true
+	})
 }
