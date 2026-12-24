@@ -96,7 +96,7 @@ Set up authentication. For shared-mode HTTP, set `AXIOM_INTERNAL_TOKEN` to a sec
 
 The launcher switches native logging and native tracing off. You can leave `BAML_LOG` unset; a value other than `off`, `error`, `warn` or `warning` fails startup. See [Native logging](docs/configuration.md#native-logging).
 
-Configure your [model provider](docs/configuration.md#model-provider-settings) and start the server:
+Configure your [model provider](docs/configuration.md#model-provider-settings) and start the server. Without a model account, leave the provider out: only plans for topics without an approved explanation need it.
 
 ```sh
 ./axiom-server-launch
@@ -169,6 +169,12 @@ The shortest way is the published image. Only the plan routes call a model provi
      {"topic": "Recursion", "explanation": "A recursive function solves a problem with a smaller copy of the same problem. A base case ends the calls."}
    ]
    EOF
+   ```
+
+   [Check the file](docs/knowledge-graph.md#validating-a-curriculum) with the image. It prints a summary, or the first mistake with its line:
+
+   ```sh
+   docker run --rm -v "$PWD/course.json:/course.json:ro" ghcr.io/victoroide/axiom-engine:v0.12.0 validate-graph /course.json
    ```
 
    Start the image again with this file. It needs a version later than 0.11.0; the others refuse the file.
@@ -505,6 +511,8 @@ Inspect the study-ordered prerequisite chain for a concept:
 curl -i "http://localhost:8080/api/v1/topics/Polymorphism/path" \
   -H "X-Internal-Token: $AXIOM_INTERNAL_TOKEN"
 ```
+
+Write a space in a topic name as `%20`, here and in `topics=` of the cognitive graph: `/api/v1/topics/Siglo%20de%20Oro/path`.
 
 ### Model Context Protocol (MCP) Stdio Server
 

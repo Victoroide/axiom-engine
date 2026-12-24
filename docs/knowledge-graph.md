@@ -2,6 +2,8 @@
 
 AxiomEngine models curriculum prerequisites using an in-memory directed graph. The graph governs local context extraction during adaptive plan generation, topological prerequisite ordering, and student cognitive state classification.
 
+To write a curriculum, start with [the file format](#graph_file-format-and-validation). The sections before it describe the program.
+
 ## Tuple Model
 
 The knowledge graph models domain relationships as directed Subject-Relation-Object (SRO) triples represented by `domain.GraphTuple`:
@@ -50,9 +52,9 @@ Canonical normalization (`internal/graph/canonical.go`) applies:
 3. Unicode case folding via `cases.Fold()`.
 4. Unicode Normalization Form C (`norm.NFC`).
 
-Distinct stored node names cannot share the same canonical form. During graph loading, the loader rejects any collision where two distinct node names produce an identical canonical key with `tuple %d at line %d has canonical node name collision: %q and %q`.
+Distinct stored node names cannot share the same canonical form. During graph loading, the loader rejects any collision where two distinct node names produce an identical canonical key with `tuple %d at line %d has canonical node name collision: %q and %q`. If both names in the message look the same, one has an invisible difference, such as a separate accent mark. Copy one name over the other.
 
-Original spellings, casing, and spacing of stored graph nodes are preserved in memory and returned in API responses.
+Original spellings, casing, and spacing of stored graph nodes are preserved in memory and returned in API responses. Accents count: `Reyes Catolicos` does not find `Reyes Católicos`.
 
 ### Language
 
@@ -197,6 +199,7 @@ The object of a topic can also have an `explanation`, a short text about the top
 A study plan then has this text, unchanged, with `"explanation_source": "approved"`. The [study order](api.md#post-apiv1topicsorder) and the [next topics](api.md#post-apiv1topicsnext) return it as `explanation` without calling a model, over HTTP and MCP.
 
 - **Form**: One paragraph of plain text with 1 to 1,000 characters (Unicode code points). Spaces at both ends are removed. Line breaks, also U+2028 and U+2029, and other control characters are refused, and so are format characters, except the two joiners U+200C and U+200D, which Persian, Indic scripts and joined emoji need.
+- **Quotation marks**: Write a quotation mark inside a text as `\"`, or use « » or “ ”. An unescaped one, or a real line break, gives only `invalid JSON syntax`. The quotation marks around keys and texts must be straight ones (`"`), which word processors often replace.
 - **What to write**: Write what the topic is, not why it matters for another one: the same text appears in every plan.
 - **Length**: Two or three sentences, about 250 characters, are enough. Long texts make the study order of a whole course so long that an assistant may not see all of it.
 - **Where to start**: Start with the topics that most others need. In the example curriculum, 20 of 130 texts cover two thirds of all items in plans for one topic. `validate-graph` [names the topics without a text](#validating-a-curriculum).
@@ -204,7 +207,7 @@ A study plan then has this text, unchanged, with `"explanation_source": "approve
 - **Assistants**: The MCP tools ask the assistant to give the text whole, but a language model can still shorten or reword it. An application that must show the exact text takes it from the answer of the HTTP API.
 - **Files of others**: Read a curriculum from somebody else before you use it. Learners and assistants see its texts.
 - **Links**: A topic with an approved explanation has no links of the model. Add approved links if it should have some.
-- **The model**: Approved explanations are never sent to the model provider. If all topics of a plan have one, or are mastered, the plan calls no model and works [without a model account](../README.md#without-a-model-account). If another topic needs a text and the model does not give a usable reply, the whole plan fails.
+- **The model**: Approved explanations are never sent to the model provider. If all topics of a plan have one, or are mastered, the plan calls no model and works [without a model account](../README.md#without-a-model-account). If another topic needs a text and the model does not give a usable reply, the whole plan fails. Without a model account that is HTTP 502 `upstream reasoning failed`, and the log names the topic that you asked for, not the ones that lack a text. Look for it and its prerequisites in `topics_without` of [`validate-graph`](#validating-a-curriculum), and ask for the [study order](operations.md#study-order-without-a-plan) until all have a text.
 
 Versions up to 0.11.0 refuse a file with approved explanations. See [Curriculum rollout](operations.md#curriculum-rollout).
 
@@ -228,7 +231,7 @@ Startup, reload, and `validate-graph` share the same curriculum validation rules
   - Traversal evaluates starting nodes in sorted order and rotates the cycle to its smallest node to report the path deterministically.
   - Diagnostics show at most 16 nodes and truncate node names exceeding 64 runes with an ellipsis, reporting total node count when nodes are omitted.
 - **Canonical Node Name Uniqueness**: Distinct node names may not share the same canonical form. See [Node Naming](#node-naming).
-- **Addressable Node Names**: The name rules are in [Node Naming](#node-naming). Violations fail startup validation reporting the tuple index, line, field (`subject` or `object`), a quoted prefix of at most 64 runes, and the violated rule (`tuple %d at line %d subject %.64q contains a comma`, `contains a control character`, `contains a format character`, `contains a replacement character`, or `exceeds 128 runes`).
+- **Addressable Node Names**: The name rules are in [Node Naming](#node-naming). Violations fail startup validation reporting the tuple index, line, field (`subject` or `object`), a quoted prefix of at most 64 runes, and the violated rule (`tuple %d at line %d subject %.64q contains a comma`, `contains a control character`, `contains a format character`, `contains a replacement character`, or `exceeds 128 runes`). A replacement character nearly always means that the file is not saved as UTF-8: save it again with that encoding.
 - **Approved Links and Explanations**: Every violation of the rules for [approved links](#approved-links) and [approved explanations](#approved-explanations) is an error. After `entry %d at line %d` it says:
   - For the object: `names the topic %.64q, which no tuple has`, `is a second entry for the topic %.64q`, `has an empty topic`, `has no resources`, `has more than 3 resources for the learning style %s`, `has an unknown key %.64q`, `has a repeated key %.64q`, or `has a wrong type at %s`, for example at `/resources/0/title`.
   - For one link, counted from zero: `resource %d has an empty title`, `title exceeds 200 runes`, `has an unknown resource_type %.64q; allowed: video, diagram, infographic (visual); ...` (the types of each learning style, as listed under [Approved links](#approved-links), separated by `;`), `repeats the url of another resource of this topic`, or `url must be an absolute http or https URL without a user name, with a host of ASCII letters, digits and hyphens, valid percent-encoding and at most 2048 characters after encoding`. In `title` and `url`, control, format and replacement characters are refused as in node names.
@@ -258,7 +261,7 @@ The CLI provides a `validate-graph` subcommand to verify curriculum files withou
 axiom-server validate-graph <file>
 ```
 
-- **Execution**: Runs the startup loader (`graph.Load`) before configuration parsing. Requires no `AXIOM_INTERNAL_TOKEN`, AWS credentials, or model provider configuration. It still loads the native BAML library, so from an archive first set the two `BAML_LIBRARY_*` variables as in [Run an extracted archive](../README.md#run-an-extracted-archive), and run `./axiom-server-launch validate-graph <file>`. Without them it can end with `panic: baml: initialization failed`.
+- **Execution**: Runs the startup loader (`graph.Load`) before configuration parsing. Requires no `AXIOM_INTERNAL_TOKEN`, AWS credentials, or model provider configuration. It still loads the native BAML library, so from an archive first set the two `BAML_LIBRARY_*` variables as in [Run an extracted archive](../README.md#run-an-extracted-archive), and run `./axiom-server-launch validate-graph <file>`. Without them it can end with `panic: baml: initialization failed`. With the published image, use the command in [Without a Model Account](../README.md#without-a-model-account).
 - **Output**: On successful validation, writes a JSON summary object to standard output (`stdout`) and exits 0:
   - `concepts`: Total count of unique concept nodes.
   - `relations`: Object mapping each relation type (`depends_on`, `is_a`) to its occurrence count, `0` for a type without tuples, so both keys are always present. Both `depends_on` and `is_a` edges count as prerequisite dependencies.
@@ -282,7 +285,7 @@ Example output for the embedded seed:
 - Names are compared in their [canonical form](#node-naming): capital letters and repeated spaces do not count, a missing space does (`Data base`, `Database`).
 - Names under four characters are not compared.
 - Names that differ only in a digit are a series and give no warning (`Algebra 1`, `Algebra 2`). Roman numerals are letters and give one (`Calculus I`, `Calculus II`).
-- Two swapped letters are not found (`Loop`, `Lopo`).
+- Two swapped letters and a different article are not found (`Loop`, `Lopo`; `Reconquista`, `La Reconquista`). Read `roots` for them: a topic there that should have prerequisites is often a second spelling.
 - Each pair appears once, sorted by name, and the list ends after 100 pairs.
 - Startup and reload do not look for similar names.
 

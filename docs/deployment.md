@@ -324,7 +324,7 @@ When validating against the complete checksum list, ensure all archives are down
 sha256sum -c checksums.txt
 ```
 
-(Use `shasum -a 256 -c checksums.txt` on macOS).
+(Use `shasum -a 256 -c checksums.txt` on macOS). If you downloaded only one archive, add `--ignore-missing`.
 
 Authenticate the checksums file using Cosign keyless verification against the workflow identity, substituting the exact escaped release tag:
 
@@ -435,7 +435,7 @@ The archive launcher and image entrypoint start the service directly. Diagnostic
    - `mcp-http`: change `MCP_BIND_ADDR` and `MCP_METRICS_ADDR` instead. In Docker, change `--ip` and the host port in `-p` too.
    - `axiom-server mcp`: it has no port. Change the paths or the image in the [client configuration](mcp.md#client-configuration), restart the client, and skip the next two steps.
 
-5. A refused setting ends the start with exit code 1, and `server.failed` names it. Otherwise [`/readyz`](#probes) answers 200 on the new port. `mcp-http` has no `/readyz`: request its metadata under the public host name, for example with `curl --connect-to mcp.example:443:192.0.2.10:8444 https://mcp.example/.well-known/oauth-protected-resource/mcp`. Startup does not call the model provider, so send one plan request to find a wrong key.
+5. A refused setting ends the start with exit code 1, and `server.failed` names it. Otherwise [`/readyz`](#probes) answers 200 `{"status":"ok"}` on the new port. Pick a port that no program uses: on macOS, a program that listens only on 127.0.0.1 does not stop the start, and a request to that port can reach it instead. `mcp-http` has no `/readyz`: request its metadata under the public host name, for example with `curl --connect-to mcp.example:443:192.0.2.10:8444 https://mcp.example/.well-known/oauth-protected-resource/mcp`. Startup does not call the model provider, so send one plan request to find a wrong key.
 
 6. Stop the trial, then the old version, and start the new one on the usual port. With Compose, `docker compose up -d` does the last two. Requests fail between the stop and the start. Stop a container with `docker stop`, not `docker rm -f`, so that running plans can finish. Keep the old archive or image.
 
