@@ -144,11 +144,15 @@ func TestReleaseArchiveLauncher(t *testing.T) {
 			p.initialize(t)
 			result := p.exchange(t, mcpPlanCall, 2)
 			wantError := tc.badReply || tc.proxyFailure
+			wantCalls := int64(1)
+			if tc.badReply {
+				wantCalls = 2 // An unusable reply gets a second call.
+			}
 			if tc.proxyFailure {
 				if calls.Load() != before || proxyCalls.Load() == beforeProxy {
 					t.Fatalf("request bypassed the rejecting proxy: %v", result)
 				}
-			} else if calls.Load()-before != 1 {
+			} else if calls.Load()-before != wantCalls {
 				t.Fatalf("result=%v provider calls=%d", result, calls.Load()-before)
 			}
 			if (result["isError"] == true) != wantError {
