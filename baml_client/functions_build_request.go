@@ -70,3 +70,49 @@ func (*build_request) GenerateTopicPlan(graph_context []types.GraphTuple, target
 
 	return bamlRuntime.BuildRequest(context.Background(), "GenerateTopicPlan", encoded)
 }
+
+// Build HTTP request for GenerateTopicReply (returns baml.HTTPRequest)
+func (*build_request) GenerateTopicReply(graph_context []types.GraphTuple, target_topic string, prerequisite_order []string, vark_profile string, opts ...CallOptionFunc) (baml.HTTPRequest, error) {
+
+	var callOpts callOption
+	for _, opt := range opts {
+		opt(&callOpts)
+	}
+
+	// Resolve client option to clientRegistry (client takes precedence)
+	if callOpts.client != nil {
+		if callOpts.clientRegistry == nil {
+			callOpts.clientRegistry = baml.NewClientRegistry()
+		}
+		callOpts.clientRegistry.SetPrimaryClient(*callOpts.client)
+	}
+
+	args := baml.BamlFunctionArguments{
+		Kwargs: map[string]any{"graph_context": graph_context, "target_topic": target_topic, "prerequisite_order": prerequisite_order, "vark_profile": vark_profile, "stream": false},
+		Env:    getEnvVars(callOpts.env),
+	}
+
+	if callOpts.clientRegistry != nil {
+		args.ClientRegistry = callOpts.clientRegistry
+	}
+
+	if callOpts.collectors != nil {
+		args.Collectors = callOpts.collectors
+	}
+
+	if callOpts.typeBuilder != nil {
+		args.TypeBuilder = callOpts.typeBuilder
+	}
+
+	if callOpts.tags != nil {
+		args.Tags = callOpts.tags
+	}
+
+	encoded, err := args.Encode()
+	if err != nil {
+		wrapped_err := fmt.Errorf("BAML INTERNAL ERROR: GenerateTopicReply: %w", err)
+		panic(wrapped_err)
+	}
+
+	return bamlRuntime.BuildRequest(context.Background(), "GenerateTopicReply", encoded)
+}

@@ -22,14 +22,11 @@ import (
 type generateFunc func(context.Context, []types.GraphTuple, string, []string, string) (types.AdaptiveStudyPlan, error)
 type nativeGenerateFunc func(context.Context, []types.GraphTuple, string, []string, string, ...baml.CallOptionFunc) (types.AdaptiveStudyPlan, error)
 
-type parseFunc func(text string, opts ...baml.CallOptionFunc) (types.AdaptiveStudyPlan, error)
-
 type newCollectorFunc func(name string) (runtime.Collector, error)
 
 // BAML generates per-topic plans using the configured provider.
 type BAML struct {
 	generate generateFunc
-	parse    parseFunc // reads the text of a reply without a model call
 }
 
 // New constructs the BAML adapter.
@@ -38,14 +35,14 @@ func New(settings ...config.LLM) *BAML {
 	if len(settings) > 0 {
 		cfg = settings[0]
 	}
-	return newBAML(cfg, baml.GenerateTopicPlan, baml.NewCollector)
+	return newBAML(cfg, generatePlan, baml.NewCollector)
 }
 
 func newBAML(cfg config.LLM, generate nativeGenerateFunc, newCollector newCollectorFunc) *BAML {
 	registry := &runtime.ClientRegistry{}
 	registry.AddLlmClient("Planner", cfg.Provider, clientOptions(cfg))
 	registry.SetPrimaryClient("Planner")
-	return &BAML{parse: baml.Parse.GenerateTopicPlan, generate: func(ctx context.Context, g []types.GraphTuple, t string, p []string, v string) (types.AdaptiveStudyPlan, error) {
+	return &BAML{generate: func(ctx context.Context, g []types.GraphTuple, t string, p []string, v string) (types.AdaptiveStudyPlan, error) {
 		ctx, span := telemetry.Start(ctx, "chat "+cfg.Model,
 			attribute.String("gen_ai.operation.name", "chat"), attribute.String("gen_ai.provider.name", providerConvention(cfg.Provider)), attribute.String("gen_ai.system", providerConvention(cfg.Provider)), attribute.String("gen_ai.request.model", cfg.Model), attribute.Int("gen_ai.request.max_tokens", cfg.OutputTokens()))
 		if sendsTemperature(cfg) {
@@ -223,10 +220,10 @@ func (b *BAML) GenerateTopic(ctx context.Context, r service.TopicRequest) ([]dom
 }
 
 // itemsBeforeCut returns the items of a cut reply without the last one, because
-// nothing shows whether that one is complete. The native parser gets them as a
-// whole reply, so the same rules apply.
+// nothing shows whether that one is complete. They are read like a whole reply,
+// so the same rules apply.
 func (b *BAML) itemsBeforeCut(reply string) []domain.PlanItem {
-	plan, err := b.parse(closeItems(reply), baml.WithEnv(nativeTraceOverrides()))
+	plan, err := readPlan(closeItems(reply))
 	if err != nil || len(plan.Items) == 0 {
 		return nil
 	}
