@@ -138,7 +138,8 @@ func TestPlanOriginProperty(t *testing.T) {
 	})
 }
 
-func decodeObjects(t *rapid.T, objects []any) *graph.InMemoryGraph {
+func decodeObjects(t rapid.TB, objects []any) *graph.InMemoryGraph {
+	t.Helper()
 	data, err := json.Marshal(objects)
 	if err != nil {
 		t.Fatal(err)

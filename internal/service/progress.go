@@ -14,8 +14,10 @@ type planOptions struct {
 // PlanOption configures one plan generation call.
 type PlanOption func(*planOptions)
 
-// WithProgress reports completed topic calls, including failed calls with zero
-// items. The callback can be invoked concurrently and must return promptly.
+// WithProgress reports every topic when its calls are complete, with zero items
+// after a failed one. Topics without a call come first, with the number of approved
+// explanations of the topic and its prerequisites. The callback can be invoked
+// concurrently and must return promptly.
 func WithProgress(callback func(domain.TopicProgress)) PlanOption {
 	return func(options *planOptions) { options.progress = callback }
 }

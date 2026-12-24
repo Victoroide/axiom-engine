@@ -15,10 +15,10 @@ import (
 
 // preparedTopic is one model call. A topic with many prerequisites has several.
 type preparedTopic struct {
-	request      TopicRequest
-	contextBytes int
-	index        int
-	earlier      bool // The call asks for earlier prerequisites of a divided topic.
+	request       TopicRequest
+	contextBytes  int
+	index         int
+	topicOptional bool // The call need not explain the topic itself.
 }
 
 // PreparedPlan holds the validated inputs for a plan that can be dispatched.
@@ -28,6 +28,8 @@ type PreparedPlan struct {
 	start    time.Time
 	request  domain.AdaptivePlanRequest
 	topics   []preparedTopic
+	finished []domain.TopicProgress // failed topics that need no model call
+	approved map[string]bool        // topics of the plan with an approved explanation
 	edges    int
 	skipped  int
 }
@@ -92,15 +94,22 @@ func (p *PreparedPlan) prepareCurriculum(ctx context.Context, requested []string
 	skipped := make(map[string]bool)
 	asked := make(map[string]bool)
 	p.topics = make([]preparedTopic, 0, len(req.FailedTopics))
+	p.approved = make(map[string]bool)
 	for _, topic := range req.FailedTopics {
 		chain, err := g.PrerequisiteChainContext(ctx, topic)
 		if err != nil {
 			return err
 		}
 		order, rest := make([]string, 0), make([]string, 0)
+		approved := 0
 		for _, prerequisite := range chain {
 			if mastered[prerequisite] {
 				skipped[prerequisite] = true
+				continue
+			}
+			if g.ApprovedExplanation(prerequisite) != "" {
+				p.approved[prerequisite] = true
+				approved++
 				continue
 			}
 			order = append(order, prerequisite)
@@ -110,9 +119,21 @@ func (p *PreparedPlan) prepareCurriculum(ctx context.Context, requested []string
 			}
 		}
 		calls := []preparedTopic{{request: TopicRequest{GraphContext: subgraph, Topic: topic, PrerequisiteOrder: order, VARKProfile: req.VARKProfile}, contextBytes: sharedBytes}}
-		if _, fits := size(calls[0]); !fits || len(order) > budget.MaxPrerequisites {
+		_, fits := size(calls[0])
+		divided := !fits || len(order) > budget.MaxPrerequisites
+		if divided {
 			// An earlier topic of the plan already asks for the other prerequisites.
 			calls[0].request.PrerequisiteOrder = rest
+		}
+		hasText := g.ApprovedExplanation(topic) != ""
+		if hasText {
+			p.approved[topic] = true
+			if len(calls[0].request.PrerequisiteOrder) == 0 {
+				p.finished = append(p.finished, domain.TopicProgress{Topic: topic, Index: indices[graph.Canonical(topic)], ItemsGenerated: approved + 1})
+				continue
+			}
+		}
+		if divided {
 			calls, err = divideTopic(ctx, g, calls[0].request, chain, min(partPrerequisites, budget.MaxPrerequisites), p.service.maxFailedTopics-len(p.topics))
 			if err != nil {
 				return err
@@ -126,6 +147,7 @@ func (p *PreparedPlan) prepareCurriculum(ctx context.Context, requested []string
 			}
 			remainingBytes -= callBytes
 			call.index = indices[graph.Canonical(topic)]
+			call.topicOptional = call.topicOptional || hasText
 			p.topics = append(p.topics, call)
 		}
 	}

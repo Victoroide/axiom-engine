@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/modelcontextprotocol/go-sdk/mcp"
 
@@ -50,7 +51,7 @@ func explanations(t *testing.T, data []byte) map[string]explained {
 
 // Every topic of the example curriculum has a text here. Plans over JSON, the
 // stream, a replay, the local tools and mcp-http have exactly these texts, and so
-// have the study order and the next topics.
+// have the study order and the next topics. None of them calls the model.
 func TestApprovedExplanationsAreTheSameOnEveryServer(t *testing.T) {
 	data, err := os.ReadFile("../../examples/graphs/computer-science.json")
 	if err != nil {
@@ -83,10 +84,7 @@ func TestApprovedExplanationsAreTheSameOnEveryServer(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	limits := func(cfg *config.Config) {
-		cfg.RateLimitMax = 100000
-		cfg.PromptBudget = config.PromptBudget{MaxPrerequisites: 100, MaxEdges: 1000, MaxTopicBytes: 200000, MaxRequestBytes: 200000}
-	}
+	limits := func(cfg *config.Config) { cfg.RateLimitMax = 100000 }
 	planner := &mcpPlanner{next: madeUpLinks}
 	quiet := slog.New(slog.DiscardHandler)
 	cfg := defaultConfig(t)
@@ -177,6 +175,31 @@ func TestApprovedExplanationsAreTheSameOnEveryServer(t *testing.T) {
 		t.Fatalf("the plans have %d topics, want all 130", len(covered))
 	}
 	check("get_next_topics", "/api/v1/topics/next", `{}`, "", first)
+	if calls := planner.calls.Load(); calls != 0 {
+		t.Errorf("%d calls to the model, want none", calls)
+	}
+}
+
+// A request that has ended gets no plan and stores none, although no call to the
+// model notices the end.
+func TestEndedRequestWithoutCallStoresNoPlan(t *testing.T) {
+	g, err := graph.Decode(strings.NewReader(`[{"subject":"Recursion","relation":"depends_on","object":"Functions"},{"topic":"Functions","explanation":"Approved"}]`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := defaultConfig(t)
+	cfg.RequestTimeout = -time.Nanosecond // A positive one ends only when its timer runs.
+	planner := &mcpPlanner{}
+	app := New(cfg, Dependencies{Graph: g, Planner: planner, Logger: slog.New(slog.DiscardHandler)})
+	for range 2 {
+		response, body := call(t, app, http.MethodPost, "/api/v1/adaptive-plan", `{"failed_topics":["Functions"]}`, map[string]string{"Idempotency-Key": "ended"})
+		if response.StatusCode != http.StatusGatewayTimeout || response.Header.Get("Idempotent-Replayed") != "" {
+			t.Errorf("status %d, headers %v, body %s, want 504 without a stored plan", response.StatusCode, response.Header, body)
+		}
+	}
+	if calls := planner.calls.Load(); calls != 0 {
+		t.Errorf("%d calls to the model, want none", calls)
+	}
 }
 
 // A stored plan keeps the text of the curriculum that it was made with.
@@ -193,7 +216,7 @@ func TestReplayAfterReloadKeepsTheOldExplanation(t *testing.T) {
 		return snapshot
 	}
 	curriculum := graph.NewCurriculum(load("Old"))
-	app := New(defaultConfig(t), Dependencies{Curriculum: curriculum, Planner: &mcpPlanner{}, Logger: slog.New(slog.DiscardHandler)})
+	app := New(defaultConfig(t), Dependencies{Curriculum: curriculum, Planner: &mcpPlanner{next: madeUpLinks}, Logger: slog.New(slog.DiscardHandler)})
 	check := func(key, want, replayed string) {
 		t.Helper()
 		response, body := call(t, app, http.MethodPost, "/api/v1/adaptive-plan", `{"failed_topics":["Recursion"]}`, map[string]string{"Idempotency-Key": key})

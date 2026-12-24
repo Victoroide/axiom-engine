@@ -416,7 +416,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Emit topic events with topic, zero-based index of its first occurrence in failed_topics, and items_generated; plan carries the same validated response as the JSON route; error carries error, details and the equivalent HTTP status. Failed topic calls report zero items. Flush each event and a : keepalive comment every 2 seconds; cancel work after a failed client write. REQUEST_TIMEOUT bounds generation. Invalid input returns JSON before streaming starts. Optional mastered_topics uses the same validation and prerequisite exclusions as the JSON route.\nVerified mode requires the plan:generate scope. Credential and scope errors return JSON before streaming starts.",
+                "description": "Emit topic events with topic, zero-based index of its first occurrence in failed_topics, and items_generated; plan carries the same validated response as the JSON route; error carries error, details and the equivalent HTTP status. Failed topic calls report zero items. A topic that needs no model call reports the number of approved explanations of the topic and its prerequisites before any call starts. Flush each event and a : keepalive comment every 2 seconds; cancel work after a failed client write. REQUEST_TIMEOUT bounds generation. Invalid input returns JSON before streaming starts. Optional mastered_topics uses the same validation and prerequisite exclusions as the JSON route.\nVerified mode requires the plan:generate scope. Credential and scope errors return JSON before streaming starts.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2943,7 +2943,7 @@ const docTemplate = `{
                     "example": 1
                 },
                 "items_generated": {
-                    "description": "ItemsGenerated is the total number of study items returned across\nall per-topic LLM calls before deduplication.",
+                    "description": "ItemsGenerated is the total number of study items returned across\nall per-topic LLM calls before deduplication. It is 0 without a call.",
                     "type": "integer",
                     "example": 6
                 },
@@ -2973,7 +2973,7 @@ const docTemplate = `{
                     "example": 12
                 },
                 "topics_processed": {
-                    "description": "TopicsProcessed is the count of failed topics that were individually\nsent to the LLM via the parallel fan-out stage.",
+                    "description": "TopicsProcessed is the count of failed topics in the plan, also of those\nthat needed no LLM call because their explanations are approved.",
                     "type": "integer",
                     "example": 2
                 },
