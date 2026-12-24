@@ -60,7 +60,9 @@ var errLoggedPlannerPanic = fmt.Errorf("recovered %w", ErrPlannerPanic)
 // PromptBudgetError indicates that the complete curriculum input exceeds a limit.
 type PromptBudgetError struct{}
 
-func (*PromptBudgetError) Error() string { return "curriculum context exceeds the prompt budget" }
+func (*PromptBudgetError) Error() string {
+	return "curriculum context exceeds the prompt budget; send fewer failed_topics, or mastered_topics that the learner already knows"
+}
 
 // PlannerPanicLogged reports whether the service recovered and logged the panic.
 func PlannerPanicLogged(err error) bool {

@@ -87,14 +87,15 @@ func (fullPlanner) GenerateTopic(_ context.Context, req service.TopicRequest) ([
 	return []domain.PlanItem{{Topic: req.Topic, Explanation: "Practice the topic", PrerequisiteChain: req.PrerequisiteOrder, Resources: []domain.Resource{{Title: "Practice", URL: "https://example.com/practice", ResourceType: "diagram"}}}}, nil
 }
 
-// With the default settings a plan for HTTPS is too large. It fits with the known
-// topics of the checks.
+// HTTPS is a long topic that needs three model calls, so a plan for it is too
+// large if a plan has at most two. It fits with the known topics of the checks.
 func TestTopicCheckMakesALargePlanFit(t *testing.T) {
 	g, err := graph.Load("../../examples/graphs/computer-science.json")
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg, _ := nextTopicsApp(t, nil, io.Discard)
+	cfg.MaxFailedTopics = 2
 	app := server.New(cfg, server.Dependencies{Graph: g, Planner: fullPlanner{}, Logger: slog.New(slog.DiscardHandler)})
 	plan := func(mastered []string) (int, string) {
 		t.Helper()

@@ -42,8 +42,8 @@ func TestPromptBudgetRejectsBeforeMCPDispatch(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			const want = `{"error":"curriculum_context_too_large","details":"curriculum context exceeds the prompt budget"}`
-			if failure := failureOf(t, result); failure.Error != "curriculum_context_too_large" || failure.Details != "curriculum context exceeds the prompt budget" {
+			const want = `{"error":"curriculum_context_too_large","details":"curriculum context exceeds the prompt budget; send fewer failed_topics, or mastered_topics that the learner already knows"}`
+			if failure := failureOf(t, result); failure.Error != "curriculum_context_too_large" || failure.Details != "curriculum context exceeds the prompt budget; send fewer failed_topics, or mastered_topics that the learner already knows" {
 				t.Fatalf("failure = %+v", failure)
 			}
 			if content, ok := result.Content[0].(*mcp.TextContent); !ok || content.Text != want {

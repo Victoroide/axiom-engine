@@ -83,8 +83,8 @@ func TestStudyOrderStopsAfterItHasStarted(t *testing.T) {
 	}
 }
 
-// With the default settings a plan for some topics of the example curriculum is
-// too large. The study order has no such limit: it answers for every topic, with
+// With the default settings a plan for many long topics of the example curriculum
+// is too large. The study order has no such limit: it answers for every topic, with
 // the topics of its path and the topic itself.
 func TestStudyOrderAnswersForEveryExampleTopic(t *testing.T) {
 	g, err := graph.Load("../../examples/graphs/computer-science.json")
@@ -150,7 +150,7 @@ func TestStudyOrderAnswersForEveryExampleTopic(t *testing.T) {
 			}
 		}
 	}
-	const tooLarge = `{"failed_topics":["HTTPS"],"vark_profile":"visual"}`
+	const tooLarge = `{"failed_topics":["Sharding","Database Replication","Query Planning","Network Congestion","Load Balancing","HTTPS","Firewalls","Deadlocks","Shortest Paths","Routing"],"vark_profile":"visual"}`
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/api/v1/adaptive-plan", strings.NewReader(tooLarge))
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := app.Test(req)
@@ -159,7 +159,7 @@ func TestStudyOrderAnswersForEveryExampleTopic(t *testing.T) {
 	}
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusUnprocessableEntity {
-		t.Fatalf("plan for HTTPS: status=%d, want 422, or this test proves nothing about the limits of a plan", resp.StatusCode)
+		t.Fatalf("plan for ten topics: status=%d, want 422, or this test proves nothing about the limits of a plan", resp.StatusCode)
 	}
 	got := order(t, domain.StudyOrderRequest{TargetTopics: []string{"Transactions"}, MasteredTopics: []string{"Variables", "Data Types", "Sets", "Relational Databases"}})
 	if want := []string{"Expressions", "Boolean Logic", "Relational Algebra", "SQL", "Transactions"}; !slices.Equal(got, want) {
