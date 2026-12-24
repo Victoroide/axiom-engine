@@ -7,6 +7,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/iotest"
+	"testing/synctest"
 	"time"
 )
 
@@ -63,7 +65,8 @@ func TestArrivingBodiesCountsEachCaller(t *testing.T) {
 }
 
 // TestArrivingBodiesLimitsAllCallers takes the room of all callers with two of
-// them. Every other caller can still send one body at a time.
+// them. Every other caller still has room for one body of the largest length, or
+// for some smaller ones.
 func TestArrivingBodiesLimitsAllCallers(t *testing.T) {
 	const limit = 1 << 20
 	bodies := &arrivingBodies{bytes: map[string]int64{}}
@@ -90,6 +93,15 @@ func TestArrivingBodiesLimitsAllCallers(t *testing.T) {
 			t.Fatalf("the next body of the %s caller was refused", caller)
 		}
 		release()
+	}
+	for i := range 3 {
+		release, ok := bodies.admit("fifth", limit/2, limit)
+		if ok != (i < 2) {
+			t.Fatalf("body %d of half the limit: admitted = %v", i+1, ok)
+		}
+		if ok {
+			defer release()
+		}
 	}
 	first()
 	small, ok := bodies.admit("third", 0, limit)
@@ -148,6 +160,124 @@ func TestRemoteHandlerCountsOnlyArrivingBodies(t *testing.T) {
 	for range requests {
 		if status := <-answers; status != http.StatusOK {
 			t.Errorf("status=%d", status)
+		}
+	}
+}
+
+// TestRemoteHandlerCountsBodiesOfOpenRequests keeps as many large requests of one
+// caller open as may arrive at the same time. The next one is refused, and only
+// for this caller.
+func TestRemoteHandlerCountsBodiesOfOpenRequests(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		probe := &decodingProbe{open: make(chan struct{})}
+		proceed := sync.OnceFunc(func() { close(probe.open) })
+		defer proceed()
+		h := largeBodyHandlerFor(t, &countingPlanner{}, probe, func(r *http.Request) string { return r.Header.Get("X-Caller") })
+		send := func(caller string) *servedReply {
+			r := largeOrder(t)
+			r.Header.Set("X-Caller", caller)
+			reply := serveInBackground(h, r)
+			synctest.Wait()
+			return reply
+		}
+		var waiting []*servedReply
+		var refused *servedReply
+		size := largeOrder(t).ContentLength
+		for int64(len(waiting)) <= callerBodiesBytes/size+4 {
+			reply := send("busy")
+			if reply.finished() {
+				refused = reply
+				break
+			}
+			waiting = append(waiting, reply)
+		}
+		// Two of them are being decoded and the others wait.
+		if want := int(callerBodiesBytes / size); refused == nil || len(waiting) != want {
+			t.Fatalf("%d large requests of one caller are open, want %d", len(waiting), want)
+		}
+		if refused.Code != http.StatusServiceUnavailable || refused.Header().Get("Retry-After") != "1" {
+			t.Errorf("status=%d headers=%v body=%s", refused.Code, refused.Header(), refused.Body)
+		}
+		other := send("other")
+		if other.finished() {
+			t.Errorf("another caller: status=%d body=%s", other.Code, other.Body)
+		}
+		proceed()
+		for _, reply := range append(waiting, other) {
+			reply.wantResult(t)
+		}
+		send("busy").wantResult(t)
+	})
+}
+
+// slowReader is a client that takes no answer before open is closed.
+type slowReader struct {
+	*httptest.ResponseRecorder
+	open chan struct{}
+}
+
+func (w slowReader) Write(p []byte) (int, error) {
+	<-w.open
+	return w.ResponseRecorder.Write(p)
+}
+
+// TestRemoteHandlerCountsBodiesUntilTheAnswer opens more large requests of one
+// caller than may arrive at the same time. No answer is taken, and the library
+// keeps each body until then.
+func TestRemoteHandlerCountsBodiesUntilTheAnswer(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		h := largeBodyHandlerFor(t, &countingPlanner{}, nil, func(*http.Request) string { return "caller" })
+		size := largeOrder(t).ContentLength
+		want := int(callerBodiesBytes / size)
+		open := make(chan struct{})
+		answers := make([]*httptest.ResponseRecorder, want+2)
+		var served sync.WaitGroup
+		for i := range answers {
+			r := largeOrder(t)
+			answers[i] = httptest.NewRecorder()
+			served.Go(func() { h.ServeHTTP(slowReader{answers[i], open}, r) })
+			synctest.Wait()
+		}
+		close(open)
+		served.Wait()
+		for i, answer := range answers {
+			status := http.StatusOK
+			if i >= want {
+				status = http.StatusServiceUnavailable
+			}
+			if answer.Code != status {
+				t.Errorf("request %d of %d: status %d, want %d", i+1, len(answers), answer.Code, status)
+			}
+		}
+		serveInBackground(h, largeOrder(t)).wantResult(t)
+	})
+}
+
+// TestRemoteHandlerForgetsBrokenBodies sends more bytes than one caller can have
+// at the same time in large bodies that break off.
+func TestRemoteHandlerForgetsBrokenBodies(t *testing.T) {
+	h := largeBodyHandlerFor(t, &countingPlanner{}, nil, func(*http.Request) string { return "caller" })
+	const length = 800_000
+	for sent := 0; sent <= callerBodiesBytes+length; sent += length {
+		r := streamableRequest(t, "http://mcp.example.test/mcp", "tools/list", "", "")
+		r.Body, r.ContentLength = io.NopCloser(io.MultiReader(strings.NewReader("{"), iotest.ErrReader(io.ErrUnexpectedEOF))), length
+		reply := httptest.NewRecorder()
+		if h.ServeHTTP(reply, r); reply.Code != http.StatusBadRequest {
+			t.Fatalf("after %d bytes: status=%d body=%.200s", sent, reply.Code, reply.Body)
+		}
+	}
+}
+
+// TestRemoteHandlerForgetsRefusedBodies sends more bytes than one caller can
+// have at the same time in large bodies that are refused after they arrived.
+func TestRemoteHandlerForgetsRefusedBodies(t *testing.T) {
+	h := largeBodyHandlerFor(t, &countingPlanner{}, nil, func(*http.Request) string { return "caller" })
+	body := strings.Repeat(" ", 800_000) + "{}"
+	for sent := 0; sent <= callerBodiesBytes+len(body); sent += len(body) {
+		r := streamableRequest(t, "http://mcp.example.test/mcp", "tools/list", "", body)
+		reply := httptest.NewRecorder()
+		if h.ServeHTTP(reply, r); reply.Code != http.StatusBadRequest {
+			t.Fatalf("after %d bytes: status=%d body=%.200s", sent, reply.Code, reply.Body)
 		}
 	}
 }

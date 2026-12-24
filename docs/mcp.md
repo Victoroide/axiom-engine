@@ -94,7 +94,7 @@ A denial by either budget returns HTTP 429 with `Retry-After`. Unavailable stora
 
 Bodies are read after authentication under the 10-second read timeout; a body that stalls below the limit receives HTTP 408.
 
-One caller, which is one subject or [registered client](configuration.md#verified-http-authentication) of a tenant, can send up to 64 MiB in request bodies at the same time, and all callers together up to 128 MiB. A caller that sends no other body is always admitted. Each body counts with its declared length, but at least 32 KiB; without a declared length it counts as the body limit. A further request receives HTTP 503 `service_unavailable` with `Retry-After: 1`. Bodies that have arrived no longer count. Over HTTP/2, a client can have 100 requests open at the same time on one connection.
+One caller, which is one subject or [registered client](configuration.md#verified-http-authentication) of a tenant, can have up to 64 MiB in request bodies that arrive or wait at the same time, and all callers together up to 128 MiB. A caller that has no other body there is always admitted. Each body counts with its declared length, but at least 32 KiB; without a declared length it counts as the body limit. A further request receives HTTP 503 `service_unavailable` with `Retry-After: 1`. A body that has arrived counts with its real length until its turn to be decoded comes, which for most requests is at once. Over HTTP/2, a client can have 100 requests open at the same time on one connection.
 
 The body limit follows from the topic limits: 64 KiB plus 1,539 bytes for each topic that `MAX_FAILED_TOPICS` and `MAX_MASTERED_TOPICS` allow together, and never more than 4 MiB. With the defaults it is 850,426 bytes.
 

@@ -47,6 +47,11 @@ func (p *decodingProbe) middleware(next mcp.MethodHandler) mcp.MethodHandler {
 
 func largeBodyHandler(t *testing.T, planner service.Planner, probe *decodingProbe) http.Handler {
 	t.Helper()
+	return largeBodyHandlerFor(t, planner, probe, nil)
+}
+
+func largeBodyHandlerFor(t *testing.T, planner service.Planner, probe *decodingProbe, caller func(*http.Request) string) http.Handler {
+	t.Helper()
 	cfg := streamableConfig(t)
 	cfg.RequestTimeout, cfg.LLMMaxConcurrency = largeToolTimeout, 16
 	s := newServer(cfg, graph.StaticCurriculum(graph.NewInMemoryGraph()), planner, streamableLogger(), "test-version", mcp.ServerOptions{
@@ -57,7 +62,7 @@ func largeBodyHandler(t *testing.T, planner service.Planner, probe *decodingProb
 	}
 	return newStreamableHandler(s, streamableLogger(), streamableOptions{
 		bodyLimit: requestBodyLimit(cfg), toolTimeout: cfg.RequestTimeout, requestTimeout: cfg.RequestTimeout + time.Second,
-		negotiate: true, origins: &OriginPolicy{}, gate: &recordingGate{},
+		negotiate: true, origins: &OriginPolicy{}, gate: &recordingGate{}, caller: caller,
 	})
 }
 
