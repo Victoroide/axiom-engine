@@ -18,7 +18,7 @@
                         "BearerAuth": []
                     }
                 ],
-                "description": "Generate a graph-guided study plan for known topics and a VARK profile. Verified mode requires the plan:generate scope.",
+                "description": "Generate a graph-guided study plan for known topics. Verified mode requires the plan:generate scope.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2433,8 +2433,7 @@
         "domain.AdaptivePlanRequest": {
             "type": "object",
             "required": [
-                "failed_topics",
-                "vark_profile"
+                "failed_topics"
             ],
             "properties": {
                 "course_id": {
@@ -2478,7 +2477,7 @@
                     ]
                 },
                 "vark_profile": {
-                    "description": "VARKProfile specifies the student's dominant learning modality.\nAccepted values: \"visual\", \"auditory\", \"read_write\", \"kinesthetic\".",
+                    "description": "VARKProfile chooses the form of the links, not the topics, their order or the\nexplanation. Without it, links of every form are allowed. It is a preference,\nnot a measured trait of the learner. An empty string is refused.",
                     "type": "string",
                     "enum": [
                         "visual",
@@ -2708,7 +2707,7 @@
                     "example": 1
                 },
                 "resources": {
-                    "description": "Resources contains 0-3 learning resources. A topic with approved links in the\ncurriculum has only these, otherwise the links come from the LLM. Links of the\nLLM match the student's VARK profile, approved links if at least one does.",
+                    "description": "Resources contains 0-3 learning resources. A topic with approved links in the\ncurriculum has only these, otherwise the links come from the LLM. Links of the\nLLM match the VARK profile of the request, approved links if at least one does.\nWithout a profile, links of every type are allowed.",
                     "type": "array",
                     "maxItems": 3,
                     "items": {

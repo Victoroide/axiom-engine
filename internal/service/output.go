@@ -12,10 +12,16 @@ const (
 	maxResourceTitleRunes = domain.MaxResourceTitleRunes
 )
 
+// sanitizeOutput cleans the texts and links of the model and counts the links it
+// drops. Without a learning style it accepts every known resource type.
 func sanitizeOutput(items []domain.PlanItem, profile string, preserveDisplayJoins bool) ([]domain.PlanItem, int) {
 	clean := cleanText
 	if preserveDisplayJoins {
 		clean = cleanDisplayText
+	}
+	accepted := func(kind string) bool { return domain.ResourceTypeFits(profile, kind) }
+	if profile == "" {
+		accepted = domain.KnownResourceType
 	}
 	out := make([]domain.PlanItem, len(items))
 	dropped := 0
@@ -25,7 +31,7 @@ func sanitizeOutput(items []domain.PlanItem, profile string, preserveDisplayJoin
 		for _, resource := range item.Resources {
 			kind := strings.ToLower(strings.TrimSpace(resource.ResourceType))
 			cleanURL, validURL := domain.CleanResourceURL(resource.URL)
-			if !validURL || !domain.ResourceTypeFits(profile, kind) || len(resources) == domain.MaxItemResources {
+			if !validURL || !accepted(kind) || len(resources) == domain.MaxItemResources {
 				dropped++
 				continue
 			}

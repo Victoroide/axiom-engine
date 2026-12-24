@@ -107,6 +107,13 @@ func ResourceTypes(profile string) []string {
 	}
 }
 
+// KnownResourceType reports whether a resource type belongs to any learning style.
+func KnownResourceType(kind string) bool {
+	return slices.ContainsFunc([]string{"visual", "auditory", "read_write", "kinesthetic"}, func(profile string) bool {
+		return ResourceTypeFits(profile, kind)
+	})
+}
+
 // ResourceTypeFits reports whether a resource type belongs to a learning style.
 func ResourceTypeFits(profile, kind string) bool {
 	return slices.Contains(ResourceTypes(profile), kind)

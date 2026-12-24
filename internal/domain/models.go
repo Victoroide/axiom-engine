@@ -6,7 +6,7 @@ package domain
 // required by the multi-stage reasoning pipeline to produce a personalized
 // study plan.
 //
-// Required fields: FailedTopics (at least one element) and VARKProfile.
+// Required field: FailedTopics (at least one element).
 // StudentID and CourseID stay within the service and are returned verbatim
 // in the response envelope.
 type AdaptivePlanRequest struct {
@@ -23,9 +23,10 @@ type AdaptivePlanRequest struct {
 	// MasteredTopics lists concepts already known by the learner.
 	MasteredTopics []string `json:"mastered_topics,omitempty" example:"Functions"`
 
-	// VARKProfile specifies the student's dominant learning modality.
-	// Accepted values: "visual", "auditory", "read_write", "kinesthetic".
-	VARKProfile string `json:"vark_profile" validate:"required" example:"visual" enums:"visual,auditory,read_write,kinesthetic"`
+	// VARKProfile chooses the form of the links, not the topics, their order or the
+	// explanation. Without it, links of every form are allowed. It is a preference,
+	// not a measured trait of the learner. An empty string is refused.
+	VARKProfile string `json:"vark_profile" example:"visual" enums:"visual,auditory,read_write,kinesthetic"`
 
 	// Telemetry is accepted for compatibility. The server does not store, log
 	// or export it, and it has no effect on the plan.
@@ -106,7 +107,8 @@ type PlanItem struct {
 
 	// Resources contains 0-3 learning resources. A topic with approved links in the
 	// curriculum has only these, otherwise the links come from the LLM. Links of the
-	// LLM match the student's VARK profile, approved links if at least one does.
+	// LLM match the VARK profile of the request, approved links if at least one does.
+	// Without a profile, links of every type are allowed.
 	Resources []Resource `json:"resources" validate:"required,max=3"`
 }
 

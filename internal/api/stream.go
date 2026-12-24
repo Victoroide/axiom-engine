@@ -73,7 +73,7 @@ type planEvent struct {
 // @x-events {"topic":{"description":"Completed topic call","payload":{"topic":"Recursion","index":0,"items_generated":1}},"plan":{"schema":{"$ref":"#/definitions/domain.PlanResponse"}},"error":{"description":"Usual error envelope plus equivalent HTTP status","payload":{"error":"bad_gateway","details":"upstream reasoning failed","status":502}}}
 // @Router /api/v1/adaptive-plan/stream [post]
 func (h *Handler) handlePlanStream(c fiber.Ctx) error {
-	req, accepted, err := readJSONRequest[domain.AdaptivePlanRequest](c)
+	req, accepted, err := readPlanRequest(c)
 	if !accepted {
 		return err
 	}

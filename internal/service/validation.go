@@ -78,7 +78,9 @@ func ValidateTopics(field string, topics []string, maxTopics int, g *graph.InMem
 	return normalized, nil
 }
 
-func validateLearningStyle(profile string) error {
+// ValidateLearningStyle refuses every text that is not a learning style, also an
+// empty one.
+func ValidateLearningStyle(profile string) error {
 	switch profile {
 	case "visual", "auditory", "read_write", "kinesthetic":
 		return nil
@@ -92,12 +94,16 @@ func optionalLearningStyle(profile *string) (string, error) {
 	if profile == nil {
 		return "", nil
 	}
-	return *profile, validateLearningStyle(*profile)
+	return *profile, ValidateLearningStyle(*profile)
 }
 
 func validateRequest(req domain.AdaptivePlanRequest, maxTopics, maxMastered int, g *graph.InMemoryGraph) (domain.AdaptivePlanRequest, error) {
-	if err := validateLearningStyle(req.VARKProfile); err != nil {
-		return req, err
+	// An empty profile means that the request has none. The servers refuse an empty
+	// text before it gets here, where the two look the same.
+	if req.VARKProfile != "" {
+		if err := ValidateLearningStyle(req.VARKProfile); err != nil {
+			return req, err
+		}
 	}
 	if req.StudentID != "" && !ValidIdentifier(req.StudentID) {
 		return req, &ValidationError{Details: "student_id must match ^[A-Za-z0-9._:-]{1,128}$"}
