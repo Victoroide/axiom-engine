@@ -23,6 +23,17 @@ RELEASE_DIR ?= $(BIN_DIR)/release
 SOURCE_DATE_EPOCH ?= $(shell git log -1 --format=%ct)
 export RELEASE_NATIVE_INVENTORY
 
+# CI runs the race tests in parts, side by side: make cover PART=mcp, and so on.
+# One pattern splits the server tests, and rest takes every package without a part
+# of its own, so a new test or package needs no change here.
+SERVER_SPLIT := ^Test(MCP|Rate|Redis)
+PART := all
+cover_all := ./...
+cover_mcp := ./internal/mcpserver
+cover_server-a := -run '$(SERVER_SPLIT)' ./internal/server
+cover_server-b := -skip '$(SERVER_SPLIT)' ./internal/server
+cover_rest := $$(go list ./... | grep -vE '/internal/(mcpserver|server)$$')
+
 ifeq ($(BAML_DIAGNOSTIC),1)
 BAML_CHECK_TARGET := build-baml-check
 RUNTIME_TARGET := runtime-with-baml-check
@@ -130,7 +141,7 @@ test: native-baml ## Run unit tests with race detection
 	CGO_ENABLED=1 go test -race -count=1 ./...
 
 cover: native-baml ## Run race tests and print total statement coverage
-	CGO_ENABLED=1 go test -race -count=1 -coverprofile=coverage.out -covermode=atomic ./...
+	CGO_ENABLED=1 go test -race -count=1 -coverprofile=coverage.out -covermode=atomic $(or $(cover_$(PART)),$(error PART=$(PART) is not a part of the race tests))
 	go tool cover -func=coverage.out
 
 test-redis: native-baml ## Run the contract and tenant quota tests against a real Redis

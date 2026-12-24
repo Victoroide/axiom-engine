@@ -75,7 +75,7 @@ Run `make help` to list available Makefile targets:
 | `clean` | Remove local binaries and coverage artifacts. |
 | `container-smoke` | Check runtime responses, log privacy, and shutdown. |
 | `container-smoke-test` | Verify rejection of unsafe runtime images. |
-| `cover` | Run race tests and print total statement coverage. |
+| `cover` | Run race tests and print total statement coverage. `PART=mcp`, `server-a`, `server-b` or `rest` runs one part, as CI does. |
 | `diagrams` | Regenerate the vector documentation diagrams. |
 | `diagrams-check` | Check diagram geometry, sources, and generated SVGs. |
 | `docker-build` | Build the non-root runtime image. |
@@ -632,10 +632,11 @@ GitHub Actions workflows live in `.github/workflows/`.
 
 ### `ci.yml`
 
-Runs on push to `main` and on pull requests. All six jobs are required checks for `main`:
+Runs on push to `main` and on pull requests. Every job except the parts in `race` is a required check for `main`:
 
 - **`lint`** (`Lint`): runs `make lint` and `make diagrams-check`.
-- **`test`** (`Test with race detection`): runs `make cover` with race detection and `-count=1`, so no earlier test result is reused, then `make test-redis`, both with a Redis service container pinned by digest, and uploads `coverage.out` as a workflow artifact.
+- **`race`** (`Test with race detection (<part>)`): four jobs side by side. Each runs `make cover PART=<part>` with race detection and `-count=1`, so no earlier test result is reused, with a Redis service container pinned by digest, and uploads its `coverage.out` as the workflow artifact `coverage-<part>`. `mcp` tests `internal/mcpserver`; `server-a` and `server-b` share the tests of `internal/server` by one name pattern in the `Makefile`; `rest` tests every other package, so a new package needs no change, and then runs `make test-redis`.
+- **`test`** (`Test with race detection`): waits for `race`, always runs, and fails unless every part succeeded.
 - **`generated`** (`Check generated code`): runs `make tools-baml generate-check tidy-check toolchain-check`.
 - **`vulnerabilities`** (`Check reachable vulnerabilities`): runs `make vuln` and fails on reachable vulnerabilities.
 - **`image`** (`Build service and runtime image`): builds and loads `axiom-ci` via pinned `docker/setup-buildx-action` and `docker/build-push-action`, then runs `make container-smoke container-smoke-test IMAGE=axiom-ci`.
@@ -649,14 +650,14 @@ CI disables the automatic `actions/setup-go` cache and restores/saves caches exp
 
 | Cache | Key prefix | Restored / saved by | Holds |
 | --- | --- | --- | --- |
-| Modules | `go-modules-v1-` | all six jobs and `verify` of `release.yml` / `lint` | Go module cache |
-| Race and coverage build | `go-build-v1-test-` | `test` and `verify` of `release.yml` / `test` | Go build cache |
+| Modules | `go-modules-v1-` | every job except `test`, and `verify` of `release.yml` / `lint` | Go module cache |
+| Race and coverage build | `go-build-v1-test-` | `race` and `verify` of `release.yml` / the `rest` part of `race` | Go build cache |
 | Vet and lint build | `go-build-v1-lint-` | `lint` and `verify` of `release.yml` / `lint` | Go build cache and `golangci-lint` cache (`$RUNNER_TEMP/golangci-lint` via `GOLANGCI_LINT_CACHE`) |
 
 - **Who writes**: every run restores; only a succeeding push to `refs/heads/main` saves on an exact-key miss. Pull requests (including forks) and failing jobs never write caches, though PRs read entries saved on `main` ([cache scope rules](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching)). GitHub caches are immutable, so a new key writes a new entry.
 - **Cold and evicted caches**: misses only slow runs; every check still runs, and only public module sources, compiled packages, and lint analysis results are cached (never workspace files, `bin/`, or credentials).
-- **Modules**: all six jobs share one entry written by `lint` (which downloads the most modules) and restore exact keys only, because Go never prunes the module cache and fallback would retain outdated versions; a dependency update therefore downloads once and saves a fresh entry from `main`. The key includes the `Makefile` `golangci-lint` version downloaded via `go run`.
-- **Build caches**: `test` and `lint` keep separate non-overlapping prefixes because race/coverage, vet, and lint builds have different compiler inputs. Keys end with the ISO week, so the first push to `main` each week saves a fresh entry that picks up changes since the last one. Go drops build entries unused for five days, so a restored entry does not grow without bound.
+- **Modules**: these jobs share one entry written by `lint` (which downloads the most modules) and restore exact keys only, because Go never prunes the module cache and fallback would retain outdated versions; a dependency update therefore downloads once and saves a fresh entry from `main`. The key includes the `Makefile` `golangci-lint` version downloaded via `go run`.
+- **Build caches**: `race` and `lint` keep separate non-overlapping prefixes because race/coverage, vet, and lint builds have different compiler inputs. Keys end with the ISO week, so the first push to `main` each week saves a fresh entry that picks up changes since the last one. Go drops build entries unused for five days, so a restored entry does not grow without bound.
   - Until that fresh entry exists, a restore falls back first to the same manifests, then to any manifests with the same toolchain and job variant: runner, Go version, compiler, native library pins, and (for `lint`) `golangci-lint` version and `.golangci.yml`.
 - **Resetting**: raise `generation` in `scripts/ci-go-cache.sh` to start every cache over, for example after a corrupt save.
 

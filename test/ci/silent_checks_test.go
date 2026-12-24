@@ -29,7 +29,9 @@ const (
 var allowedConditions = map[string]string{
 	"ci.yml/lint/Save Go module cache":                mainPush + " && steps.go-modules.outputs.cache-hit != 'true'",
 	"ci.yml/lint/Save Go build cache":                 mainPush + " && steps.go-build.outputs.cache-hit != 'true'",
-	"ci.yml/test/Save Go build cache":                 mainPush + " && steps.go-build.outputs.cache-hit != 'true'",
+	"ci.yml/race/Save Go build cache":                 mainPush + " && steps.go-build.outputs.cache-hit != 'true' && matrix.part == 'rest'",
+	"ci.yml/race/make test-redis":                     "matrix.part == 'rest'",
+	"ci.yml/test":                                     "always()",
 	"ci.yml/browser/Upload browser failure artifacts": "failure()",
 
 	"pr-title.yml/title/Check header length": "${{ github.event.pull_request.user.login != 'dependabot[bot]' || github.event.pull_request.user.type != 'Bot' }}",
