@@ -84,7 +84,7 @@ func newServer(cfg config.Config, curriculum *graph.Curriculum, planner service.
 		resourceLinks = service.NewResourceLinkChecker(cfg.ResourceLinks.Timeout, policy, recorder)
 	}
 	reasoning := service.NewReasoningServiceWithCurriculum(curriculum, planner, service.Options{Metrics: recorder, ResourceLinks: resourceLinks, ApprovedLinksOnly: cfg.ResourceLinks.ApprovedOnly, PromptBudget: cfg.PromptBudget, PreserveDisplayJoins: cfg.PreserveDisplayJoins, MaxMasteredTopics: cfg.Mastery.MaxTopics, LLMTimeout: cfg.LLMTimeout, MaxFailedTopics: cfg.MaxFailedTopics, MaxConcurrency: cfg.LLMMaxConcurrency, QueueTimeout: cfg.LLMQueueTimeout, Logger: logger})
-	plan := newTool("generate_study_plan", "Generate study plan", "Generate a prerequisite-ordered study plan for curriculum topics a learner failed. Calls a language model and can take many seconds.", mcp.ToolAnnotations{DestructiveHint: boolHint(false), OpenWorldHint: boolHint(true)})
+	plan := newTool("generate_study_plan", "Generate study plan", "Generate a prerequisite-ordered study plan for curriculum topics a learner failed. Calls a language model and can take many seconds. Give the user the links of the plan too. Where resources_source is model, say that a model wrote them and nobody checked them.", mcp.ToolAnnotations{DestructiveHint: boolHint(false), OpenWorldHint: boolHint(true)})
 	plan.InputSchema = learningStyleSchema[PlanInput](plan.Name)
 	addTool(s, plan, func(ctx context.Context, _ *mcp.CallToolRequest, in PlanInput) (*mcp.CallToolResult, domain.PlanResponse, error) {
 		ctx, cancel := context.WithTimeout(ctx, cfg.RequestTimeout)
