@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- A topic name typed in another character width or with the digits of another script is found now: `圆(第24章)` finds `圆（第２４章）`, and `الدرس 12` finds `الدرس ١٢`. This applies to requests, to the topic search and to the replies of a model, and only if no name matches as before and exactly one topic fits. Names that were found before mean the same topic. See [Node Naming](docs/knowledge-graph.md#node-naming).
+- Topic names can contain the joiners U+200C and U+200D between letters, which Persian and Indic scripts need. Older versions refuse a curriculum with such names. The error for other invisible characters in a curriculum says that they can be deleted.
+- `validate-graph` warns about two names that differ only in character width or in the script of their digits (`similar_names`). It no longer warns about names that differ only in a Chinese numeral from 一 to 十, such as `一次函数` and `二次函数`.
+
 ## [0.13.1] - 2026-12-26
 
 ### Changed

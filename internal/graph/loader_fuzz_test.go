@@ -48,6 +48,8 @@ func FuzzDecode(f *testing.F) {
 	f.Add([]byte(`[{"subject":"A", n0`))
 	f.Add([]byte("[{\"subject\":\"A\",\n\"relation\":\"is_a\",\n\"object\":\"B\"},\n\n"))
 	f.Add([]byte("\ufeff[]"))
+	f.Add([]byte(`[{"subject":"می\u200cخواهم","relation":"is_a","object":"अध्याय ९"},{"subject":"क्\u200d","relation":"is_a","object":"अध्याय 9"}]`))
+	f.Add([]byte(`[{"subject":"\u200d","relation":"is_a","object":"ﷺ"},{"subject":"ｍ²","relation":"is_a","object":"m2"}]`))
 	f.Fuzz(func(t *testing.T, data []byte) {
 		g, err := Decode(bytes.NewReader(data))
 		again, nextErr := Decode(iotest.HalfReader(bytes.NewReader(data)))
@@ -87,7 +89,7 @@ func FuzzDecode(f *testing.F) {
 		}
 		keys := make(map[string]string)
 		for name := range g.nodes {
-			if name == "" || strings.TrimSpace(name) != name || utf8.RuneCountInString(name) > 128 || strings.ContainsAny(name, ",\ufffd") || strings.ContainsFunc(name, func(r rune) bool { return unicode.In(r, unicode.Cc, unicode.Cf) }) {
+			if name == "" || strings.TrimSpace(name) != name || utf8.RuneCountInString(name) > 128 || strings.ContainsAny(name, ",\ufffd") || strings.ContainsFunc(name, func(r rune) bool { return unicode.In(r, unicode.Cc, unicode.Cf) && r != '\u200c' && r != '\u200d' }) || Canonical(name) == "" {
 				t.Fatalf("accepted invalid node name %q", name)
 			}
 			key := Canonical(name)
@@ -95,6 +97,12 @@ func FuzzDecode(f *testing.F) {
 				t.Fatalf("canonical collision: %q and %q", previous, name)
 			}
 			keys[key] = name
+			if stored, ok := g.Resolve(name); !ok || stored != name {
+				t.Fatalf("%q resolved to %q, %v", name, stored, ok)
+			}
+			if same := g.loose[looseKey(key)]; !slices.Contains(same, name) {
+				t.Fatalf("the second key of %q leads to %q", name, same)
+			}
 			seen := map[string]bool{name: true}
 			for _, prerequisite := range g.GetPrerequisiteChain(name) {
 				if seen[prerequisite] {
@@ -194,13 +202,17 @@ func checkFuzzedEntries(t *testing.T, g *InMemoryGraph, data []byte) []byte {
 }
 
 func FuzzCanonical(f *testing.F) {
-	for _, s := range []string{"", "  Merge\t Sort  ", "Recursio\u0301n", "Straße", "ΟΔΟΣ", "Recur\u200bsion", "\xff\u202eA"} {
+	for _, s := range []string{"", "  Merge\t Sort  ", "Recursio\u0301n", "Straße", "ΟΔΟΣ", "Recur\u200bsion", "\xff\u202eA", "圆（第２４章）", "ﷺ", "㎏ ९", "10²", "1½３", "２ⁿ"} {
 		f.Add(s)
 	}
 	f.Fuzz(func(t *testing.T, s string) {
 		got := Canonical(s)
 		if twice := Canonical(got); twice != got {
 			t.Fatalf("canonicalization is not idempotent: %q -> %q -> %q", s, got, twice)
+		}
+		second := looseKey(got)
+		if twice := looseKey(Canonical(second)); twice != second || (second == "") != (got == "") {
+			t.Fatalf("second key is not idempotent or empty: %q -> %q -> %q", got, second, twice)
 		}
 	})
 }

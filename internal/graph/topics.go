@@ -10,6 +10,7 @@ import (
 )
 
 // Topics returns concepts sorted by name, optionally filtered by canonical substring.
+// If no name has it, the search ignores character width and the script of digits.
 func (g *InMemoryGraph) Topics(filter string) []domain.Topic {
 	topics, _ := g.TopicsContext(context.Background(), filter)
 	return topics
@@ -20,15 +21,30 @@ func (g *InMemoryGraph) TopicsContext(ctx context.Context, filter string) ([]dom
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
-	topics := make([]domain.Topic, 0, len(g.nodes))
+	names := make([]string, 0, len(g.nodes))
+	second := hasSecondKey(filter)
 	filter = Canonical(filter)
 	for folded, name := range g.canonical {
 		if err := ctx.Err(); err != nil {
 			return nil, err
 		}
-		if !strings.Contains(folded, filter) {
-			continue
+		if strings.Contains(folded, filter) {
+			names = append(names, name)
 		}
+	}
+	if len(names) == 0 && second {
+		filter = looseKey(filter)
+		for folded, nodes := range g.loose {
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+			if strings.Contains(folded, filter) {
+				names = append(names, nodes...)
+			}
+		}
+	}
+	topics := make([]domain.Topic, 0, len(names))
+	for _, name := range names {
 		topic, err := g.topic(ctx, name)
 		if err != nil {
 			return nil, err

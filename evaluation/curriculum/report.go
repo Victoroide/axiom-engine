@@ -396,7 +396,7 @@ func resolveRowConcepts(objectiveID string, raw []string, idx graphIndex, usedCo
 		if !ok {
 			return nil, fmt.Errorf("objective %q references nonexistent node %q", objectiveID, name)
 		}
-		key := graph.Canonical(name)
+		key := graph.Canonical(stored)
 		if prev, dup := seenCanonical[key]; dup {
 			return nil, fmt.Errorf("objective %q has canonical alias collision between %q and %q", objectiveID, prev, name)
 		}
@@ -554,7 +554,7 @@ func evaluateOutsideCourse(raw []OutsideCourseConcept, idx graphIndex, usedConce
 		if !ok {
 			return nil, fmt.Errorf("outside_course references nonexistent node %q", entry.Concept)
 		}
-		key := graph.Canonical(entry.Concept)
+		key := graph.Canonical(stored)
 		if prev, dup := seenCanonical[key]; dup {
 			return nil, fmt.Errorf("outside_course has canonical alias collision between %q and %q", prev, entry.Concept)
 		}

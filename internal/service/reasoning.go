@@ -343,6 +343,7 @@ func (p *PreparedPlan) callPlanner(ctx, topicCtx context.Context, prepared prepa
 		defer s.recoverPanic(llmCtx, "panic.recovered", &callErr)
 		started = true
 		items, callErr := s.generateTopic(llmCtx, prepared.request)
+		items = useStoredNames(items, prepared.request, p.snapshot.Graph())
 		if callErr != nil {
 			s.logPlannerFailure(llmCtx, topic, callErr, time.Since(callStart))
 			if shortened && ctx.Err() != nil && errors.Is(callErr, context.DeadlineExceeded) {

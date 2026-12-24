@@ -76,6 +76,7 @@ func decode(r io.Reader, checkCanceled func() error) (*InMemoryGraph, error) {
 		reverse:   make(map[string][]domain.GraphTuple),
 		nodes:     make(map[string]bool),
 		canonical: make(map[string]string),
+		loose:     make(map[string][]string),
 	}
 	seen := make(map[domain.GraphTuple]bool)
 	var tuple domain.GraphTuple
@@ -364,9 +365,13 @@ func validNodeName(name string) error {
 	if utf8.RuneCountInString(name) > MaxNameRunes {
 		return fmt.Errorf("exceeds %d runes", MaxNameRunes)
 	}
-	for _, r := range name {
+	runes := []rune(name)
+	for i, r := range runes {
 		if r == ',' {
 			return fmt.Errorf("contains a comma")
+		}
+		if joinerFits(runes, i) {
+			continue
 		}
 		if err := checkRune(r); err != nil {
 			return err
@@ -375,13 +380,29 @@ func validNodeName(name string) error {
 	return nil
 }
 
+// joinerFits reports whether the character at i is U+200C or U+200D between letters
+// or marks, where Persian and Indic scripts need them. U+200D after a mark can also
+// end a word, as in older Malayalam text.
+func joinerFits(name []rune, i int) bool {
+	if r := name[i]; r != '\u200c' && r != '\u200d' || i == 0 {
+		return false
+	}
+	joined := func(r rune) bool { return unicode.IsLetter(r) || unicode.IsMark(r) }
+	if i+1 < len(name) && joined(name[i+1]) {
+		return joined(name[i-1])
+	}
+	return name[i] == '\u200d' && unicode.IsMark(name[i-1])
+}
+
 // checkRune refuses characters that a reader cannot see, and those of invalid UTF-8.
 func checkRune(r rune) error {
 	switch {
 	case unicode.Is(unicode.Cc, r):
 		return fmt.Errorf("contains a control character")
+	case unicode.Is(unicode.Prepended_Concatenation_Mark, r):
+		return fmt.Errorf("contains a format character") // These few are visible.
 	case unicode.Is(unicode.Cf, r):
-		return fmt.Errorf("contains a format character")
+		return fmt.Errorf("contains a format character, which is invisible and can be deleted")
 	case r == utf8.RuneError:
 		return fmt.Errorf("contains a replacement character")
 	}

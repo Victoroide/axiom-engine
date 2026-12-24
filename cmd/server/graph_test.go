@@ -62,6 +62,7 @@ func TestValidateGraphWarnings(t *testing.T) {
 	}{
 		"built-in curriculum": {"../../internal/graph/seed.json", `"longest_chain":["Variables","Objects","Classes","Abstract Classes","Interfaces","Design Patterns"],"warnings":[]}` + "\n"},
 		"example curriculum":  {"../../examples/graphs/computer-science.json", `"warnings":[{"kind":"similar_names","names":["HTTP","HTTPS"]}]}` + "\n"},
+		"other form":          {write("m²", "m2", "Zebra"), `"warnings":[{"kind":"similar_names","names":["m2","m²"]}]}` + "\n"},
 		"one letter apart":    {write("Loop", "Loops", "Zebra"), `"roots":["Loop"],"longest_chain":["Loop","Loops","Zebra"],"warnings":[{"kind":"similar_names","names":["Loop","Loops"]}]}` + "\n"},
 		"a series":            {write("Algebra 1", "Algebra 2"), `"warnings":[]}` + "\n"},
 	} {

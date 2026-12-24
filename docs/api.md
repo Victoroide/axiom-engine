@@ -276,7 +276,7 @@ Supplying `Idempotency-Key` enables replay of successful HTTP 200 responses for 
 - **`Idempotency-Key`** (optional): Must contain 1 to 255 visible ASCII characters (`0x21`–`0x7E`) without surrounding or embedded whitespace. Invalid values or a repeated header return HTTP 400 `invalid_idempotency_key` with details `Idempotency-Key must contain 1 to 255 visible ASCII characters`.
 - **`student_id` and `course_id`** (optional): When provided, each must match `^[A-Za-z0-9._:-]{1,128}$`.
 - **`failed_topics`** (required): Array of 1 to `MAX_FAILED_TOPICS` unique non-null strings (`failed_topics must not contain null elements`; see [Configuration](configuration.md#environment-variables)).
-  - Topics resolve canonically across case, whitespace, and Unicode composition ([Node Naming](knowledge-graph.md#node-naming)) and are deduplicated in request order before checking `MAX_FAILED_TOPICS`.
+  - Topics resolve canonically across case, whitespace, Unicode composition, character width and the script of digits ([Node Naming](knowledge-graph.md#node-naming)) and are deduplicated in request order before checking `MAX_FAILED_TOPICS`.
   - Responses use the stored graph node names. Model recommendations are matched canonically, deduplicated and mapped to those names. Unknown topics return HTTP 422 `validation_error`.
 - **`mastered_topics`** (optional): Array of at most `MAX_MASTERED_TOPICS` unique non-null strings listing concepts already mastered by the learner (`mastered_topics must not contain null elements`).
   - Topics resolve canonically and deduplicate in request order before checking `MAX_MASTERED_TOPICS`. Unknown topics return HTTP 422 `validation_error`, and exceeding `MAX_MASTERED_TOPICS` returns HTTP 400 `validation_error`.
@@ -660,7 +660,7 @@ Lists curriculum topics sorted by concept name with direct prerequisites and dir
 - **Path**: `/api/v1/topics`
 - **Headers**: [Credential for the configured authentication mode](#authentication).
 - **Query Parameters**:
-  - `q` (optional): Canonical substring filter matching concept names whose canonical form contains the canonical filter. Omitting or leaving `q` empty returns all topics; no matches returns an empty array.
+  - `q` (optional): Canonical substring filter matching concept names whose canonical form contains the canonical filter. If there is none, the filter ignores character width and the script of digits ([Node Naming](knowledge-graph.md#node-naming)). Omitting or leaving `q` empty returns all topics; no matches returns an empty array.
 - **Request Body**: None
 
 #### Responses
@@ -709,7 +709,7 @@ Returns the full prerequisite chain in topological study order and direct depend
 - **Path**: `/api/v1/topics/{topic}/path`
 - **Headers**: [Credential for the configured authentication mode](#authentication).
 - **Path Parameters**:
-  - `topic` (required): Topic name to inspect, path-unescaped before canonical resolution across case, whitespace, and Unicode composition ([Node Naming](knowledge-graph.md#node-naming)).
+  - `topic` (required): Topic name to inspect, path-unescaped before canonical resolution across case, whitespace, Unicode composition, character width and the script of digits ([Node Naming](knowledge-graph.md#node-naming)).
 - **Query Parameters**: None
 - **Request Body**: None
 

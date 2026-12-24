@@ -493,22 +493,26 @@ func TestRejectsInvalidManifestsAndCrosswalks(t *testing.T) {
 	})
 
 	t.Run("alias collision in concepts", func(t *testing.T) {
-		c := baseCrosswalk()
-		c.Mappings[0].Concepts = []string{"Functions", "  functions ", "Variables"}
-		if _, err := EvaluateBytes(baseManifest(), c, graphBytes, "sample.json"); err == nil {
-			t.Fatal("expected alias collision error")
+		for _, alias := range []string{"  functions ", "Ｆunctions"} {
+			c := baseCrosswalk()
+			c.Mappings[0].Concepts = []string{"Functions", alias, "Variables"}
+			if _, err := EvaluateBytes(baseManifest(), c, graphBytes, "sample.json"); err == nil || !strings.Contains(err.Error(), "alias collision") {
+				t.Fatalf("error for %q = %v, want an alias collision", alias, err)
+			}
 		}
 	})
 
 	t.Run("alias collision in outside_course", func(t *testing.T) {
-		c := baseCrosswalk()
-		c.OutsideCourse = append(c.OutsideCourse, OutsideCourseConcept{
-			Concept:  "arrays",
-			Category: "beyond_course_scope",
-			Reason:   "Duplicate alias.",
-		})
-		if _, err := EvaluateBytes(baseManifest(), c, graphBytes, "sample.json"); err == nil {
-			t.Fatal("expected outside_course alias collision error")
+		for _, alias := range []string{"arrays", "Ａrrays"} {
+			c := baseCrosswalk()
+			c.OutsideCourse = append(c.OutsideCourse, OutsideCourseConcept{
+				Concept:  alias,
+				Category: "beyond_course_scope",
+				Reason:   "Duplicate alias.",
+			})
+			if _, err := EvaluateBytes(baseManifest(), c, graphBytes, "sample.json"); err == nil || !strings.Contains(err.Error(), "alias collision") {
+				t.Fatalf("error for %q = %v, want an alias collision", alias, err)
+			}
 		}
 	})
 

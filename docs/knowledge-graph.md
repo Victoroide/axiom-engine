@@ -44,7 +44,7 @@ The graph supports two edge relations:
 
 Concept node names in the knowledge graph are indexed canonically to support matching across casing, spacing, and Unicode representation differences.
 
-After outer whitespace is trimmed, subject and object node names must be non-empty and at most 128 Unicode runes. Node names cannot contain commas, Unicode control characters (`unicode.Cc`), format characters (`unicode.Cf`), or the Unicode replacement character U+FFFD. Commas cannot be addressed as a single name because the cognitive-graph `topics` query parameter splits values on commas. Printable Unicode such as `Recursión` and `Straße` remains supported. Invalid UTF-8 sequences are rejected because `encoding/json` replaces invalid bytes with U+FFFD. Canonical request matching remains unchanged.
+After outer whitespace is trimmed, subject and object node names must be non-empty and at most 128 Unicode runes. Node names cannot contain commas, Unicode control characters (`unicode.Cc`), format characters (`unicode.Cf`), or the Unicode replacement character U+FFFD. The two joiners U+200C and U+200D are allowed between letters or marks, as Persian and Indic scripts need them, and U+200D also at the end of a word after a mark. Commas cannot be addressed as a single name because the cognitive-graph `topics` query parameter splits values on commas. Printable Unicode such as `Recursión` and `Straße` remains supported. Invalid UTF-8 sequences are rejected because `encoding/json` replaces invalid bytes with U+FFFD. Canonical request matching remains unchanged.
 
 Canonical normalization (`internal/graph/canonical.go`) applies:
 1. Removal of Unicode format characters (`unicode.Cf`).
@@ -52,9 +52,11 @@ Canonical normalization (`internal/graph/canonical.go`) applies:
 3. Unicode case folding via `cases.Fold()`.
 4. Unicode Normalization Form C (`norm.NFC`).
 
+If no topic has this form, a second one decides: it also ignores character width and other compatibility forms (`norm.NFKC`) and reads the decimal digits of every script as 0 to 9. `圆(第24章)` finds `圆（第２４章）`, and `الدرس 12` finds `الدرس ١٢`. A raised or lowered digit counts as a plain one (`m2` finds `m²`), except beside a number: `102` does not find `10²`. A typed name of more than 128 characters has no second form. The second form counts only if it fits exactly one topic; a reply of the model means the topic that the request asked for. The topic search uses it in the same way, but returns every match. Answers have the name as the curriculum writes it.
+
 Distinct stored node names cannot share the same canonical form. During graph loading, the loader rejects any collision where two distinct node names produce an identical canonical key with `tuple %d at line %d has canonical node name collision: %q and %q`. If both names in the message look the same, one has an invisible difference, such as a separate accent mark. Copy one name over the other.
 
-Original spellings, casing, and spacing of stored graph nodes are preserved in memory and returned in API responses. Accents count: `Reyes Catolicos` does not find `Reyes Católicos`.
+Original spellings, casing, and spacing of stored graph nodes are preserved in memory and returned in API responses. Accents count, and so does hamza: `Reyes Catolicos` does not find `Reyes Católicos`, and `الاعراب` does not find `الإعراب`.
 
 ### Language
 
@@ -233,11 +235,11 @@ Startup, reload, and `validate-graph` share the same curriculum validation rules
   - Traversal evaluates starting nodes in sorted order and rotates the cycle to its smallest node to report the path deterministically.
   - Diagnostics show at most 16 nodes and truncate node names exceeding 64 runes with an ellipsis, reporting total node count when nodes are omitted.
 - **Canonical Node Name Uniqueness**: Distinct node names may not share the same canonical form. See [Node Naming](#node-naming).
-- **Addressable Node Names**: The name rules are in [Node Naming](#node-naming). Violations fail startup validation reporting the tuple index, line, field (`subject` or `object`), a quoted prefix of at most 64 runes, and the violated rule (`tuple %d at line %d subject %.64q contains a comma`, `contains a control character`, `contains a format character`, `contains a replacement character`, or `exceeds 128 runes`). A replacement character nearly always means that the file is not saved as UTF-8: save it again with that encoding.
+- **Addressable Node Names**: The name rules are in [Node Naming](#node-naming). Violations fail startup validation reporting the tuple index, line, field (`subject` or `object`), a quoted prefix of at most 64 runes, and the violated rule (`tuple %d at line %d subject %.64q contains a comma`, `contains a control character`, `contains a format character, which is invisible and can be deleted`, `contains a replacement character`, or `exceeds 128 runes`). A replacement character nearly always means that the file is not saved as UTF-8: save it again with that encoding.
 - **Approved Links and Explanations**: Every violation of the rules for [approved links](#approved-links) and [approved explanations](#approved-explanations) is an error. After `entry %d at line %d` it says:
   - For the object: `names the topic %.64q, which no tuple has`, `is a second entry for the topic %.64q`, `has an empty topic`, `has no resources`, `has more than 3 resources for the learning style %s`, `has an unknown key %.64q`, `has a repeated key %.64q`, or `has a wrong type at %s`, for example at `/resources/0/title`.
   - For one link, counted from zero: `resource %d has an empty title`, `title exceeds 200 runes`, `has an unknown resource_type %.64q; allowed: video, diagram, infographic (visual); ...` (the types of each learning style, as listed under [Approved links](#approved-links), separated by `;`), `repeats the url of another resource of this topic`, or `url must be an absolute http or https URL without a user name, with a host of ASCII letters, digits and hyphens, valid percent-encoding and at most 2048 characters after encoding`. In `title` and `url`, control, format and replacement characters are refused as in node names.
-  - For the explanation: `has an empty explanation`, `explanation has %d characters, at most 1000 are allowed`, or `explanation contains a control character` (or `a format character`, `a replacement character`, `a line or paragraph separator`). An explanation with an empty list of `resources` gets `has no resources`: leave the key out.
+  - For the explanation: `has an empty explanation`, `explanation has %d characters, at most 1000 are allowed`, or `explanation contains a control character` (or `a format character, which is invisible and can be deleted`, `a replacement character`, `a line or paragraph separator`). An explanation with an empty list of `resources` gets `has no resources`: leave the key out.
   - A URL is never repeated, not even one in the wrong field, because it can contain a password. An explanation is not repeated either.
 
 ### Curriculum Limits
@@ -285,8 +287,9 @@ Example output for the embedded seed:
 `validate-graph` warns about two concept names that are one added, removed or replaced character apart, because one wrong letter splits a topic in two: `{"kind":"similar_names","names":["Loop","Loops"]}`. Such names can be right (the example curriculum has `HTTP` and `HTTPS`), so the exit code stays 0.
 
 - Names are compared in their [canonical form](#node-naming): capital letters and repeated spaces do not count, a missing space does (`Data base`, `Database`).
-- Names under four characters are not compared.
-- Names that differ only in a digit are a series and give no warning (`Algebra 1`, `Algebra 2`). Roman numerals are letters and give one (`Calculus I`, `Calculus II`).
+- Two names that differ only in character width, another compatibility form or the script of their digits give a warning at any length (`m²`, `m2`; `الدرس ٢`, `الدرس 2`). A caller who types a third form finds neither.
+- Other names under four characters are not compared.
+- Names that differ only in a digit are a series and give no warning (`Algebra 1`, `Algebra 2`), also with the Chinese numerals 一 to 十. Roman numerals are letters and give one (`Calculus I`, `Calculus II`).
 - Two swapped letters and a different article are not found (`Loop`, `Lopo`; `Reconquista`, `La Reconquista`). Read `roots` for them: a topic there that should have prerequisites is often a second spelling.
 - Each pair appears once, sorted by name, and the list ends after 100 pairs.
 - Startup and reload do not look for similar names.
