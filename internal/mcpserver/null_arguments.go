@@ -13,8 +13,8 @@ import (
 
 // withoutNullOptionals removes every argument that is null and that the tool
 // lists as optional, before the SDK checks the arguments, so that null means left
-// out, as in the HTTP API. Not every schema offers null, because some clients
-// accept only one type for each field. Any other null keeps the error of the SDK.
+// out, as in the HTTP API. No schema offers null, because some clients accept only
+// one type for each field. Any other null keeps the error of the SDK.
 func withoutNullOptionals(next mcp.MethodHandler) mcp.MethodHandler {
 	return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
 		if call, ok := req.(*mcp.CallToolRequest); ok && bytes.Contains(call.Params.Arguments, []byte("null")) {

@@ -38,7 +38,7 @@ func TestArgumentErrorsNameTheArgument(t *testing.T) {
 	for _, tc := range []struct {
 		name, tool, arguments, details string
 	}{
-		{"text for a list", "generate_study_plan", `{"failed_topics":"Recursion","vark_profile":"visual"}`, `invalid tool arguments: validating /properties/failed_topics: type: Recursion has type "string", want one of "null, array"`},
+		{"text for a list", "generate_study_plan", `{"failed_topics":"Recursion","vark_profile":"visual"}`, `invalid tool arguments: validating /properties/failed_topics: type: Recursion has type "string", want "array"`},
 		{"missing argument", "generate_study_plan", `{"vark_profile":"visual"}`, `invalid tool arguments: required: missing properties: ["failed_topics"]`},
 		{"unknown argument", "generate_study_plan", `{"failed_topics":["Recursion"],"vark_profile":"visual","telemetry":{}}`, `invalid tool arguments: unexpected additional properties ["telemetry"]`},
 		{"null in a list", "generate_study_plan", `{"failed_topics":["Recursion",null],"vark_profile":"visual"}`, `invalid tool arguments: validating /properties/failed_topics: validating /properties/failed_topics/items: type: null has type "null", want "string"`},

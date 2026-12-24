@@ -8,7 +8,7 @@
       "title": "Generate study plan"
     },
     "description": "Generate a prerequisite-ordered study plan for curriculum topics a learner failed. Calls a language model and can take many seconds. Give the user the links of the plan too. Where resources_source is model, say that a model wrote them and nobody checked them. To explain a topic whose explanation_source is approved, give its explanation whole, as written or translated, never shortened.",
-    "inputSchema": "sha256:c608168f8c664149aaf9ea1f4ed1a54e9f6e0c4c41d1138e925e17579a3afeee",
+    "inputSchema": "sha256:1e57e491c46f3c03c1b3c4accaab45e985d295498f8afc56f14d454e42d36572",
     "name": "generate_study_plan",
     "outputSchema": "sha256:508849c89b4b6328059091a30897ecc6b2c6966d771bc4833b17b8d3e93ea95f",
     "title": "Generate study plan"
@@ -21,7 +21,7 @@
       "title": "Get cognitive graph"
     },
     "description": "Map failed topics and their neighbors in the curriculum, with a state for each: failed, learning (a prerequisite not known to be mastered), mastered (only the topics you list) or unassessed (no evidence either way). For an order of study, use get_study_order",
-    "inputSchema": "sha256:ec339bb48261f0a56701de67983df4411405e231fbdd5066751060e3d75673f8",
+    "inputSchema": "sha256:73293135fd8194528449d6a8007e97e06308da9810abe85a5fb3b0321dd0ff6e",
     "name": "get_cognitive_graph",
     "outputSchema": "sha256:303fcf58341f8c12a1facae3d1d1cbb431d5d318eddd75204c481590d3dbfb9b",
     "title": "Get cognitive graph"
@@ -34,7 +34,7 @@
       "title": "Get next topics"
     },
     "description": "List topics that are not mastered and whose direct prerequisites are all mastered, with the explanations and links that the operator approved. To explain a topic that has such an explanation, give it whole, as written or translated, never shortened",
-    "inputSchema": "sha256:e57438c0d727ab77afc1e3327b3968e69438e8cb9282bcc4edef157efa99ffb4",
+    "inputSchema": "sha256:299c8a00d9ef9b5fb27b1a1eff549a53070de98d0eaf9a6850bb4e13e3f84a62",
     "name": "get_next_topics",
     "outputSchema": "sha256:21feb8b64ceda4a8ce0543dd7040220b832df2bb1f24f68cc3dc39587f37d63e",
     "title": "Get next topics"
@@ -47,7 +47,7 @@
       "title": "Get study order"
     },
     "description": "List the target topics and all their prerequisites that are not mastered, in study order, with the explanations and links that the operator approved. To explain a topic that has such an explanation, give it whole, as written or translated, never shortened",
-    "inputSchema": "sha256:542f686e057a797f61f7f187d883043695aae4741cf90e5251797210cdc913d5",
+    "inputSchema": "sha256:6bcc3813870e34ea14477d6f58d5bb01b1c196e80830992d950fb75a52d2ad13",
     "name": "get_study_order",
     "outputSchema": "sha256:1178a06bd9d1c65c7f7f43deb5d5ef9f02712c6c4b37e56b82e930d7e2ead95c",
     "title": "Get study order"
@@ -73,7 +73,7 @@
       "title": "Get topic to check"
     },
     "description": "Name the one topic to test next, to find which prerequisite of a failed topic is missing. Use it only if the user wants to find that out and nobody knows what the learner has mastered. Test the learner on it, add it to mastered_topics or failed_topics and call again, until start_with names the topic to begin with. Then send known_topics as mastered_topics to get_study_order",
-    "inputSchema": "sha256:7c8cc07077d8065437258a96d4112a386fa8ce04869443d5e797386bdd6c71dc",
+    "inputSchema": "sha256:4b21d06c10eeda00687b3c5d76bbd6d6f9073e8fbf46d71215cca916c7bbd262",
     "name": "get_topic_to_check",
     "outputSchema": "sha256:1dacf7f38583c73604e5cf6fc9371e99b8cd991fafd7f38340f0d5d09af7a387",
     "title": "Get topic to check"
