@@ -47,17 +47,21 @@ function GenerateTopicPlan(
     {% endfor %}
 
     TARGET FAILED TOPIC: {{ target_topic }}
-    VARK LEARNING STYLE: {{ vark_profile }}
+    VARK LEARNING STYLE: {{ vark_profile or "none given" }}
 
     INSTRUCTIONS:
     1. Create one StudyItem per node in the prerequisite order PLUS the target topic.
     2. priority = position in prerequisite order (1=first). Target topic gets highest number.
     3. prerequisite_chain = all topics that must be learned before this one. This MUST ALWAYS be a JSON array of strings, even if there is exactly one item (e.g., ["SingleTopic"]).
+    {% if vark_profile %}
     4. For ALL resources, the resource_type field MUST be a concrete format (leaf type), NOT the VARK category name itself. Choose based on the VARK style:
        - If kinesthetic: choose "exercise", "lab", or "coding-challenge"
        - If visual: choose "video", "diagram", or "infographic"
        - If auditory: choose "podcast", "lecture", or "audio-course"
        - If read_write: choose "article", "textbook", or "documentation"
+    {% else %}
+    4. No VARK style applies: ignore the VARK notes in the schema below. For ALL resources, the resource_type field MUST be a concrete format (leaf type). Choose what fits the topic: "exercise", "lab", "coding-challenge", "video", "diagram", "infographic", "podcast", "lecture", "audio-course", "article", "textbook", or "documentation"
+    {% endif %}
     5. Every topic MUST exist in the knowledge graph. Do NOT invent topics.
 
     {{ ctx.output_format }}
