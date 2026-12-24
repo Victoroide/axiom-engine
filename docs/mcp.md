@@ -232,6 +232,10 @@ A later version can add fields to a result. Ignore fields you do not know.
 - The input schemas still refuse unknown arguments. If a version adds one, as 0.9.0 does with `vark_profile`, upgrade all `mcp-http` replicas together: a client that has the new tool list can send it, and an older replica answers with a tool error. The same holds for more than `MAX_FAILED_TOPICS` entries in `target_topics`.
 - A client that has the tool list of version 0.4.0 or earlier must call `tools/list` again once, because those schemas refuse new fields.
 
+### Optional arguments
+
+In every tool, an optional argument that is `null` counts as left out, as in the HTTP API, even if its input schema does not offer `null`. A required argument, an argument that the tool does not have and an element of a list still end in a tool error if they are `null`.
+
 ### `generate_study_plan`
 
 Generates a prerequisite-ordered study plan for a learner from failed topics.
@@ -239,7 +243,7 @@ Generates a prerequisite-ordered study plan for a learner from failed topics.
 - **Parameters**:
   - `failed_topics` (array of strings, required): Concepts requiring remediation, matched canonically against the knowledge graph and bounded by `MAX_FAILED_TOPICS`.
   - `mastered_topics` (array of strings, optional): Known concepts, canonically resolved and deduplicated within `MAX_MASTERED_TOPICS`; must not overlap failed topics. Known prerequisites are excluded from generated study items while prerequisite chains remain complete.
-  - `vark_profile` (string, optional): Form of the links (`visual`, `auditory`, `read_write`, or `kinesthetic`). Leave it out if the user has no preference; links of every type are then allowed. `null` also means none. See [Validation rules](api.md#validation-rules) for what the field does not do.
+  - `vark_profile` (string, optional): Form of the links (`visual`, `auditory`, `read_write`, or `kinesthetic`). Leave it out if the user has no preference; links of every type are then allowed. See [Validation rules](api.md#validation-rules) for what the field does not do.
   - `student_id` (string, optional): Learner identifier.
   - `course_id` (string, optional): Course identifier.
 - **Output**: Structured JSON object containing `student_id`, `course_id`, `items` (ordered study items with explanation and learning resources), and `_meta` execution metadata. `explanation_source` and `resources_source` in each item say what a language model wrote and which links the operator approved (see [Response contract](api.md#response-contract)). The description of the tool asks the assistant to give the user the links of the model too, and to say that a model wrote them and nobody checked them.
@@ -264,7 +268,7 @@ Lists the topics a learner can study now: topics that are not mastered and whose
   - `mastered_topics` (array of strings, optional): Known concepts, canonically resolved and deduplicated within `MAX_MASTERED_TOPICS`. A mastered topic does not make its prerequisites mastered.
   - `target_topics` (array of strings, optional): Goals, within `MAX_FAILED_TOPICS`. Only the targets that are not mastered and their prerequisites are searched. Omit it to search the whole curriculum.
   - `limit` (integer, optional): Number of topics to return, with the range and default of the `limit` field in the [API reference](api.md#post-apiv1topicsnext).
-  - `vark_profile` (string, optional): Learning style that selects the approved links (`visual`, `auditory`, `read_write`, or `kinesthetic`). It does not change the topics. `null` means none.
+  - `vark_profile` (string, optional): Learning style that selects the approved links (`visual`, `auditory`, `read_write`, or `kinesthetic`). It does not change the topics.
 - **Output**: Structured JSON object containing `topics` (objects with `name`, `prerequisites`, `dependents`, and, for a topic with [approved links](knowledge-graph.md#approved-links), `resources`) and `total`, the number of matches before `limit` applies. Every list is `[]` when empty.
 
 With `Variables` mastered and `limit` 2, the tool arguments and the `structuredContent` of the result are:
