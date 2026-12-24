@@ -240,7 +240,7 @@ func (r redisWindow) admit(ctx context.Context, ip, tenant rateBucket) Admission
 		return r.undecided(ctx, "rate_limit.consume", err)
 	}
 	if values[0] < 0 {
-		return AdmissionDecision{Status: http.StatusTooManyRequests, RetryAfter: values[1], Refusal: rateLimitExceeded}
+		return AdmissionDecision{Status: http.StatusTooManyRequests, Reason: limitReasonAddress, RetryAfter: values[1], Refusal: rateLimitExceeded}
 	}
 	decision := AdmissionDecision{Status: http.StatusOK, IPLimit: ip.maximum, IPRemaining: values[0], IPReset: values[1]}
 	if tenant.key != "" {
@@ -249,7 +249,7 @@ func (r redisWindow) admit(ctx context.Context, ip, tenant rateBucket) Admission
 			failed := r.undecided(ctx, "tenant_quota.consume", nil)
 			decision.Status, decision.RetryAfter, decision.Refusal = failed.Status, failed.RetryAfter, failed.Refusal
 		case values[2] < 0:
-			decision.Status, decision.RetryAfter, decision.Refusal = http.StatusTooManyRequests, values[3], rateLimitExceeded
+			decision.Status, decision.Reason, decision.RetryAfter, decision.Refusal = http.StatusTooManyRequests, limitReasonTenant, values[3], rateLimitExceeded
 		}
 	}
 	return decision

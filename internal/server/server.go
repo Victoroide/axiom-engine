@@ -325,10 +325,14 @@ type httpObservation struct {
 	ip          string
 	requestID   string
 	status      int
+	reason      string
 }
 
 func captureHTTP(c fiber.Ctx) httpObservation {
 	observation := httpObservation{ctx: c.Context(), route: "unmatched", routeMethod: "unmatched", method: strings.Clone(c.Method()), ip: strings.Clone(c.IP()), requestID: strings.Clone(c.GetRespHeader("X-Request-ID")), status: c.Response().StatusCode()}
+	if observation.status == fiber.StatusTooManyRequests {
+		observation.reason, _ = c.Locals(limitReasonKey{}).(string)
+	}
 	if route := requestRoute(c); route != nil {
 		observation.route, observation.routeMethod = route.Path, observation.method
 	}
@@ -341,6 +345,9 @@ func (o httpObservation) observe(logger *slog.Logger, recorder *metrics.Metrics,
 		recorder.ObserveHTTP(o.route, o.routeMethod, o.status, elapsed)
 	}
 	attrs := []any{"request_id", o.requestID, "method", o.method, "path", o.route, "status", o.status, "duration_ms", float64(elapsed.Microseconds()) / 1000, "ip", o.ip}
+	if o.reason != "" {
+		attrs = append(attrs, "reason", o.reason)
+	}
 	if disconnected {
 		attrs = append(attrs, "client_disconnected", true)
 	}
@@ -364,6 +371,7 @@ func registerAPI(app *fiber.App, cfg config.Config, deps Dependencies, logger *s
 		app.Use("/api/v1", internalTokenMiddleware(tokenDigests(cfg.InternalToken, cfg.InternalTokenPrevious), logger, recorder))
 	}
 	limitConfig := limiter.Config{Max: cfg.RateLimitMax, Expiration: cfg.RateLimitWindow, LimiterMiddleware: memoryWindow{}, KeyGenerator: rateLimitKey, LimitReached: func(c fiber.Ctx) error {
+		c.Locals(limitReasonKey{}, limitReasonAddress)
 		return c.Status(fiber.StatusTooManyRequests).JSON(rateLimitExceeded)
 	}}
 	if admission != nil {
