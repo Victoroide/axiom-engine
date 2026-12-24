@@ -30,15 +30,15 @@ Each process has one in-memory circuit breaker (`gobreaker`) for its configured 
 | `planner.failed` shows | Check first |
 |---|---|
 | `status` 401 or 403, `AccessDeniedException`, `credentials` | API key or AWS credentials, and the permission for the model. With Bedrock, 401 can also stand for 400 |
-| `status` 400 or 404, `ResourceNotFoundException`, `ValidationException` | `LLM_MODEL`, `LLM_BASE_URL`, `AWS_REGION`, and `LLM_MAX_OUTPUT_TOKENS`, which can be above the maximum of the model. With `google-ai`, a wrong `GOOGLE_API_KEY` also gives 400. With `LLM_BASE_URL`, also check `LLM_PROVIDER`: `openai` and `openai-generic` [send different fields](configuration.md#model-provider-settings) |
+| `status` 400 or 404, `ResourceNotFoundException`, `ValidationException` | `LLM_MODEL`, `LLM_BASE_URL`, `AWS_REGION`, `LLM_MAX_OUTPUT_TOKENS`, which can be above the maximum of the model, and [`LLM_REASONING_EFFORT`](configuration.md#reasoning-effort), whose value the model can refuse. With `google-ai`, a wrong `GOOGLE_API_KEY` also gives 400. With `LLM_BASE_URL`, also check `LLM_PROVIDER`: `openai` and `openai-generic` [send different fields](configuration.md#model-provider-settings) |
 | `status` 402 | Credit and billing of the provider account |
 | `throttled`, `ServiceQuotaExceededException` (outcome `rejected`) | Quota of the provider, then `LLM_MAX_CONCURRENCY` |
 | `status` 500 or higher, `InternalServerException`, `ServiceUnavailableException`, `ModelTimeoutException`, `ModelErrorException` | Status page or log of the provider |
 | `connection` | `LLM_BASE_URL`, DNS, outbound network. A `duration_ms` near 10,000 means that no connection opened within the fixed 10 seconds. With a longer one, the connection can have broken during the answer: check the log of the model server and the time limit of a proxy in between. In a container with an AWS role, also the credential endpoint |
-| `token_limit` | Number of prerequisites of the topic, and `LLM_MAX_OUTPUT_TOKENS`, which also covers the reasoning of a model that reasons. Raise `LLM_TIMEOUT` and `REQUEST_TIMEOUT` with it |
+| `token_limit` | Number of prerequisites of the topic, and `LLM_MAX_OUTPUT_TOKENS`, which also covers the reasoning of a model that reasons. Lower [`LLM_REASONING_EFFORT`](configuration.md#reasoning-effort), or raise `LLM_TIMEOUT` and `REQUEST_TIMEOUT` with the limit |
 | `unfinished_reply` | The provider ended the reply before it was complete: check its content filter or guardrail against the topic names, then the context window of the model. With `openai` and `LLM_BASE_URL`, also whether the server ends a complete reply with `stop` |
 | `unreadable_reply` | The model: its reply was not the requested JSON. A reply that ended before its first text can look the same, because of a filter or because the reasoning of an Anthropic, Bedrock or Google model used up `LLM_MAX_OUTPUT_TOKENS` |
-| `deadline` | `LLM_TIMEOUT`, the load of the model server, and whether the model reasons before it answers |
+| `deadline` | `LLM_TIMEOUT`, the load of the model server, and whether the model reasons before it answers, which [`LLM_REASONING_EFFORT`](configuration.md#reasoning-effort) sets |
 | `error` | `LLM_BASE_URL`: the answer was not one of a model API |
 
 2. Check provider service status (for Bedrock, in `AWS_REGION`) and verify outbound network egress and DNS resolution.
