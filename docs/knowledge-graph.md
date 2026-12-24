@@ -18,13 +18,14 @@ A directed edge originates at `subject` and terminates at `object`, labeled by `
 
 ### In-Memory Representation
 
-The graph is loaded into `graph.InMemoryGraph` (`internal/graph/memory.go`), which has six indexes:
+The graph is loaded into `graph.InMemoryGraph` (`internal/graph/memory.go`), which has seven indexes:
 - `forward: map[string][]domain.GraphTuple`: Outgoing edges indexed by `subject`.
 - `reverse: map[string][]domain.GraphTuple`: Incoming edges indexed by `object`.
 - `nodes: map[string]bool`: Complete set of all unique concept names.
 - `canonical: map[string]string`: Canonical representation (`internal/graph/canonical.go`) mapped to authoritative stored node name.
 - `all: []domain.GraphTuple`: Slice containing every unique tuple.
 - `links: map[string][]domain.Resource`: [Approved links](#approved-links) indexed by stored node name.
+- `explanations: map[string]string`: [Approved explanations](#approved-explanations) indexed by stored node name.
 
 Each `InMemoryGraph` is immutable. Read operations (BFS subgraph extraction, iterative DFS prerequisite traversal, and existence checks) run concurrently without mutex contention. With reload enabled, publication replaces the graph and its SHA-256 revision together. Each invocation pins one revision before topic validation and uses it through prompt preparation and final output, including queued and streaming plans. [Curriculum rollout](operations.md#curriculum-rollout)
 
@@ -153,10 +154,53 @@ A study plan then has only these links as `resources` of the topic, never one of
 - **URL**: An absolute `http` or `https` address without a user name. Private addresses and all ports are allowed. An internationalized host name needs its `xn--` form. The service percent-encodes the URL and changes nothing else.
 - **Your check**: The service does not open the links, not even with `RESOURCE_LINK_CHECK=true`. Look at each page yourself.
 - **No secrets**: Every caller that may read the curriculum or request a plan sees the links. Leave out addresses that contain a password, a key or a signature.
-- **Topics without links**: `validate-graph` [names them](#validating-a-curriculum). Their plans have the links of the model, unless you set [`RESOURCE_LINK_APPROVED_ONLY=true`](configuration.md#response-and-resource-link-settings).
+- **Topics without links**: `validate-graph` [names them](#validating-a-curriculum). Their plans have the links of the model, unless the topic has an [approved explanation](#approved-explanations) or you set [`RESOURCE_LINK_APPROVED_ONLY=true`](configuration.md#response-and-resource-link-settings).
 - **A file of your own**: If somebody else maintains the curriculum, keep your links in a second array and join the files with `jq -s add curriculum.json links.json > graph.json`.
 
 Versions before 0.9.0 refuse a file with approved links. See [Curriculum rollout](operations.md#curriculum-rollout).
+
+### Approved Explanations
+
+The object of a topic can also have an `explanation`, a short text about the topic that you wrote or checked. It needs `topic` and at least one of `explanation` and `resources`, so this is a complete file:
+
+```json
+[
+  {
+    "subject": "Recursion",
+    "relation": "depends_on",
+    "object": "Functions"
+  },
+  {
+    "topic": "Functions",
+    "explanation": "A function is a named piece of code. It takes values, does one job and can give back a result."
+  },
+  {
+    "topic": "Recursion",
+    "explanation": "A recursive function solves a problem with a smaller copy of the same problem. A base case ends the calls.",
+    "resources": [
+      {
+        "title": "Recursion, step by step",
+        "url": "https://example.com/recursion",
+        "resource_type": "video"
+      }
+    ]
+  }
+]
+```
+
+A study plan then has this text, unchanged, with `"explanation_source": "approved"`, also if the model leaves the topic out of its reply. The [study order](api.md#post-apiv1topicsorder) and the [next topics](api.md#post-apiv1topicsnext) return it as `explanation` without calling a model, over HTTP and MCP.
+
+- **Form**: One paragraph of plain text with 1 to 1,000 characters (Unicode code points). Spaces at both ends are removed. Line breaks, also U+2028 and U+2029, and other control characters are refused, and so are format characters, except the two joiners U+200C and U+200D, which Persian, Indic scripts and joined emoji need.
+- **What to write**: Write what the topic is, not why it matters for another one: the same text appears in every plan.
+- **Length**: Two or three sentences, about 250 characters, are enough. Long texts make the study order of a whole course so long that an assistant may not see all of it.
+- **Where to start**: Start with the topics that most others need. In the example curriculum, 20 of 130 texts cover two thirds of all items in plans for one topic. `validate-graph` [names the topics without a text](#validating-a-curriculum).
+- **Drafts**: You can copy a text from a plan as a draft. It stays a text of the model until somebody who knows the subject has checked it.
+- **Assistants**: The MCP tools ask the assistant to give the text whole, but a language model can still shorten or reword it. An application that must show the exact text takes it from the answer of the HTTP API.
+- **Files of others**: Read a curriculum from somebody else before you use it. Learners and assistants see its texts.
+- **Links**: A topic with an approved explanation has no links of the model. Add approved links if it should have some.
+- **The model**: Approved explanations are never sent to the model provider. The model is still called for each failed topic, and a plan still fails without a usable reply.
+
+Versions up to 0.11.0 refuse a file with approved explanations. See [Curriculum rollout](operations.md#curriculum-rollout).
 
 ### Validation Rules
 
@@ -168,7 +212,7 @@ Startup, reload, and `validate-graph` share the same curriculum validation rules
   - For a comma too many, this is the line of the comma. For a missing comma, it is the line where the comma belongs.
   - A file that is cut off gives `the file ends too early, in line %d`, with the last line that is not blank. An empty file, or one with only blank lines, gives it with line 1.
   - A file with a byte order mark gives `graph starts with a byte order mark; save the file as UTF-8 without BOM`.
-- **Exact Keys**: A tuple has the keys `subject`, `relation` and `object`, in this spelling and each at most once. An object whose first key is `topic` or `resources` lists approved links instead. Other keys and other cases, such as `Subject`, are rejected with `tuple %d at line %d has an unknown key %.64q`, and a second `object` with `tuple %d at line %d has a repeated key %q`. An escaped key counts as the key it spells.
+- **Exact Keys**: A tuple has the keys `subject`, `relation` and `object`, in this spelling and each at most once. An object whose first key is `topic`, `resources` or `explanation` holds the [approved links](#approved-links) and the [approved explanation](#approved-explanations) of a topic instead. Other keys and other cases, such as `Subject`, are rejected with `tuple %d at line %d has an unknown key %.64q`, and a second `object` with `tuple %d at line %d has a repeated key %q`. An escaped key counts as the key it spells.
 - **Non-Empty Content**: The file must contain at least one tuple (`graph must contain at least one tuple`).
 - **Non-Empty Fields**: After whitespace trimming, `subject`, `relation`, and `object` must all be non-empty strings (`tuple %d at line %d has an empty subject`, `empty relation` or `empty object`, the first empty one in that order).
 - **Permitted Relations**: The `relation` field must strictly match either `"depends_on"` or `"is_a"` (`tuple %d at line %d has unsupported relation %q`).
@@ -179,14 +223,15 @@ Startup, reload, and `validate-graph` share the same curriculum validation rules
   - Diagnostics show at most 16 nodes and truncate node names exceeding 64 runes with an ellipsis, reporting total node count when nodes are omitted.
 - **Canonical Node Name Uniqueness**: Distinct node names may not share the same canonical form. See [Node Naming](#node-naming).
 - **Addressable Node Names**: The name rules are in [Node Naming](#node-naming). Violations fail startup validation reporting the tuple index, line, field (`subject` or `object`), a quoted prefix of at most 64 runes, and the violated rule (`tuple %d at line %d subject %.64q contains a comma`, `contains a control character`, `contains a format character`, `contains a replacement character`, or `exceeds 128 runes`).
-- **Approved Links**: Every violation of the rules for [approved links](#approved-links) is an error. After `entry %d at line %d` it says:
+- **Approved Links and Explanations**: Every violation of the rules for [approved links](#approved-links) and [approved explanations](#approved-explanations) is an error. After `entry %d at line %d` it says:
   - For the object: `names the topic %.64q, which no tuple has`, `is a second entry for the topic %.64q`, `has an empty topic`, `has no resources`, `has more than 3 resources for the learning style %s`, `has an unknown key %.64q`, `has a repeated key %.64q`, or `has a wrong type at %s`, for example at `/resources/0/title`.
   - For one link, counted from zero: `resource %d has an empty title`, `title exceeds 200 runes`, `has an unknown resource_type %.64q; allowed: video, diagram, infographic (visual); ...` (the types of each learning style, as listed under [Approved links](#approved-links), separated by `;`), `repeats the url of another resource of this topic`, or `url must be an absolute http or https URL without a user name, with a host of ASCII letters, digits and hyphens, valid percent-encoding and at most 2048 characters after encoding`. In `title` and `url`, control, format and replacement characters are refused as in node names.
-  - A URL is never repeated, not even one in the wrong field, because it can contain a password.
+  - For the explanation: `has an empty explanation`, `explanation exceeds 1000 runes`, or `explanation contains a control character` (or `a format character`, `a replacement character`, `a line or paragraph separator`). An explanation with an empty list of `resources` gets `has no resources`: leave the key out.
+  - A URL is never repeated, not even one in the wrong field, because it can contain a password. An explanation is not repeated either.
 
 ### Curriculum Limits
 
-The limits are inclusive. The raw byte count includes leading, embedded, and trailing whitespace and the encoded bytes of Unicode characters and escapes. The tuple count includes duplicates, but not the objects with approved links. The concept count includes distinct subjects and objects together.
+The limits are inclusive. The raw byte count includes leading, embedded, and trailing whitespace and the encoded bytes of Unicode characters and escapes. The tuple count includes duplicates, but not the objects with approved links or explanations. The concept count includes distinct subjects and objects together.
 
 | Limit | Supported maximum | [Embedded seed](../internal/graph/seed.json) | [Computer science example](../examples/graphs/computer-science.json) |
 |---|---:|---:|---:|
@@ -214,6 +259,7 @@ axiom-server validate-graph <file>
   - `roots`: Alphabetically sorted array of concept names that have no prerequisites (nodes with zero outgoing prerequisite edges).
   - `longest_chain`: Array of concept names representing one longest prerequisite chain in topological study order, ending with the concept that requires them. Ties between equal-length chains are resolved deterministically by sorted concept names.
   - `approved_links`: Only for a file with [approved links](#approved-links). `topics` and `links` count the topics with links and all their links. `topics_without` is the sorted array of concept names that have none.
+  - `approved_explanations`: Only for a file with [approved explanations](#approved-explanations). `topics` counts the topics with a text, and `topics_without` is the sorted array of concept names that have none.
   - `warnings`: Array of findings that do not make the file invalid, `[]` when there are none. See [Similar Names](#similar-names).
 - **Failure**: On validation failure, prints the loader error message to standard error (`stderr`) and exits with code 1.
 

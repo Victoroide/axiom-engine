@@ -127,7 +127,7 @@ To enforce a lower fleet-wide ceiling, use a shared outbound gateway that limits
 When a plan ends with HTTP 422 `curriculum_context_too_large`, 502, 503 or 504, the caller can still show the learner what to study:
 
 1. Send the `failed_topics` of the plan as `target_topics`, with the same `mastered_topics`, to [`POST /api/v1/topics/order`](api.md#post-apiv1topicsorder). In MCP, call the tool `get_study_order`.
-2. Show the topics without explanations.
+2. Show the topics. Only those with an [approved explanation](knowledge-graph.md#approved-explanations) have a text.
 
 Neither the route nor the tool calls a model, so an open breaker, a full queue and the prompt budget do not affect them. A 503 because of rate-limit storage, access token keys or shutdown affects them too. In verified mode both need the scope `graph:read`; a token with only `plan:generate` gets 403.
 
@@ -153,7 +153,7 @@ Before you start each HTTP or MCP replica, set `GRAPH_RELOAD_ENABLED=true` and p
 2. Atomically rename the staged file over `GRAPH_FILE`. Distribute the same bytes. After its file is in place, send `kill -HUP <pid>` to **each** enabled replica. Operators or the deployment system own both steps. A replica without `GRAPH_RELOAD_ENABLED=true` shuts down on this signal.
 3. Within **60 seconds from the start of the fleet rollout**, verify that each serving replica reports the expected `graph_revision` in its `graph.reload` log. If any replica still differs at the deadline, stop the rollout and drain it, or restore the previous file by rename and signal the affected replicas.
 
-Versions before 0.9.0 refuse a file with [approved links](knowledge-graph.md#approved-links). Upgrade every replica before you add the first link, and keep a file without links for a return to an older version.
+Versions before 0.9.0 refuse a file with [approved links](knowledge-graph.md#approved-links). Upgrade every replica before you add the first link, and keep a file without links for a return to an older version. Versions up to 0.11.0 refuse a file with [approved explanations](knowledge-graph.md#approved-explanations), so the same holds for the first text.
 
 The revision is the SHA-256 of the complete file, including whitespace. The `graph.reload` record reports one of these outcomes:
 - `loaded` at startup.
@@ -166,7 +166,7 @@ Each record includes the active revision and cumulative `published_total` and `f
 
 Shutdown cancels any active reload as soon as draining starts and waits for the loader to release its file within the existing shutdown deadline.
 
-A missed signal or invalid replacement can leave the previous revision serving indefinitely. Each request keeps the snapshot it started with. Successful JSON responses retained for idempotency can still replay their original bytes until their original TTL expires, so a stored plan keeps the links that it was made with: approved links that you have removed since, and links of the model for a topic that had no approved links yet.
+A missed signal or invalid replacement can leave the previous revision serving indefinitely. Each request keeps the snapshot it started with. Successful JSON responses retained for idempotency can still replay their original bytes until their original TTL expires, so a stored plan keeps the links that it was made with: approved links that you have removed since, and links of the model for a topic that had no approved links yet. It keeps its explanations too: if you correct a text, a retry with an old `Idempotency-Key` gets the old one until `IDEMPOTENCY_TTL` ends, and a request with a new key gets the new one.
 
 To return to startup-only loading, disable `GRAPH_RELOAD_ENABLED` and restart the processes. A rolling restart can also activate a replacement.
 

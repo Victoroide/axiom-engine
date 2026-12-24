@@ -37,7 +37,7 @@ Where to start:
 - **Distributed tracing**: OpenTelemetry traces over OTLP/HTTP to generic collectors or LangSmith, with correlated span hierarchies. Prompt and completion content goes only to receivers named in `TRACING_CONTENT_DESTINATIONS`.
 - **Hallucination validation**: concepts that are not in the graph, or that lie outside the requested topics and their prerequisites, are dropped before priorities are assigned.
 - **HTTP token authentication**: a shared token with rotation support, or signed access tokens with route scopes and caller-isolated replay.
-- **Approved links**: the curriculum can list the learning resources that you approve for a topic. Plans, study orders and next topics then give these instead of links of the model.
+- **Approved explanations and links**: the curriculum can have a text and learning resources that you approve for a topic. Plans, study orders and next topics then give these instead of those of the model.
 - **Resource link validation**: with `RESOURCE_LINK_CHECK=true`, outbound `HEAD` and `GET` checks with SSRF protections drop unreachable links.
 
 ## Request Path

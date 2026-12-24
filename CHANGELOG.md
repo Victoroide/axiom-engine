@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+**Upgrade considerations:**
+
+- **Approved explanations:** Nothing to do without them. Versions up to 0.11.0 refuse a curriculum file that has one. Upgrade every replica before you add the first text, and keep a file without texts for a return.
+  - `explanation_source` can now be `approved`, but only for topics with such a text.
+  - MCP tool list: `get_study_order`, `get_next_topics` and `generate_study_plan` have new descriptions and output schemas. The `instructions` of the server have a new text. A contract test that compares the whole `tools/list` or the instructions needs the new version, and a client that asks before it accepts changed tools can ask again.
+
+### Added
+
+- The object of a topic in the curriculum file can have an `explanation`, a text of at most 1,000 characters that you approve. Study plans then have this text, unchanged, instead of one of the model, with `"explanation_source": "approved"`. The study order and the next topics, over HTTP and MCP, return it in the new field `explanation`, without a model. Such a topic has only approved links. `validate-graph` names the topics without a text, and the start record counts those with one. See [Approved explanations](docs/knowledge-graph.md#approved-explanations).
+
 ## [0.11.0] - 2026-12-24
 
 **Upgrade considerations:**

@@ -202,7 +202,7 @@ The MCP server exposes seven tools. `tools/list` returns a title and hints for e
 
 ### Instructions for assistants
 
-The server also sends the field `instructions` of the protocol in the answers to `initialize` and `server/discover`. The text says that an assistant can pass the names of the user as they are and finds the right ones with `list_topics`, which tool finds the missing prerequisite of a failed topic, which tools give the order of study without a model, that the links in their answers are approved by the operator, what `generate_study_plan` costs, and that its links can be unchecked. It is the same for every client, whatever the scopes of its token. The field is optional: a client decides whether its model sees the text.
+The server also sends the field `instructions` of the protocol in the answers to `initialize` and `server/discover`. The text says that an assistant can pass the names of the user as they are and finds the right ones with `list_topics`, which tool finds the missing prerequisite of a failed topic, which tools give the order of study without a model, that the explanations and links in their answers are approved by the operator, that the assistant gives these whole and writes the missing explanations, what `generate_study_plan` costs, and that its links can be unchecked. It is the same for every client, whatever the scopes of its token. The field is optional: a client decides whether its model sees the text.
 
 ### Titles and hints
 
@@ -246,7 +246,7 @@ Generates a prerequisite-ordered study plan for a learner from failed topics.
   - `vark_profile` (string, optional): Form of the links (`visual`, `auditory`, `read_write`, or `kinesthetic`). Leave it out if the user has no preference; links of every type are then allowed. See [Validation rules](api.md#validation-rules) for what the field does not do.
   - `student_id` (string, optional): Learner identifier.
   - `course_id` (string, optional): Course identifier.
-- **Output**: Structured JSON object containing `student_id`, `course_id`, `items` (ordered study items with explanation and learning resources), and `_meta` execution metadata. `explanation_source` and `resources_source` in each item say what a language model wrote and which links the operator approved (see [Response contract](api.md#response-contract)). The description of the tool asks the assistant to give the user the links of the model too, and to say that a model wrote them and nobody checked them.
+- **Output**: Structured JSON object containing `student_id`, `course_id`, `items` (ordered study items with explanation and learning resources), and `_meta` execution metadata. `explanation_source` and `resources_source` in each item say what a language model wrote and which explanations and links the operator approved (see [Response contract](api.md#response-contract)). The description of the tool asks the assistant to give the user the links of the model too, and to say that a model wrote them and nobody checked them.
 
 The tool checks the [curriculum prompt budget](configuration.md#curriculum-prompt-budget) for all topics before dispatch. Set `PRESERVE_DISPLAY_JOINS=true` in the server environment to preserve contextual joiners and apply grapheme-safe truncation to resource titles and explanations (see [Response contract](api.md#response-contract)).
 
@@ -269,7 +269,7 @@ Lists the topics a learner can study now: topics that are not mastered and whose
   - `target_topics` (array of strings, optional): Goals, within `MAX_FAILED_TOPICS`. Only the targets that are not mastered and their prerequisites are searched. Omit it to search the whole curriculum.
   - `limit` (integer, optional): Number of topics to return, with the range and default of the `limit` field in the [API reference](api.md#post-apiv1topicsnext).
   - `vark_profile` (string, optional): Learning style that selects the approved links (`visual`, `auditory`, `read_write`, or `kinesthetic`). It does not change the topics.
-- **Output**: Structured JSON object containing `topics` (objects with `name`, `prerequisites`, `dependents`, and, for a topic with [approved links](knowledge-graph.md#approved-links), `resources`) and `total`, the number of matches before `limit` applies. Every list is `[]` when empty.
+- **Output**: Structured JSON object containing `topics` (objects with `name`, `prerequisites`, `dependents`, for a topic with an [approved explanation](knowledge-graph.md#approved-explanations) `explanation`, and for a topic with [approved links](knowledge-graph.md#approved-links) `resources`) and `total`, the number of matches before `limit` applies. Every list is `[]` when empty.
 
 With `Variables` mastered and `limit` 2, the tool arguments and the `structuredContent` of the result are:
 
@@ -289,7 +289,7 @@ With `Variables` mastered and `limit` 2, the tool arguments and the `structuredC
 
 ### `get_study_order`
 
-Lists everything a learner still has to study to reach the target topics, in the order of a study plan. It calls no model and stores nothing about the learner. It takes the same input and returns the same output as [`POST /api/v1/topics/order`](api.md#post-apiv1topicsorder), which also defines the order, the limits, and what a mastered target does. An assistant can write the explanations itself, or show the order when `generate_study_plan` fails.
+Lists everything a learner still has to study to reach the target topics, in the order of a study plan. It calls no model and stores nothing about the learner. It takes the same input and returns the same output as [`POST /api/v1/topics/order`](api.md#post-apiv1topicsorder), which also defines the order, the limits, and what a mastered target does. An assistant can write the explanations that are missing itself, or show the order when `generate_study_plan` fails.
 
 - **Parameters**:
   - `target_topics` (array of strings, required): Topics to reach, for example the failed ones, within the larger of `MAX_FAILED_TOPICS` and `MAX_MASTERED_TOPICS`. With the defaults that is 500, so one call can order the whole example curriculum.
@@ -312,7 +312,7 @@ For one target, the tool arguments and the `structuredContent` of the result are
 }
 ```
 
-Each approved link adds about 150 bytes. With three links for each topic, an order of 84 topics of the example curriculum has 47 KB instead of 9 KB, and one of all 130 topics 72 KB instead of 13 KB. A client can keep an answer of that length from its model, which then does not see the order. With one link for each topic, the 130 topics have 33 KB.
+Each approved link adds about 150 bytes. With three links for each topic, an order of 84 topics of the example curriculum has 47 KB instead of 9 KB, and one of all 130 topics 72 KB instead of 13 KB. A client can keep an answer of that length from its model, which then does not see the order. With one link for each topic, the 130 topics have 33 KB. With an [approved explanation](knowledge-graph.md#approved-explanations) of 250 characters for each topic and no links, they have 47 KB, and with one of 1,000 characters 145 KB. The answer goes over the wire twice, as text and as structured data, so 97 KB and 292 KB.
 
 ### `get_topic_to_check`
 

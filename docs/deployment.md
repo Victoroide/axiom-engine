@@ -220,7 +220,7 @@ These steps use [Docker Compose](#docker-compose) with a token in `.env`.
    docker compose run --rm axiom-engine validate-graph /graphs/course.json
    ```
 
-   To choose the links that learners get, add [approved links](knowledge-graph.md#approved-links) to the file. With `RESOURCE_LINK_APPROVED_ONLY=true` in `.env`, plans have no other links in `resources`.
+   To choose the texts and links that learners get, add [approved explanations](knowledge-graph.md#approved-explanations) and [approved links](knowledge-graph.md#approved-links) to the file. With `RESOURCE_LINK_APPROVED_ONLY=true` in `.env`, plans have no other links in `resources`.
 
 3. Set your [model provider](configuration.md#model-provider-settings) in `.env`. For a model that reasons before it answers, take the starting values for the reply limit, the timeouts and `stop_grace_period` from [Planner and request limit settings](configuration.md#planner-and-request-limit-settings). Write `stop_grace_period` into `docker-compose.override.yml`, because an edited `docker-compose.yml` can stop the checkout of a later version.
 
@@ -436,7 +436,7 @@ The archive launcher and image entrypoint start the service directly. Diagnostic
 
 6. Stop the trial, then the old version, and start the new one on the usual port. With Compose, `docker compose up -d` does the last two. Requests fail between the stop and the start. Stop a container with `docker stop`, not `docker rm -f`, so that running plans can finish. Keep the old archive or image.
 
-To go back, stop the new version and start the old one. Before that, with `REDIS_URL` read the warning in [Upgrade and rollback](#upgrade-and-rollback), and if the curriculum has [approved links](knowledge-graph.md#approved-links), put back the file without them: a version before 0.9.0 does not start with such a file (see [Curriculum rollout](operations.md#curriculum-rollout)). With Compose, check out the old tag and run `docker compose up -d --build`. The old version ignores settings that it does not know.
+To go back, stop the new version and start the old one. Before that, with `REDIS_URL` read the warning in [Upgrade and rollback](#upgrade-and-rollback), and if the curriculum has [approved links](knowledge-graph.md#approved-links), put back the file without them: a version before 0.9.0 does not start with such a file. Versions up to 0.11.0 do not start with [approved explanations](knowledge-graph.md#approved-explanations) either (see [Curriculum rollout](operations.md#curriculum-rollout)). With Compose, check out the old tag and run `docker compose up -d --build`. The old version ignores settings that it does not know.
 
 ## Operating notes
 
@@ -503,13 +503,14 @@ When the service starts successfully, it emits `server.started` and `server.list
    - `graph_source`: curriculum graph origin (`embedded` or `file`).
    - `graph_tuples`: count of loaded curriculum graph tuples.
    - `approved_links`: count of [approved links](knowledge-graph.md#approved-links) in the curriculum.
+   - `approved_explanations`: count of topics with an [approved explanation](knowledge-graph.md#approved-explanations) in the curriculum.
    - `baml_version`: build dependency version string for BAML, or `"unknown"`.
    - `aws_region_source`: with explicit region validation enabled, `AWS_REGION`. In default Bedrock mode, `AWS_REGION`, `AWS_DEFAULT_REGION`, `profile:<name>` or `""` from static inspection. Empty for other providers.
    - `axiom-server mcp` leaves out `port`, `auth`, `swagger_enabled`, `metrics_enabled`, `rate_limit_max`, `rate_limit_window`, `shutdown_drain_delay`, `cors_origins_count` and `trusted_proxies_count`.
    - `axiom-server mcp-http` leaves out `port`, `swagger_enabled`, `shutdown_drain_delay` and `cors_origins_count`. There `auth` is always `verified`, and `metrics_enabled` is `true` only when `MCP_METRICS_ADDR` serves metrics. The record holds no address, host or key. After this record it writes `mcp.listening` instead of `server.listening`.
 
 ```json
-{"level":"INFO","msg":"server.started","version":"v0.11.0","port":"8080","auth":"token","llm_provider":"aws-bedrock","llm_model":"amazon.nova-micro-v1:0","swagger_enabled":true,"metrics_enabled":false,"rate_limit_max":50,"rate_limit_window":"1m0s","request_timeout":"20s","llm_timeout":"15s","llm_queue_timeout":"2s","shutdown_timeout":"25s","shutdown_drain_delay":"0s","llm_max_concurrency":16,"llm_max_output_tokens":2048,"max_failed_topics":10,"cors_origins_count":0,"trusted_proxies_count":0,"graph_source":"embedded","graph_tuples":20,"approved_links":0,"baml_version":"v0.226.3","aws_region_source":"AWS_REGION"}
+{"level":"INFO","msg":"server.started","version":"v0.11.0","port":"8080","auth":"token","llm_provider":"aws-bedrock","llm_model":"amazon.nova-micro-v1:0","swagger_enabled":true,"metrics_enabled":false,"rate_limit_max":50,"rate_limit_window":"1m0s","request_timeout":"20s","llm_timeout":"15s","llm_queue_timeout":"2s","shutdown_timeout":"25s","shutdown_drain_delay":"0s","llm_max_concurrency":16,"llm_max_output_tokens":2048,"max_failed_topics":10,"cors_origins_count":0,"trusted_proxies_count":0,"graph_source":"embedded","graph_tuples":20,"approved_links":0,"approved_explanations":0,"baml_version":"v0.226.3","aws_region_source":"AWS_REGION"}
 ```
 
 In default Bedrock mode, an empty `aws_region_source` produces the `llm.region.unresolved` warning at `WARN`, subject to `LOG_LEVEL`. Set `BEDROCK_REQUIRE_EXPLICIT_REGION=true` to require `AWS_REGION` before startup can succeed. See [Region Resolution](configuration.md#region-resolution).
@@ -752,7 +753,7 @@ Draining or isolating the records ends replay for them. A retry with the same `I
 
 ### Text written by a model
 
-The explanations of a study plan, and links that you have not approved, come from a language model. Nobody has checked them, and they can be wrong. Tell learners so where they read them. The fields `explanation_source` and `resources_source` of each item say what comes from a model (see [Response contract](api.md#response-contract)).
+The explanations and links of a study plan that you have not [approved](knowledge-graph.md#approved-explanations) come from a language model. Nobody has checked them, and they can be wrong. Tell learners so where they read them. The fields `explanation_source` and `resources_source` of each item say what comes from a model (see [Response contract](api.md#response-contract)).
 
 In the European Union, the AI Act (Regulation (EU) 2024/1689, Article 50) has rules for telling people about AI systems and for marking generated text. Whether and how they apply to your service depends on how you offer it. These fields give your application the information; they are not a watermark, and they do not make your service compliant. Ask a lawyer.
 
