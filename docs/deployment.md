@@ -752,7 +752,15 @@ Draining or isolating the records ends replay for them. A retry with the same `I
 
 ### Production settings
 
-If the container has a memory limit, leave room for the plans stored for an `Idempotency-Key`: at the default limit, about 300 MB if the plans have ten topics. See [Rate limit, replay and storage settings](configuration.md#rate-limit-replay-and-storage-settings).
+If the container has a memory limit:
+
+- Set `GOMEMLIMIT` to about three quarters of it, for example `GOMEMLIMIT=384MiB` for 512 MB. The Go runtime then frees memory earlier when little is left. The memory of the model library does not count.
+- Leave room for the plans stored for an `Idempotency-Key`: at the default limit, about 300 MB if the plans have ten topics. See [Rate limit, replay and storage settings](configuration.md#rate-limit-replay-and-storage-settings).
+- Leave room for large answers if the curriculum has thousands of topics. A list of 20,000 topics has about 4 MB over the HTTP API and 9 MB over MCP, and several clients can ask for it at the same time.
+
+The service does not limit how many connections a client opens. Limit them for each client address at the reverse proxy. See [Derived Transport Timeouts](configuration.md#derived-transport-timeouts).
+
+Limit the size of the logs. The service writes an access record for every request, also for a refused one, and Docker keeps the logs of a container without a limit by default. For the `json-file` driver, set `max-size` and `max-file`.
 
 Set `SWAGGER_ENABLED=false` in production (see [configuration](configuration.md)). It disables the Swagger UI, the OpenAPI specification endpoints and the static asset routes. When disabled, `/swagger/index.html`, `/swagger/doc.json` and the static assets are not registered and return HTTP 404 with the standard `not_found` error envelope.
 
