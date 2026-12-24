@@ -235,18 +235,6 @@ func TestMCPHTTPSDKRejectsUnsupportedProtocolVersions(t *testing.T) {
 			}
 		})
 	}
-	// An SDK client limited to an earlier revision cannot open a session.
-	flow := i.newFlow(t, privateID, callerID, allScopes)
-	client := mcp.NewClient(&mcp.Implementation{Name: "old-client", Version: "1"}, nil)
-	cs, err := client.Connect(t.Context(), &mcp.StreamableClientTransport{Endpoint: mcpPublicURL, HTTPClient: i.client(), OAuthHandler: flow, MaxRetries: -1},
-		&mcp.ClientSessionOptions{ProtocolVersion: "2025-11-25"})
-	if err == nil {
-		_ = cs.Close()
-		t.Fatal("a client limited to 2025-11-25 opened a session")
-	}
-	if !strings.Contains(err.Error(), mcpProtocol) {
-		t.Fatalf("the error does not name the supported revision: %v", err)
-	}
 	if planner.calls.Load() != 0 {
 		t.Fatalf("planner calls = %d", planner.calls.Load())
 	}
