@@ -143,7 +143,7 @@ The key of the selected provider may contain only visible ASCII characters (`0x2
 
 - `RESOURCE_LINK_CHECK` checks only links of the model, never approved ones. With `true`, invalid URLs, timeouts, non-2xx statuses and refused destinations drop the resource. Both `RESOURCE_LINK_CHECK` and `RESOURCE_LINK_TIMEOUT` are validated at startup even when checking is disabled.
 - `RESOURCE_LINK_TIMEOUT` includes waiting for a permit, the name lookup, redirects, HEAD and fallback GET. Link checks also end 500 ms before `REQUEST_TIMEOUT`, so that the finished plan is still returned. Links without a result by then are dropped like timeouts. The setting is used when `RESOURCE_LINK_CHECK=true`.
-- `RESOURCE_LINK_APPROVED_ONLY` does not change plans that Redis already stores for an `Idempotency-Key`: a retry with the same key returns their links of the model until `IDEMPOTENCY_TTL` ends. It also does not remove an address that the model writes into the text of an `explanation`.
+- `RESOURCE_LINK_APPROVED_ONLY` does not change plans that Redis already stores for an `Idempotency-Key`: a retry with the same key returns their links of the model until `IDEMPOTENCY_TTL` ends. It also does not remove an address from the text of an `explanation`, neither from one of the model nor from an [approved one](knowledge-graph.md#approved-explanations).
 
 ### Curriculum graph settings
 

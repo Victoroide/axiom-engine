@@ -90,7 +90,7 @@ With [shared tenant quotas](configuration.md#shared-tenant-quotas) enabled:
 
 An answer of 256 KiB or more counts toward a limit: one caller can have up to 64 MiB of them open at the same time, and all callers together up to 128 MiB. An answer is open until the client has read it, or until the write timeout: `REQUEST_TIMEOUT` plus 10 seconds, so 30 seconds by default. Each caller always has room for one. Smaller answers, the whole topic list and new study plans never count. A stored plan that is sent again for its `Idempotency-Key` counts.
 
-Answers this large need a curriculum of about a thousand topics, or of several hundred with long names or approved links. With the default rate limit, one client address can reach the limit only with answers of more than about 1.3 MB. If you raise the rate limit, divide 64 MiB by the size of your answers. For example, one caller can have about 15 searches open that each find all 20,000 topics of a curriculum.
+Answers this large need a curriculum of about a thousand topics, or of several hundred with long names or approved links. With [approved explanations](knowledge-graph.md#approved-explanations) of 1,000 characters, a study order of about 240 topics is enough, or of about 90 in a script with three bytes for each character, such as Chinese. An MCP answer counts only once, although it is sent as text and as structured data. With the default rate limit, one client address can reach the limit only with answers of more than about 1.3 MB. If you raise the rate limit, divide 64 MiB by the size of your answers. For example, one caller can have about 15 searches open that each find all 20,000 topics of a curriculum.
 
 With verified access tokens, a caller is one subject or [registered client](configuration.md#verified-http-authentication) of a tenant. All users of a platform that has one registered client share the room of that client. In shared mode a caller is a client address, as for the rate limit. A further large answer is refused with HTTP 503 `service_unavailable` and `Retry-After: 1`. Read the answers, or ask for fewer at the same time.
 
@@ -335,13 +335,15 @@ Adaptive plan items and learning resources follow an output validation and sanit
   - `_meta.resources_unreachable` counts individual occurrences removed by reachability checks (omitted when zero); output-policy removals are counted separately. When `RESOURCE_LINK_CHECK=false` (see [Configuration](configuration.md#environment-variables)), no outbound requests run and response bytes are unchanged.
 - **Approved Links**: A topic with [approved links](knowledge-graph.md#approved-links) has only these, unchanged. The item has all that fit `vark_profile`. If none fits, or without a `vark_profile`, it has the first three of the topic. The rules above for dropped, additional and unreachable resources apply to links of the model.
   - With `RESOURCE_LINK_APPROVED_ONLY=true`, a topic without approved links has `"resources": []`.
-  - `explanation` is always text of the model. The service does not look for addresses in it. If learners should see only approved links, do not turn an address in this text into a link.
-- **Origin**: `explanation_source` and `resources_source` say where the content of an item comes from: `model` for a language model, `approved` for links that the operator approved in the curriculum file. Show learners which text a model wrote. Give them the links with `model` too, and say that a model wrote them and nobody checked them. Keep the fields if you store or pass on the items.
-  - `explanation_source` is `model` in every item. `resources_source` is absent if `resources` is empty. All links of an item have the same origin.
+- **Approved Explanations**: A topic of the plan with an [approved explanation](knowledge-graph.md#approved-explanations) always has an item, also if the model left it out, and nothing in it comes from the model. `explanation` is the approved text, unchanged, and `resources` has the approved links of the topic, or is `[]`.
+  - The counts in `_meta` for the model do not change: `items_generated` counts what the model returned, so `items_after_validation` can be larger.
+  - The service does not look for addresses in an `explanation`. If learners should see only approved links, do not turn an address in a text of the model into a link.
+- **Origin**: `explanation_source` and `resources_source` say where the content of an item comes from: `model` for a language model, `approved` for texts and links that the operator approved in the curriculum file. Show learners which text a model wrote. Give them the links with `model` too, and say that a model wrote them and nobody checked them. Keep the fields if you store or pass on the items.
+  - `explanation_source` is `approved` only for a topic with an approved explanation. `resources_source` is absent if `resources` is empty. All links of an item have the same origin.
   - The fields name only the origin. They do not say that a link opens, or that a text or a link is correct. The service never opens approved links.
-  - Other values can follow, for example for text that a person approved. Do not treat an unknown value as `model` or `approved`.
+  - Other values can follow. Do not treat an unknown value as `model` or `approved`.
   - A missing `explanation_source` means that an earlier version wrote the plan, not that a person wrote it. Such a plan has no `resources_source` either, so nothing says where its links come from. It can come from an `Idempotency-Key` that was used before the upgrade, until its time ends, or from a replica that still runs the earlier version. The OpenAPI description therefore does not list the field as required.
-- **Titles and Explanations**: Whitespace runs collapse to one space, leading and trailing whitespace is removed, and invalid UTF-8 bytes become U+FFFD. Titles are limited to 200 Unicode code points and explanations to 1,000. Without `PRESERVE_DISPLAY_JOINS=true`, the service strips other control and format characters (`Cc`, `Cf`) and truncates at code-point boundaries.
+- **Titles and Explanations**: These rules are for texts of the model; approved ones stay as they are. Whitespace runs collapse to one space, leading and trailing whitespace is removed, and invalid UTF-8 bytes become U+FFFD. Titles are limited to 200 Unicode code points and explanations to 1,000. Without `PRESERVE_DISPLAY_JOINS=true`, the service strips other control and format characters (`Cc`, `Cf`) and truncates at code-point boundaries.
 - **Opt-In Display Joins**: With `PRESERVE_DISPLAY_JOINS=true`, the service removes other `Cc` and `Cf` characters (including bidi controls) and returns the longest prefix of complete extended grapheme clusters within the code-point limit ending in neither a space nor a ZWNJ, using Unicode 17.0.0 data ([Unicode Text Segmentation](https://www.unicode.org/reports/tr29/tr29-47.html)).
   - If no eligible cluster fits, or a title or explanation cleans to empty, the field is returned as `""` and the item or resource still follows all other validation rules.
   - U+200C (ZWNJ) is kept between an Arabic-script left- or dual-joining character and an immediately following right- or dual-joining character (nonspacing or enclosing marks can precede the joiner, covering words such as `می‌خواهم`).
@@ -775,6 +777,8 @@ The result is sorted by the number of unmastered direct dependents inside the se
 
 `total` counts all matching topics before `limit` applies. Each entry in `topics` has the shape of `GET /api/v1/topics`: its direct prerequisites and dependents in the whole curriculum, sorted. Every list in the response is `[]` when empty, never `null`.
 
+A topic with an [approved explanation](knowledge-graph.md#approved-explanations) also has `explanation`, the same text as in a plan. The field is absent for other topics.
+
 A topic with [approved links](knowledge-graph.md#approved-links) also has `resources`, at most three links with the fields of a resource in a plan. The field is absent for other topics. With `vark_profile`, they are the links of a plan for this learning style: those that fit, or the first three of the topic if none does. Without it, they are the first three in the order of the curriculum file. The answer does not say when a topic has more.
 
 #### Responses
@@ -838,7 +842,7 @@ X-RateLimit-Reset: 60
 
 ### POST /api/v1/topics/order
 
-Lists everything a learner still has to study to reach the target topics, in study order. Send the failed topics as targets to get the order of a study plan without its explanations. Makes no model provider calls and stores nothing about the learner.
+Lists everything a learner still has to study to reach the target topics, in study order. Send the failed topics as targets to get the order of a study plan without the texts and links of the model. Makes no model provider calls and stores nothing about the learner.
 
 - **Method**: `POST`
 - **Path**: `/api/v1/topics/order`
