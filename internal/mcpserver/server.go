@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"slices"
 	"strings"
 	"unicode"
 
@@ -133,7 +132,7 @@ func newServer(cfg config.Config, curriculum *graph.Curriculum, planner service.
 		return nil, out, toolError(ctx, err)
 	})
 	addTopicCheck(s, cfg, curriculum)
-	s.AddReceivingMiddleware(withoutNullStyle(plan.Name, next.Name, order.Name))
+	s.AddReceivingMiddleware(withoutNullOptionals)
 	s.AddReceivingMiddleware(classifyToolErrors)
 	s.AddReceivingMiddleware(recoverTools(logger))
 	if cfg.Tracing.Enabled || cfg.LangSmith.Enabled {
@@ -153,33 +152,6 @@ func learningStyleSchema[In any](tool string) *jsonschema.Schema {
 	}
 	schema.Properties["vark_profile"].Enum = []any{"visual", "auditory", "read_write", "kinesthetic"}
 	return schema
-}
-
-// withoutNullStyle removes a learning style that is null from the arguments of the
-// tools that have one, so that null means none, as in the HTTP API. The schemas do
-// not offer null, because some clients accept only text in an enum.
-func withoutNullStyle(tools ...string) mcp.Middleware {
-	return func(next mcp.MethodHandler) mcp.MethodHandler {
-		return func(ctx context.Context, method string, req mcp.Request) (mcp.Result, error) {
-			call, ok := req.(*mcp.CallToolRequest)
-			if !ok || !slices.Contains(tools, call.Params.Name) {
-				return next(ctx, method, req)
-			}
-			var sent struct {
-				VARKProfile json.RawMessage `json:"vark_profile"`
-			}
-			if json.Unmarshal(call.Params.Arguments, &sent) == nil && string(sent.VARKProfile) == "null" {
-				var arguments map[string]json.RawMessage
-				if json.Unmarshal(call.Params.Arguments, &arguments) == nil {
-					delete(arguments, "vark_profile")
-					if data, err := json.Marshal(arguments); err == nil {
-						call.Params.Arguments = data
-					}
-				}
-			}
-			return next(ctx, method, req)
-		}
-	}
 }
 
 // optional returns nil for an argument that the caller left out. The schema of

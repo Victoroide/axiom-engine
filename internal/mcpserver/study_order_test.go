@@ -119,7 +119,7 @@ func TestNullLearningStyle(t *testing.T) {
 	cs := session(t, successfulPlanner)
 	for _, tc := range []struct{ tool, arguments, refused string }{
 		{"generate_study_plan", `{"failed_topics":["Recursion"],"vark_profile":null}`, ""},
-		{"generate_study_plan", `{"failed_topics":["Recursion"],"vark_profile":null,"student_id":null}`, "student_id"},
+		{"generate_study_plan", `{"failed_topics":["Recursion"],"vark_profile":null,"student_id":5}`, "student_id"},
 		{"generate_study_plan", `{"vark_profile":null}`, "failed_topics"},
 		{"generate_study_plan", `{"failed_topics":["Recursion"],"VARK_PROFILE":null}`, "VARK_PROFILE"},
 		{"get_study_order", `{"target_topics":["Recursion"],"vark_profile":null}`, ""},
