@@ -19,7 +19,6 @@ import (
 	"time"
 
 	"github.com/goccy/go-json"
-	"github.com/gofiber/contrib/v3/swaggo"
 	"github.com/gofiber/fiber/v3"
 	"github.com/gofiber/fiber/v3/middleware/adaptor"
 	"github.com/gofiber/fiber/v3/middleware/cors"
@@ -30,7 +29,6 @@ import (
 	"github.com/google/uuid"
 	"github.com/valyala/fasthttp"
 
-	"github.com/Victoroide/axiom-engine/docs"
 	"github.com/Victoroide/axiom-engine/internal/api"
 	"github.com/Victoroide/axiom-engine/internal/config"
 	"github.com/Victoroide/axiom-engine/internal/domain"
@@ -356,15 +354,7 @@ func registerPublicRoutes(app *fiber.App, cfg config.Config) {
 	if !cfg.SwaggerEnabled {
 		return
 	}
-	app.Use("/swagger", func(c fiber.Ctx) error {
-		c.Set("Content-Security-Policy", "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; font-src 'self'; base-uri 'none'; form-action 'self'")
-		return c.Next()
-	})
-	// ReadDoc mutates its receiver; render a private copy once before serving.
-	spec := *docs.SwaggerInfo
-	specJSON := spec.ReadDoc()
-	app.Get("/swagger/doc.json", func(c fiber.Ctx) error { return c.Type("json").SendString(specJSON) })
-	app.Get("/swagger/*", swaggo.New(swaggo.Config{Title: "AxiomEngine API", ValidatorUrl: "none"}))
+	registerReference(app)
 }
 
 func registerAPI(app *fiber.App, cfg config.Config, deps Dependencies, logger *slog.Logger, recorder *metrics.Metrics, admission *RedisAdmission) {
