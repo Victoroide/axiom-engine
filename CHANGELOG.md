@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-24
+
 **Upgrade considerations:**
 
 - **Approved explanations:** Nothing to do without them. Versions up to 0.11.0 refuse a curriculum file that has one. Upgrade every replica before you add the first text, and keep a file without texts for a return.
@@ -598,7 +600,8 @@ The next points correct or complete the notes of 0.7.1 and 0.9.0.
 - Require `golang.org/x/crypto v0.58.1-0.20261009181718-2f1f834330b2`, removing the module-version finding for GO-2026-5932; the affected OpenPGP package is not imported by the service.
 - Pin the distroless runtime base to a digest that ships zlib1g 1:1.3.dfsg+really1.3.1-1+deb13u1, fixing CVE-2026-76844, CVE-2026-85091 and CVE-2026-27171.
 
-[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.11.0...HEAD
+[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.12.0...HEAD
+[0.12.0]: https://github.com/Victoroide/axiom-engine/compare/v0.11.0...v0.12.0
 [0.11.0]: https://github.com/Victoroide/axiom-engine/compare/v0.10.0...v0.11.0
 [0.10.0]: https://github.com/Victoroide/axiom-engine/compare/v0.9.2...v0.10.0
 [0.9.2]: https://github.com/Victoroide/axiom-engine/compare/v0.9.1...v0.9.2
