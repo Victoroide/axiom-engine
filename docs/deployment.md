@@ -221,6 +221,8 @@ These steps use [Docker Compose](#docker-compose) with a token in `.env`.
    docker compose run --rm axiom-engine validate-graph /graphs/course.json
    ```
 
+   The check misses most reversed relations, so [read the relations](knowledge-graph.md#reading-the-relations) as sentences too.
+
    To choose the texts and links that learners get, add [approved explanations](knowledge-graph.md#approved-explanations) and [approved links](knowledge-graph.md#approved-links) to the file. With `RESOURCE_LINK_APPROVED_ONLY=true` in `.env`, plans have no other links in `resources`.
 
 3. Set your [model provider](configuration.md#model-provider-settings) in `.env`. You can leave it out if every topic has an approved explanation: `topics_without` under `approved_explanations` in the output of `validate-graph` is then empty. For a model that reasons before it answers, take the starting values for the reply limit, the timeouts and `stop_grace_period` from [Planner and request limit settings](configuration.md#planner-and-request-limit-settings). Write `stop_grace_period` into `docker-compose.override.yml`, because an edited `docker-compose.yml` can stop the checkout of a later version.
