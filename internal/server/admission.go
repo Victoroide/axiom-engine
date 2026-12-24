@@ -60,12 +60,12 @@ func NewRedisAdmission(cfg config.Config, logger *slog.Logger) (*RedisAdmission,
 	if cfg.TenantQuota != nil && (cfg.AuthDisabled || cfg.VerifiedAuth == nil || cfg.Redis.URL == "" || cfg.TenantQuota.Window() == 0) {
 		return nil, fmt.Errorf("tenant quotas require a valid policy, verified authentication and Redis")
 	}
-	storage, err := openRedis(cfg.Redis)
-	if err != nil || storage == nil {
-		return nil, err
-	}
 	if logger == nil {
 		logger = slog.Default()
+	}
+	storage, err := openRedis(cfg.Redis, logger)
+	if err != nil || storage == nil {
+		return nil, err
 	}
 	return newRedisAdmission(cfg, logger, storage), nil
 }
