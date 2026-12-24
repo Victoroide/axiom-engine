@@ -104,6 +104,12 @@ Every request limits the reply to `LLM_MAX_OUTPUT_TOKENS`. How it does so, and w
 
 The key of the selected provider may contain only visible ASCII characters (`0x21`–`0x7E`). A space or a line break, for example at the end of a key from a file, fails startup. `LLM_API_KEY` may also contain spaces and other characters, but no control characters and no space at either end. Keys of other providers are not read.
 
+`axiom-server check-model` shows with one call whether a model fits these settings and your curriculum. It makes one model call, which a paid provider bills. It needs no token and reads the same settings as `axiom-server mcp`.
+
+- The call is the one with the most prerequisites that a single topic needs, so a short topic cannot hide a limit that is too low.
+- It prints one JSON line with the `outcome`, the seconds, the tokens and the limits, and ends with exit code 0 if the reply is complete and explains the topic, otherwise with 1. A reply that was cut at the limit counts as a failure, also if a plan could still use it. [Diagnostic and Mitigation Steps](operations.md#diagnostic-and-mitigation-steps) explains a failure. The `reason` `missing_topic` means that the reply left out the topic itself.
+- If every topic has an approved explanation, it prints `{"outcome":"not_needed"}` and makes no call.
+
 ### Planner and request limit settings
 
 | Variable | Default | Meaning and bounds |

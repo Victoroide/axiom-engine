@@ -177,6 +177,8 @@ With the image, keep the provider settings in `env` and add `"-e", "NAME"` to `a
 
 The file then holds your key, so let only your user read it.
 
+To see whether the model fits before you use it, run `axiom-server-launch check-model` with the same settings in the environment: it makes [one model call](configuration.md#model-provider-settings) and prints its result, with the reason of a failure. An assistant shows only a short error, because the reason is in the log of the server.
+
 The TypeScript client gives up after 60 seconds unless a request sets a longer `timeout`, and the default `REQUEST_TIMEOUT` of 55 seconds stays below that. If you raise it for a slow model, check the limit of your client.
 
 Without `LLM_PROVIDER`, the tool uses `aws-bedrock`, so add `AWS_REGION`. Its credentials come from the standard [AWS credential chain](configuration.md#aws-credential-resolution). Without them it returns the error `bad_gateway`.
