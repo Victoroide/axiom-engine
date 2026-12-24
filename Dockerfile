@@ -33,6 +33,8 @@ COPY . .
 ARG BAML_VERSION
 ARG BAML_LIB_VERSION
 ARG VERSION
+# With -trimpath, Go leaves the linker flags out of the binary, and scanners read the
+# version from them. The recorded paths are those of this stage, the same in every build.
 RUN --mount=type=cache,target=/root/.cache/go-build \
     --mount=type=cache,target=/go/pkg/mod \
     set -eu; \
@@ -42,7 +44,7 @@ RUN --mount=type=cache,target=/root/.cache/go-build \
     test "${BAML_VERSION:-$version}" = "$version"; \
     test "$BAML_LIB_VERSION" = "$version"; \
     test "$(go list -m -f '{{.Version}}' github.com/boundaryml/baml)" = "v$version"; \
-    go build -trimpath -ldflags="-s -w -X main.releaseVersion=${VERSION:-}" -o /out/axiom-server ./cmd/server
+    go build -ldflags="-s -w -X main.version=${VERSION:-}" -o /out/axiom-server ./cmd/server
 
 FROM go-base AS baml-check
 WORKDIR /src

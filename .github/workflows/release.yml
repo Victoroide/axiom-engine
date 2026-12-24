@@ -50,6 +50,7 @@ jobs:
       version: ${{ steps.release.outputs.version }}
       created: ${{ steps.release.outputs.created }}
       archive-version: ${{ steps.release.outputs.archive-version }}
+      image-version: ${{ steps.release.outputs.image-version }}
       source-date-epoch: ${{ steps.release.outputs.source-date-epoch }}
       native-inventory: ${{ steps.release.outputs.native-inventory }}
     steps:
@@ -87,14 +88,18 @@ jobs:
           version=$(sed -n 's/^[[:space:]]*version[[:space:]]*"\([^"]*\)".*/\1/p' baml_src/generators.baml)
           test -n "$version"
           archive_version="dev-${GITHUB_SHA:0:12}"
+          # Scanners read only a semantic version, so a dry run cannot use the branch name.
+          image_version="v0.0.0-$archive_version"
           if [[ "$RELEASE_REF" == refs/tags/v* ]]; then
             archive_version=${RELEASE_REF#refs/tags/v}
+            image_version="v$archive_version"
           fi
           {
             echo "publish=$publish"
             echo "version=$version"
             echo "created=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
             echo "archive-version=$archive_version"
+            echo "image-version=$image_version"
             echo "source-date-epoch=$(git log -1 --format=%ct)"
             echo "native-inventory=$native_inventory"
           } >> "$GITHUB_OUTPUT"
@@ -304,7 +309,7 @@ jobs:
       - name: Build the default amd64 runtime with Make
         if: matrix.arch == 'amd64' && needs.verify.outputs.native-inventory == 'false'
         env:
-          VERSION: ${{ github.ref_name }}
+          VERSION: ${{ needs.verify.outputs.image-version }}
           VCS_REF: ${{ github.sha }}
           BUILD_DATE: ${{ needs.verify.outputs.created }}
         run: make docker-build-release
@@ -322,7 +327,7 @@ jobs:
           outputs: type=oci,dest=${{ runner.temp }}/runtime-${{ matrix.arch }}.tar
           build-args: |
             BAML_VERSION=${{ needs.verify.outputs.version }}
-            VERSION=${{ github.ref_name }}
+            VERSION=${{ needs.verify.outputs.image-version }}
             VCS_REF=${{ github.sha }}
             BUILD_DATE=${{ needs.verify.outputs.created }}
           provenance: mode=max
@@ -341,6 +346,11 @@ jobs:
             exit 1
           fi
           grep -F 'Could not find the file /app/baml-native.cdx.json' "$RUNNER_TEMP/inventory-copy.log"
+      - name: Check the version in the image SBOM
+        env:
+          ARCH: ${{ matrix.arch }}
+          VERSION: ${{ needs.verify.outputs.image-version }}
+        run: ./scripts/verify-image-version.sh "$RUNNER_TEMP/runtime-$ARCH.tar" "$VERSION"
       - name: Verify native inventory in the exported OCI image
         if: needs.verify.outputs.native-inventory == 'true'
         env:

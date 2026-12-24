@@ -122,13 +122,14 @@ func sessionError(err error) error {
 	return fmt.Errorf("%.128s", err.Error())
 }
 
-// releaseVersion is set at link time by the image build, whose source has no
-// version control data for the Go toolchain to read.
-var releaseVersion string
+// version is set at link time by the image build, whose source has no version
+// control data for the Go toolchain to read. Vulnerability scanners look for a
+// variable with this name.
+var version string
 
 func buildVersion() string {
-	if releaseVersion != "" {
-		return releaseVersion
+	if version != "" {
+		return version
 	}
 	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
 		return info.Main.Version

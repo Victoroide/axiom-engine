@@ -15,6 +15,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Ollama:** Act only with `LLM_PROVIDER=ollama` and without `LLM_MAX_PREREQUISITES`. A topic with 8 to 12 open prerequisites now takes two model calls instead of one. `LLM_MAX_PREREQUISITES=12` keeps the old way.
   - Time: if Ollama answers one call after the other, `LLM_TIMEOUT` and `REQUEST_TIMEOUT` must cover both.
   - Errors: a plan makes at most `MAX_FAILED_TOPICS` calls, so more plans can get HTTP 422 `curriculum_context_too_large`. With the default of 10, these are plans with seven or more failed topics and a context well above 4,096 tokens. If you lowered it, fewer failed topics are enough: with `MAX_FAILED_TOPICS=1`, every topic with more than 7 open prerequisites gets this error.
+- **Image scanners:** Nothing to do. A scan of the new image can report security advisories for this service. A scan of an image up to 0.11.0 cannot, so compare its tag with the published advisories yourself.
 
 ### Added
 
@@ -24,6 +25,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - With `LLM_PROVIDER=ollama`, `LLM_MAX_PREREQUISITES` is now 7 by default instead of 12. Small models leave out many entries of longer lists: in a test with one, plans for topics with 8 to 12 prerequisites lacked 69 of 117 of them, and those with up to 7 lacked 1 of 84. A value that you set still counts, and nothing changes for other providers. See [Long topics](docs/configuration.md#long-topics).
+
+### Fixed
+
+- Vulnerability scanners and the SBOM of the container image now see which version of the service it contains. The archives already showed it.
 
 ## [0.11.0] - 2026-12-24
 
