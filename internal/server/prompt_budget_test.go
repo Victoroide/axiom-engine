@@ -46,7 +46,7 @@ func TestPromptBudgetRejectsBeforeHTTPDispatch(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		const want = `{"error":"curriculum_context_too_large","details":"curriculum context exceeds the prompt budget; send fewer failed_topics, or mastered_topics that the learner already knows"}`
+		const want = `{"error":"curriculum_context_too_large","details":"curriculum context exceeds the prompt budget; send fewer failed_topics if there are several, or mastered_topics that the learner already knows; if neither helps, the topic needs a larger prompt budget"}`
 		if resp.StatusCode != http.StatusUnprocessableEntity || !strings.HasPrefix(resp.Header.Get("Content-Type"), "application/json") || string(body) != want {
 			t.Errorf("%s: status=%d content-type=%q body=%s", path, resp.StatusCode, resp.Header.Get("Content-Type"), body)
 		}
