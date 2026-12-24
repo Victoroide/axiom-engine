@@ -196,6 +196,7 @@ func TestRemoteHandlerAuthorizesDecodedOperations(t *testing.T) {
 		{method: "tools/call", tool: "get_topic_path", params: `{"name":"get_topic_path","arguments":{"topic":"Recursion"}}`, want: Operation{Method: "tools/call", Tool: "get_topic_path", Scopes: []string{ScopeGraphRead}}},
 		{method: "tools/call", tool: "get_cognitive_graph", params: `{"name":"get_cognitive_graph","arguments":{"topics":["Recursion"]}}`, want: Operation{Method: "tools/call", Tool: "get_cognitive_graph", Scopes: []string{ScopeGraphRead}}},
 		{method: "tools/call", tool: "get_next_topics", params: `{"name":"get_next_topics","arguments":{"mastered_topics":["Variables"]}}`, want: Operation{Method: "tools/call", Tool: "get_next_topics", Scopes: []string{ScopeGraphRead}}},
+		{method: "tools/call", tool: "get_topic_to_check", params: `{"name":"get_topic_to_check","arguments":{"failed_topics":["Variables"]}}`, want: Operation{Method: "tools/call", Tool: "get_topic_to_check", Scopes: []string{ScopeGraphRead}}},
 		{method: "tools/call", tool: "get_study_order", params: `{"name":"get_study_order","arguments":{"target_topics":["Variables"]}}`, want: Operation{Method: "tools/call", Tool: "get_study_order", Scopes: []string{ScopeGraphRead}}},
 		{method: "tools/call", tool: "generate_study_plan", params: `{"name":"generate_study_plan","arguments":{"failed_topics":["Recursion"],"vark_profile":"visual"}}`, want: Operation{Method: "tools/call", Tool: "generate_study_plan", Scopes: []string{ScopePlanGenerate}}},
 	} {
@@ -388,6 +389,7 @@ func TestRemoteHandlerLimitsEveryToolCall(t *testing.T) {
 		"get_cognitive_graph": `{"topics":["Recursion"]}`,
 		"get_next_topics":     `{}`,
 		"get_study_order":     `{"target_topics":["Recursion"]}`,
+		"get_topic_to_check":  `{"failed_topics":["Recursion"]}`,
 		"get_topic_path":      `{"topic":"Recursion"}`,
 		"list_topics":         `{}`,
 	} {
@@ -512,7 +514,7 @@ func TestRemoteHandlerUsesTheSDKClientWithAGate(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = cs.Close() })
-	if tools, err := cs.ListTools(t.Context(), nil); err != nil || len(tools.Tools) != 6 {
+	if tools, err := cs.ListTools(t.Context(), nil); err != nil || len(tools.Tools) != 7 {
 		t.Fatalf("tools=%v err=%v", tools, err)
 	}
 }

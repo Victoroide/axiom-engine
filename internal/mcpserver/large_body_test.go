@@ -441,6 +441,7 @@ func TestLargeBodySharesReturn(t *testing.T) {
 		"get_cognitive_graph": `{"topics":["Recursion"]}`,
 		"get_next_topics":     `{}`,
 		"get_study_order":     `{"target_topics":["Recursion"]}`,
+		"get_topic_to_check":  `{"failed_topics":["Recursion"]}`,
 		"get_topic_path":      `{"topic":"Recursion"}`,
 		"list_topics":         `{}`,
 	} {

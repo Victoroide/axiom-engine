@@ -39,6 +39,7 @@ func TestGraphReloadStreamableHTTP(t *testing.T) {
 		for _, call := range []*mcp.CallToolParams{
 			{Name: "get_topic_path", Arguments: TopicPathInput{Topic: "Recursion"}},
 			{Name: "get_study_order", Arguments: StudyOrderInput{TargetTopics: []string{"Recursion"}}},
+			{Name: "get_topic_to_check", Arguments: TopicCheckInput{FailedTopics: []string{"Recursion"}}},
 		} {
 			result, err := client.CallTool(t.Context(), call)
 			if err != nil {
