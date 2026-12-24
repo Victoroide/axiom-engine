@@ -131,6 +131,8 @@ When a plan ends with HTTP 422 `curriculum_context_too_large`, 502, 503 or 504, 
 
 Neither the route nor the tool calls a model, so an open breaker, a full queue and the prompt budget do not affect them. A 503 because of rate-limit storage, access token keys or shutdown affects them too. In verified mode both need the scope `graph:read`; a token with only `plan:generate` gets 403.
 
+If a learner knows more than `mastered_topics` says, a smaller plan can fit. [`POST /api/v1/topics/check`](api.md#post-apiv1topicscheck) and the tool `get_topic_to_check` find out what the learner knows, one test at a time. Send the `known_topics` of the last answer as `mastered_topics` of the plan. Both need the same scope and call no model either.
+
 ## HTTP Rate-Limit Storage
 
 The `/api/v1` routes apply a sliding-window budget per client IP after authentication. Redis shares the budgets across replicas.

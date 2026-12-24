@@ -30,7 +30,7 @@ Where to start:
 - **Plan streaming**: concept progress and the completed plan over SSE. A failed write to the client cancels the request.
 - **Idempotent plans**: a repeated request with the same `Idempotency-Key` header replays the stored response without repeating model inference.
 - **Shared Redis storage**: with `REDIS_URL`, replicas share sliding-window rate limit budgets and plan idempotency records.
-- **Curriculum queries**: topic lists, prerequisite chains, the topics to study next and a study order, without model provider calls.
+- **Curriculum queries**: topic lists, prerequisite chains, the topics to study next, a study order and the topic to check first after a failure, without model provider calls.
 - **Mastery filtering**: concepts a learner has mastered are left out of the recommendations, and the prerequisite chains stay complete.
 - **Cognitive shadow graphs**: graph neighborhoods that classify each concept as failed, learning, mastered or unassessed.
 - **MCP**: reasoning and curriculum tools over stdio and, for authenticated remote callers, over TLS.
@@ -420,7 +420,7 @@ curl -i "http://localhost:8080/api/v1/topics?q=poly" \
   -H "X-Internal-Token: $AXIOM_INTERNAL_TOKEN"
 ```
 
-List the topics a learner can study now with `POST /api/v1/topics/next`; the [API reference](docs/api.md#post-apiv1topicsnext) has the request and an example. Get everything that is still to learn for several topics, in study order, with [`POST /api/v1/topics/order`](docs/api.md#post-apiv1topicsorder).
+List the topics a learner can study now with `POST /api/v1/topics/next`; the [API reference](docs/api.md#post-apiv1topicsnext) has the request and an example. Get everything that is still to learn for several topics, in study order, with [`POST /api/v1/topics/order`](docs/api.md#post-apiv1topicsorder). If a learner failed a topic and nobody knows which prerequisite is missing, [`POST /api/v1/topics/check`](docs/api.md#post-apiv1topicscheck) names one topic to test at a time.
 
 Inspect the study-ordered prerequisite chain for a concept:
 
@@ -439,7 +439,7 @@ From an extracted archive, load the bundled library using the [archive setup](#r
 
 For a source build, see [Server Execution](docs/mcp.md#server-execution).
 
-The server exposes the tools `generate_study_plan`, `get_cognitive_graph`, `get_next_topics`, `get_study_order`, `list_topics` and `get_topic_path` over JSON-RPC.
+The server exposes the tools `generate_study_plan`, `get_cognitive_graph`, `get_next_topics`, `get_study_order`, `get_topic_to_check`, `list_topics` and `get_topic_path` over JSON-RPC.
 
 Tracing works as in the HTTP API. See [Tool Tracing](docs/mcp.md#tool-tracing) and [Content Capture](docs/configuration.md#content-capture).
 

@@ -406,6 +406,7 @@ The runner converts Swagger 2.0 to OpenAPI 3.0 via `kin-openapi` (`openapi2conv.
 - **Adaptive plan** (`/api/v1/adaptive-plan`): 200 (including `mastered_topics`, `_meta.items_skipped_mastered`, `_meta.prerequisites_missing`, `_meta.resources_unreachable`), 400 (malformed JSON, schema validation), 401, 408, 413, 415, 422, 429, 431, 500 panic recovery, 502 no usable upstream items, 503 throttling/open breaker/queue saturation, 504 deadline expiration.
 - **Next topics** (`/api/v1/topics/next`): 200, 400 (malformed JSON, invalid `limit`), 401, 408, 413, 415, 422, 429, 431, 500 panic recovery, and response validation against the schema.
 - **Study order** (`/api/v1/topics/order`): 200, 400 (malformed JSON, no target), 401, 408, 413, 415, 422, 429, 431, 500 panic recovery, and response validation against the schema.
+- **Topic check** (`/api/v1/topics/check`): 200 with a topic to check and with the gap found, 400 (malformed JSON, no failed topic, a topic in both lists), 401, 408, 413, 415, 422, 429, 431, 500 panic recovery, and response validation against the schema.
 - **Cognitive graph** (`/api/v1/tutor/student/:student_id/cognitive-graph`): 200 (with and without the `mastered` query parameter), 400 (invalid student ID, target outside resolved topics), 401, 408, 413, 422, 429, 431, 500.
 - **Router path errors**: 404 unmatched route, 405 unsupported method, 501 method outside router config (such as `PROPFIND`), asserting `domain.ErrorResponse`.
 
@@ -463,6 +464,7 @@ Execution order:
    - Executes `GET /api/v1/tutor/student/{student_id}/cognitive-graph` with student ID and topics and verifies HTTP 200 node and edge data.
    - Executes `POST /api/v1/topics/next` with mastered topics and a target and verifies HTTP 200 with the two next topics and `total` 2.
    - Executes `POST /api/v1/topics/order` with a target and verifies HTTP 200 with the target and its prerequisite.
+   - Executes `POST /api/v1/topics/check` with a failed topic and verifies HTTP 200 with the topic to check.
 
 CI requires runner-provided `google-chrome`, prints its version, exports `ROD_BROWSER_BIN`, and fails with a workflow error rather than downloading a browser; local discovery stays unchanged. Optional `E2E_ARTIFACTS_DIR` has no default and saves no files when unset. When set, a failed browser test saves `page.png` and `page.html` (mode 0600 inside a 0750 directory) before closing the page and browser.
 
@@ -510,7 +512,7 @@ For both variants, the script verifies the server entrypoint is PID 1, `/app` fi
 9. Stops with `docker stop --time 30`, asserts exit code 0, and verifies logs are exclusively JSON objects without `student-42` or raw native `[BAML` records.
 10. Restarts the stub in `throttle` mode and a fresh container, asserting authenticated plan requests return HTTP 503 `service_unavailable` with `Retry-After: 5`.
 11. Stops the container and verifies clean shutdown and JSON log privacy.
-12. Runs with `GRAPH_FILE=/usr/share/axiom-engine/graphs/computer-science.json`, verifying 130 topics (including `SQL` and `TCP`), the next topics, the study order for `Transactions`, plan generation, clean shutdown, and private JSON logs.
+12. Runs with `GRAPH_FILE=/usr/share/axiom-engine/graphs/computer-science.json`, verifying 130 topics (including `SQL` and `TCP`), the next topics, the study order for `Transactions`, the topic to check for `HTTPS`, plan generation, clean shutdown, and private JSON logs.
 13. Verifies only port 8080 is exposed, compiles `test/mcpfixture/cmd/mcpfixture` (local HTTPS issuer, Miniredis, synthetic tokens), and starts `mcp-http` on a temporary network with a fixed address, `SSL_CERT_FILE`, a tenant quota of five, a metrics address that is not published, and no health check.
 14. Confirms resource metadata, 401 challenge, API-audience token rejection, tool discovery, foreign `Origin` and missing-scope rejection, one plan plus four graph calls, HTTP 429 with `Retry-After` on the sixth tool call, one scrape by `test/mcpfixture/cmd/scrape` from inside the network, clean `docker stop`, and logs and metrics without token, tenant, or caller values.
 

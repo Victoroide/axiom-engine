@@ -1,6 +1,6 @@
 # API Reference
 
-AxiomEngine provides HTTP endpoints for adaptive study plans, student cognitive states, the topics a learner can study next, the study order for several topics, API schemas, and process health.
+AxiomEngine provides HTTP endpoints for adaptive study plans, student cognitive states, the topics a learner can study next, the study order for several topics, the topic to check first after a failure, API schemas, and process health.
 
 When `SWAGGER_ENABLED=true`, interactive documentation is available at `/swagger/index.html` and the specification is served at `/swagger/doc.json` (see [Configuration](configuration.md#environment-variables)). Machine-readable operation schemas are maintained in [docs/swagger.yaml](swagger.yaml).
 
@@ -37,7 +37,7 @@ Send exactly one `Authorization: Bearer <access-token>` header. Missing, invalid
 
 | Required scope | Operations |
 |---|---|
-| `graph:read` | `GET` and `HEAD` for `/api/v1/topics`, `/api/v1/topics/{topic}/path`, and `/api/v1/tutor/student/{student_id}/cognitive-graph`, and `POST /api/v1/topics/next` and `/api/v1/topics/order` |
+| `graph:read` | `GET` and `HEAD` for `/api/v1/topics`, `/api/v1/topics/{topic}/path`, and `/api/v1/tutor/student/{student_id}/cognitive-graph`, and `POST /api/v1/topics/next`, `/api/v1/topics/order` and `/api/v1/topics/check` |
 | `plan:generate` | `POST /api/v1/adaptive-plan` and `POST /api/v1/adaptive-plan/stream` |
 
 Scope matching is exact and case-sensitive. A valid token lacking the required scope receives HTTP 403 `insufficient_scope`, details `access token lacks the required scope`, and a Bearer challenge naming that scope. The server rejects credentials or scopes before charging the IP budget, checking replay, or opening an event stream. The calling platform authorizes access to each learner.
@@ -81,7 +81,7 @@ A request with a valid credential also counts when its body is too large, malfor
 Responses passing IP admission carry `X-RateLimit-Limit`, `X-RateLimit-Remaining`, and `X-RateLimit-Reset`. Public health probes, Swagger documentation, enabled Prometheus metrics, and CORS preflight bypass IP and tenant budgets.
 
 With [shared tenant quotas](configuration.md#shared-tenant-quotas) enabled:
-- Each admitted graph read, next-topics or study-order request, JSON plan attempt (including replay), or SSE plan request consumes one tenant unit. Each stream or multi-topic plan consumes a single unit.
+- Each admitted graph read, next-topics, study-order or topic-check request, JSON plan attempt (including replay), or SSE plan request consumes one tenant unit. Each stream or multi-topic plan consumes a single unit.
 - An IP rejection consumes zero tenant units. A tenant rejection retains the IP charge and IP headers and returns the same HTTP 429 envelope with `Retry-After`.
 - Once admitted, client errors, cancellation, and provider failures retain their charges.
 - A tenant storage failure returns HTTP 503 `service_unavailable` with details `rate limit storage temporarily unavailable`, `Retry-After: 1`, and the admitted IP headers.
@@ -197,7 +197,7 @@ All HTTP endpoints (`/livez`, `/readyz`, `/health`, `/swagger/*`, and all `/api/
 
 Protected `/api/v1/*` routes also share these responses (probes `/livez`, `/readyz`, `/health` and `/swagger/*` bypass authentication and rate limiting and never return 401, 403, or 429):
 - **401 Unauthorized**: Missing or invalid credentials for the configured mode (`unauthorized`, no `Retry-After`).
-- **403 Forbidden**: Verified access token lacks the route's required scope (`insufficient_scope`, no `Retry-After`: `plan:generate` for adaptive-plan routes; `graph:read` for topic, next-topics, study-order, and cognitive-graph routes).
+- **403 Forbidden**: Verified access token lacks the route's required scope (`insufficient_scope`, no `Retry-After`: `plan:generate` for adaptive-plan routes; `graph:read` for topic, next-topics, study-order, topic-check, and cognitive-graph routes).
 - **408 Request Timeout** (additional cause): Client canceled the request, which the service detects with `HTTP_LISTENER=net-http` (`request_timeout`, details `request canceled`, no `Retry-After`).
 - **429 Too Many Requests**: IP budget or enabled tenant budget exceeded (`rate_limit_exceeded`, details `too many requests`, `Retry-After` in whole seconds).
 - **500 Internal Server Error**: Unexpected internal failure or recovered panic (`internal_error`, no `Retry-After`; details `Internal Server Error` for route errors, or `reasoning failed` for pipeline errors on adaptive-plan routes).
@@ -925,6 +925,125 @@ X-RateLimit-Reset: 60
   ]
 }
 ```
+
+---
+
+### POST /api/v1/topics/check
+
+A learner failed a topic, and nobody knows which prerequisite is missing. This route names one topic to test. Test the learner on it, add it to one of the two lists and ask again, until the gap is found. Makes no model provider calls and stores nothing about the learner: the two lists hold the whole state.
+
+If the learner can simply tell you what they know, send that as `mastered_topics`; then no check is needed.
+
+- **Method**: `POST`
+- **Path**: `/api/v1/topics/check`
+- **Headers**: As for [`POST /api/v1/topics/next`](#post-apiv1topicsnext). An `Idempotency-Key` header has no effect here either.
+- **Request Body**: JSON object with the fields below. Unknown, duplicate, and case-mismatched fields return 400 `invalid_request_body`.
+
+| Field | Type | Rule |
+|---|---|---|
+| `failed_topics` | array of strings, required | The topics that the learner failed, and every checked topic that the learner failed. 1 or more unique topics, at most the larger of `MAX_FAILED_TOPICS` and `MAX_MASTERED_TOPICS`, by default 500. An unknown topic returns 422 |
+| `mastered_topics` | array of strings | The topics that the learner knows, and every checked topic that the learner passed. At most `MAX_MASTERED_TOPICS` unique topics. Absent, `null`, and `[]` mean none. An unknown topic returns 422 |
+
+A topic in both lists returns 400. The body limit of 64 KiB applies to both lists together. Blank entries, other spellings and repeated topics follow the rules of [`POST /api/v1/topics/next`](#post-apiv1topicsnext).
+
+#### What counts as known
+
+- This assumes that a learner who knows a topic also knows its prerequisites. The other topic routes do not assume this. `known_topics` shows every topic taken for known.
+- A topic in `failed_topics` never counts as known. A mastered topic that requires it, at any depth, still counts as known itself, but is no proof of its other prerequisites.
+- One wrong answer leads to the wrong place. Use a short test for each check, for example two of three questions right, not a single question.
+
+#### Which topic comes next
+
+1. The search looks at the failed topic with the fewest prerequisites that are not known, and with equal numbers at the first by name. A failed topic therefore comes before the failed topics that require it.
+2. If all prerequisites of this topic are known, it is `start_with`.
+3. Otherwise `check` is the one of its open prerequisites that leaves the fewest open topics, whatever the answer is. With equal numbers it is the first by name. If many prerequisites do not require each other, a passed check settles only one of them, and more checks are needed.
+
+#### After the gap is found
+
+- `start_with` is only the first topic to study. The study order with `known_topics` as `mastered_topics` lists everything that is left.
+- To look for the next gap once the learner has learned `start_with`, move it from `failed_topics` to `mastered_topics` and ask again.
+- If the learner later fails a topic of `known_topics`, an earlier check was misleading. Add the topic to `failed_topics` and ask again. The search then goes on below it.
+
+#### Responses
+
+Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-responses) (400 malformed request, 401, 403 for `graph:read`, 408, 413, 429, 431, 500, 503). The route consumes one tenant unit per request and never returns 409, 502, 504, or `curriculum_context_too_large`.
+
+- **200 OK**: All four fields are always present, and exactly one of `check` and `start_with` is an object.
+  - `check`: The topic to test next, with its direct `prerequisites` and `dependents`. `null` once the gap is found.
+  - `start_with`: The failed topic to begin with, in the same form. `null` while there is a topic to check.
+  - `open_count`: How many topics can still be the gap below the failed topic in question. 0 once the gap is found.
+  - `known_topics`: All prerequisites of the failed topics that count as known, sorted by name. Send them as `mastered_topics` to [`POST /api/v1/topics/order`](#post-apiv1topicsorder) or to an adaptive plan to leave them out. Those routes accept at most `MAX_MASTERED_TOPICS` topics.
+- **400 Bad Request**: `invalid_request_body` for malformed JSON, a non-object body, unknown or duplicate fields, a wrong type, or a null element. `validation_error` for a missing or empty `failed_topics`, too many topics, a list of only blank entries, or a topic in both lists.
+- **415**, **422** and a canceled request: As for `POST /api/v1/topics/next`.
+
+#### Example
+
+With the example curriculum `examples/graphs/computer-science.json`, a learner failed `HTTPS`. The learner passes the checks of `Sockets` and `IP Addressing` and fails those of `HTTP` and `TCP`:
+
+| Call | `failed_topics` | `mastered_topics` | `check` | `open_count` |
+|---|---|---|---|---|
+| 1 | `HTTPS` | | `Sockets` | 18 |
+| 2 | `HTTPS` | `Sockets` | `IP Addressing` | 9 |
+| 3 | `HTTPS` | `Sockets`, `IP Addressing` | `HTTP` | 3 |
+| 4 | `HTTPS`, `HTTP` | `Sockets`, `IP Addressing` | `TCP` | 1 |
+| 5 | `HTTPS`, `HTTP`, `TCP` | `Sockets`, `IP Addressing` | `null` | 0 |
+
+The fourth call:
+
+```sh
+curl -i http://localhost:8080/api/v1/topics/check \
+  -H "X-Internal-Token: $AXIOM_INTERNAL_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"failed_topics":["HTTPS","HTTP"],"mastered_topics":["Sockets","IP Addressing"]}'
+```
+
+Response:
+
+```http
+HTTP/1.1 200 OK
+Content-Type: application/json; charset=utf-8
+X-Request-ID: R4qqBN_hsQIEXFyYtH0wDTd4-5EV1c2AQ3SHqheA9so
+X-RateLimit-Limit: 50
+X-RateLimit-Remaining: 46
+X-RateLimit-Reset: 60
+
+{
+  "check": {
+    "name": "TCP",
+    "prerequisites": [
+      "IP Addressing",
+      "Sockets"
+    ],
+    "dependents": [
+      "Database Replication",
+      "HTTP",
+      "Network Congestion",
+      "TLS"
+    ]
+  },
+  "start_with": null,
+  "open_count": 1,
+  "known_topics": [
+    "Bitwise Operations",
+    "Computer Networks",
+    "Data Types",
+    "IP Addressing",
+    "Interprocess Communication",
+    "Memory Allocation",
+    "Network Layers",
+    "Number Systems",
+    "Operating Systems",
+    "Pointers",
+    "Processes",
+    "Sockets",
+    "Synchronization",
+    "Threads",
+    "Variables"
+  ]
+}
+```
+
+In the answer to the fifth call, `start_with` is `TCP` and `check` is `null`. With its `known_topics` as `mastered_topics`, the study order for `HTTPS` is `TCP`, `HTTP`, `TLS`, `HTTPS`, instead of all 19 topics.
 
 ---
 

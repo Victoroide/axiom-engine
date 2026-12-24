@@ -17,10 +17,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - **Origin fields in a study plan:** Act only if a client refuses unknown fields. Each item of a plan has the new field `explanation_source`, and `resources_source` if it has links. Let such a client accept them. A plan stored under an `Idempotency-Key` before the upgrade is replayed without them until its time ends.
   - Several replicas: until all of them run this version, a new plan can come with or without the fields. After a return to an earlier version, plans that this version stored are still replayed with them.
   - MCP tool list: the output schema of `generate_study_plan` describes both fields as optional.
+- **New MCP tool and new server instructions:** The tool list has the additional tool `get_topic_to_check`, and the `instructions` of the server have a new text. A contract test that compares the whole `tools/list` or the instructions needs the new version. A client that lets only named tools through does not offer the new one until you add it. With `axiom-server mcp-http`, every token with `graph:read` can call it.
 
 ### Added
 
 - Each item of a study plan says where its content comes from, in the JSON answer, in the stream and in `generate_study_plan`. `explanation_source` is `model`, because a language model writes every explanation. `resources_source` is `approved` for links of the curriculum file and `model` for links of the model, and absent if the item has no links. Show learners which text a model wrote. See [Response contract](docs/api.md#response-contract) and [Text written by a model](docs/deployment.md#text-written-by-a-model).
+- `POST /api/v1/topics/check` and the MCP tool `get_topic_to_check` find the missing prerequisite of a failed topic. Each call names one topic to test; the caller adds it to `mastered_topics` or `failed_topics` and asks again, until `start_with` names the topic to begin with. No model is called and nothing is stored. A mastered topic counts here as proof of its prerequisites, unless one of them was failed, and `known_topics` lists what counts as known. In verified mode both need the scope `graph:read`. See the [API reference](docs/api.md#post-apiv1topicscheck).
 
 ### Changed
 
@@ -28,6 +30,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - With a curriculum of thousands of topics, the answers need less memory and processor time. All requests for the whole topic list share one copy, and the MCP tools no longer encode an answer several times. The answers are the same.
 - One caller can have up to 64 MiB of large answers open at the same time, and all callers together up to 128 MiB. A further one gets HTTP 503 `service_unavailable` with `Retry-After: 1`, or the same error from an MCP tool. Only answers of 256 KiB or more count, and the whole topic list and new study plans never do. With the default rate limit, one client address can reach the limit only with answers of more than about 1.3 MB, which need a curriculum of several thousand topics. Each caller always has room for one. See [Large answers](docs/api.md#large-answers).
 - `vark_profile` is now optional in `POST /api/v1/adaptive-plan`, `POST /api/v1/adaptive-plan/stream` and `generate_study_plan`, as it already is in the study order and the next topics. Without it, a plan can have links of all twelve resource types, still at most three for each item, and a topic with approved links has its first three. Any other text than the four values, also an empty one, still gets HTTP 400. Over MCP, `null` now means none in `generate_study_plan`, `get_study_order` and `get_next_topics`; before, it was a tool error. The guides now also say what the field does not do: there is no good evidence that material in a preferred form improves learning. See [Validation rules](docs/api.md#validation-rules).
+- The server instructions for assistants now also say when to use `get_topic_to_check`. To stay short, they no longer say to ask the user for the exact names if `list_topics` is not allowed.
 
 ## [0.9.2] - 2026-12-23
 
