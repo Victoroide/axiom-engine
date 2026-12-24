@@ -6,6 +6,7 @@ import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rsa"
+	"crypto/tls"
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"errors"
@@ -182,13 +183,37 @@ func (c *keyCache) fetch(ctx context.Context) (map[string]verificationKey, *Refr
 }
 
 // requestFailure keeps only the class of err, because its text can name the
-// key endpoint.
+// key endpoint. A timeout is a timeout even if it happened during the TLS
+// handshake.
 func requestFailure(err error) *RefreshFailure {
 	var timeout net.Error
-	if errors.As(err, &timeout) && timeout.Timeout() {
+	switch {
+	case errors.As(err, &timeout) && timeout.Timeout():
 		return &RefreshFailure{Class: "timeout"}
+	case handshakeFailed(err):
+		return &RefreshFailure{Class: "tls"}
 	}
 	return &RefreshFailure{Class: "connection"}
+}
+
+// handshakeFailed tells that the connection reached the server but the TLS
+// handshake did not complete: a certificate that cannot be verified, an alert
+// from the server, or an address that does not speak TLS.
+func handshakeFailed(err error) bool {
+	var (
+		certificate *tls.CertificateVerificationError
+		rejection   *tls.ECHRejectionError
+		record      tls.RecordHeaderError
+		alert       tls.AlertError
+		remote      *net.OpError
+	)
+	switch {
+	case errors.As(err, &certificate), errors.As(err, &rejection), errors.As(err, &record), errors.As(err, &alert),
+		errors.Is(err, http.ErrSchemeMismatch):
+		return true
+	}
+	// An alert that the server sent comes as an operation error "remote error".
+	return errors.As(err, &remote) && remote.Op == "remote error"
 }
 
 // parseKeySet returns nil for a set that cannot be read.

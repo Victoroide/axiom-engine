@@ -40,7 +40,7 @@ func (KeysUnavailableError) Error() string { return "auth: verification keys una
 // RefreshFailure describes a failed key refresh without the key endpoint, the
 // issuer or any token.
 type RefreshFailure struct {
-	Class     string        // One of timeout, connection, status and key_set.
+	Class     string        // One of timeout, connection, tls, status and key_set.
 	Status    int           // The HTTP status of the key endpoint for the class status, otherwise zero.
 	KeysValid time.Duration // How long the cached keys remain usable, zero without usable keys.
 }
