@@ -9,13 +9,13 @@ import (
 )
 
 func TestBuildVersionPrefersTheReleaseVersion(t *testing.T) {
-	old := releaseVersion
-	t.Cleanup(func() { releaseVersion = old })
-	releaseVersion = "v9.9.9"
+	old := version
+	t.Cleanup(func() { version = old })
+	version = "v9.9.9"
 	if got := buildVersion(); got != "v9.9.9" {
 		t.Fatalf("version = %q, want the release version", got)
 	}
-	releaseVersion = ""
+	version = ""
 	want := "dev"
 	// go test -buildvcs=true stamps a version into the test program.
 	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" && info.Main.Version != "(devel)" {
@@ -50,9 +50,9 @@ func (closedOutput) Write([]byte) (int, error) { return 0, errors.New("closed") 
 // A test binary has no version data, so only a release version shows that the
 // command prints the version of the build and not a fixed text.
 func TestVersionCommandPrintsTheReleaseVersion(t *testing.T) {
-	old := releaseVersion
-	t.Cleanup(func() { releaseVersion = old })
-	releaseVersion = "v9.9.9"
+	old := version
+	t.Cleanup(func() { version = old })
+	version = "v9.9.9"
 	var out bytes.Buffer
 	if err := run([]string{"version"}, &out); err != nil || out.String() != "v9.9.9\n" {
 		t.Fatalf("output %q, error %v", out.String(), err)

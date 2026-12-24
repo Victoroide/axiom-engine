@@ -102,7 +102,7 @@ func TestReleaseDockerBuildWorkflow(t *testing.T) {
 	}
 	build := dryRun.Steps[makeBuild]
 	for name, expression := range map[string]string{
-		"VERSION":    "${{ github.ref_name }}",
+		"VERSION":    "${{ needs.verify.outputs.image-version }}",
 		"VCS_REF":    "${{ github.sha }}",
 		"BUILD_DATE": "${{ needs.verify.outputs.created }}",
 	} {

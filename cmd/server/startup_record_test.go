@@ -97,12 +97,12 @@ func TestStartupRecordCountsWhatIsApproved(t *testing.T) {
 
 // Every command that writes the startup record names the version that runs.
 func TestStartupRecordsNameTheVersion(t *testing.T) {
-	old := releaseVersion
-	t.Cleanup(func() { releaseVersion = old })
+	old := version
+	t.Cleanup(func() { version = old })
 	for _, tc := range []struct {
 		name, release, want string
 	}{{"release", "v9.9.9", "v9.9.9"}, {"build without a release version", "", buildVersion()}} {
-		releaseVersion = tc.release
+		version = tc.release
 		for name, command := range map[string]startupCommand{"http": startupHTTP, "mcp": startupStdio, "mcp-http": startupRemote} {
 			var output bytes.Buffer
 			cfg := config.Config{LLM: config.LLM{Provider: "ollama", Model: "local"}, RateLimitWindow: time.Second}

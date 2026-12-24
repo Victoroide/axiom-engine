@@ -304,7 +304,11 @@ func TestReleasePublishesOnlyTagsOnMain(t *testing.T) {
 				t.Fatalf("%v\n%s", runErr, log)
 			}
 			got := parseOutputs(t, string(data))
-			if got["publish"] != tc.publish || got["native-inventory"] != tc.inventory || got["archive-version"] != tc.archive || got["version"] != "1.2.3" {
+			image := "v" + tc.archive
+			if strings.HasPrefix(tc.ref, "refs/heads/") {
+				image = "v0.0.0-" + tc.archive // Scanners read no branch name.
+			}
+			if got["publish"] != tc.publish || got["native-inventory"] != tc.inventory || got["archive-version"] != tc.archive || got["image-version"] != image || got["version"] != "1.2.3" {
 				t.Errorf("outputs = %v", got)
 			}
 		})

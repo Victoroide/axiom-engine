@@ -264,7 +264,7 @@ cosign verify ghcr.io/victoroide/axiom-engine:v0.11.0 \
 
 ### Supply chain
 
-Release builds attach SLSA build provenance and an SPDX Software Bill of Materials (SBOM) to published container images. Archive and image builds check the precompiled BAML CFFI library against the SHA-256 pins in the [Dockerfile](../Dockerfile). `make baml-check` checks that the BAML generator and Go module use the pinned native library version.
+Release builds attach SLSA build provenance and an SPDX Software Bill of Materials (SBOM) to published container images. Vulnerability scanners read the version of the service from its binary in the image; images up to 0.11.0 do not have it there, so compare their tag with the published security advisories yourself. Archive and image builds check the precompiled BAML CFFI library against the SHA-256 pins in the [Dockerfile](../Dockerfile). `make baml-check` checks that the BAML generator and Go module use the pinned native library version.
 
 The native library inventory `baml-native.cdx.json` is optional, and no release up to 0.11.0 contains it. With these releases, skip the checks that read it. The missing file does not mean that your download is damaged.
 
