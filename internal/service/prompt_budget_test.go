@@ -42,23 +42,21 @@ func TestPromptBudgetCountsUniqueBoundaryEdges(t *testing.T) {
 	edges = append(edges, edges[0], domain.GraphTuple{Subject: "Beyond", Relation: "is_a", Object: "Far"})
 	for _, over := range []bool{false, true} {
 		t.Run(fmt.Sprintf("over=%t", over), func(t *testing.T) {
+			sent := 256
 			if over {
 				edges = append(edges, domain.GraphTuple{Subject: "Far", Relation: "is_a", Object: "Leaf00"})
+				sent = 16 // One relation too many leaves only those of the topic itself.
 			}
 			var calls atomic.Int32
 			svc := budgetFixture(t, edges, config.DefaultPromptBudget(), plannerFunc(func(_ context.Context, req TopicRequest) ([]domain.PlanItem, error) {
 				calls.Add(1)
-				if len(req.GraphContext) != 256 || req.PrerequisiteOrder == nil || len(req.PrerequisiteOrder) != 0 {
+				if len(req.GraphContext) != sent || req.PrerequisiteOrder == nil || len(req.PrerequisiteOrder) != 0 {
 					t.Errorf("tuples = %d, prerequisites = %#v", len(req.GraphContext), req.PrerequisiteOrder)
 				}
 				return []domain.PlanItem{{Topic: req.Topic}}, nil
 			}))
 			out, err := svc.GeneratePlan(t.Context(), domain.AdaptivePlanRequest{FailedTopics: []string{"Root"}, VARKProfile: "visual"})
-			if over {
-				requirePromptRejection(t, err, calls.Load())
-				return
-			}
-			if err != nil || calls.Load() != 1 || out.Meta.SubgraphTuples != 256 || len(out.Items) != 1 || out.Items[0].Priority != 1 {
+			if err != nil || calls.Load() != 1 || (out.Meta.SubgraphTuples == 256) == over || len(out.Items) != 1 || out.Items[0].Priority != 1 {
 				t.Fatalf("plan = %+v, error = %v, calls = %d", out, err, calls.Load())
 			}
 		})
@@ -74,10 +72,8 @@ func TestPromptBudgetCountsPrerequisitesBeyondSubgraph(t *testing.T) {
 		name     string
 		edges    []domain.GraphTuple
 		mastered []string
-		reject   bool
 	}{
 		{name: "at cap", edges: edges[:12]},
-		{name: "one over", edges: edges, reject: true},
 		{name: "mastered entry excluded", edges: edges, mastered: []string{" node13 "}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -94,10 +90,6 @@ func TestPromptBudgetCountsPrerequisitesBeyondSubgraph(t *testing.T) {
 				return []domain.PlanItem{{Topic: req.Topic}, {Topic: "Node01"}}, nil
 			}))
 			out, err := svc.GeneratePlan(t.Context(), domain.AdaptivePlanRequest{FailedTopics: []string{"Node00"}, MasteredTopics: tc.mastered, VARKProfile: "visual"})
-			if tc.reject {
-				requirePromptRejection(t, err, calls.Load())
-				return
-			}
 			if err != nil || calls.Load() != 1 || len(out.Items) != 2 || out.Meta.ItemsSkippedMastered != len(tc.mastered) {
 				t.Fatalf("plan = %+v, error = %v, calls = %d", out, err, calls.Load())
 			}
@@ -169,27 +161,27 @@ func TestPromptBudgetExampleCurriculum(t *testing.T) {
 		t.Fatalf("example topics = %d, want 130", len(topics))
 	}
 	defaults := config.DefaultPromptBudget()
-	for _, tc := range []struct{ cap, accepted int }{{defaults.MaxPrerequisites, 113}, {24, 130}} {
+	for _, tc := range []struct{ cap, undivided int }{{defaults.MaxPrerequisites, 113}, {24, 130}} {
 		budget := defaults
 		budget.MaxPrerequisites = tc.cap
 		svc := NewReasoningService(g, nil, Options{PromptBudget: budget, MaxFailedTopics: 10})
-		accepted := 0
+		undivided := 0
 		for _, topic := range topics {
 			entries := len(g.GetPrerequisiteChain(topic.Name))
-			_, err := svc.PreparePlan(t.Context(), request(topic.Name))
-			switch {
-			case entries > tc.cap:
-				requirePromptRejection(t, err, 0)
-			case err != nil:
+			plan, err := svc.PreparePlan(t.Context(), request(topic.Name))
+			if err != nil {
 				t.Fatalf("topic %q with %d prerequisites: %v", topic.Name, entries, err)
-			default:
-				accepted++
+			}
+			if divided := len(plan.topics) > 1; divided != (entries > tc.cap) {
+				t.Fatalf("topic %q with %d prerequisites: %d calls", topic.Name, entries, len(plan.topics))
+			} else if !divided {
+				undivided++
 			}
 		}
-		if accepted != tc.accepted {
-			t.Fatalf("prerequisite cap %d: admitted %d, want %d", tc.cap, accepted, tc.accepted)
+		if undivided != tc.undivided {
+			t.Fatalf("prerequisite cap %d: %d topics with one call, want %d", tc.cap, undivided, tc.undivided)
 		}
-		t.Logf("%d of %d example topics admitted with a %d-entry prerequisite cap", accepted, len(topics), tc.cap)
+		t.Logf("%d of %d example topics need one call with a %d-entry prerequisite cap", undivided, len(topics), tc.cap)
 	}
 	for topic, want := range map[string]int{"Write Ahead Logging": 13, "Sharding": 24} {
 		if got := len(g.GetPrerequisiteChain(topic)); got != want {
@@ -225,21 +217,20 @@ func TestPromptBudgetCountsDefaultFanOut(t *testing.T) {
 			if !atCap {
 				budget.MaxRequestBytes--
 			}
-			var calls atomic.Int32
+			var calls, reduced atomic.Int32
 			svc := budgetFixture(t, edges, budget, plannerFunc(func(_ context.Context, req TopicRequest) ([]domain.PlanItem, error) {
 				calls.Add(1)
-				if len(req.GraphContext) != len(edges) || len(req.PrerequisiteOrder) != 0 {
+				// One byte too many leaves the last topic only its own relations.
+				if len(req.GraphContext) == len(edges)/len(topics) && req.Topic == topics[9] {
+					reduced.Add(1)
+				} else if len(req.GraphContext) != len(edges) || len(req.PrerequisiteOrder) != 0 {
 					t.Errorf("graph = %d edges, prerequisites = %v", len(req.GraphContext), req.PrerequisiteOrder)
 				}
 				return []domain.PlanItem{{Topic: req.Topic}}, nil
 			}))
 			out, err := svc.GeneratePlan(t.Context(), request(topics...))
-			if !atCap {
-				requirePromptRejection(t, err, calls.Load())
-				return
-			}
-			if err != nil || calls.Load() != 10 || len(out.Items) != 10 {
-				t.Fatalf("plan = %+v, error = %v, calls = %d", out, err, calls.Load())
+			if err != nil || calls.Load() != 10 || (reduced.Load() == 0) != atCap || len(out.Items) != 10 {
+				t.Fatalf("plan = %+v, error = %v, calls = %d, reduced = %d", out, err, calls.Load(), reduced.Load())
 			}
 			t.Logf("ten topics accepted at %d aggregate input bytes", aggregate)
 		})

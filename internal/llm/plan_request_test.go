@@ -7,8 +7,11 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Victoroide/axiom-engine/internal/domain"
+	"github.com/Victoroide/axiom-engine/internal/graph"
+	"github.com/Victoroide/axiom-engine/internal/service"
 )
 
 // The file holds what version 0.9.2 sends to each provider for a request with a
@@ -95,4 +98,42 @@ func checkRuleWithoutStyle(t *testing.T, provider, body string) string {
 		t.Errorf("instructions = %s", instructions)
 	}
 	return instructions
+}
+
+// Every call of a divided topic needs the rule for links, because each prompt has
+// the schema that asks for links of a style.
+func TestLongTopicWithoutLearningStyle(t *testing.T) {
+	g, err := graph.Load("../../examples/graphs/computer-science.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const topic = "Write Ahead Logging"
+	prerequisites, err := g.PrerequisiteChainContext(t.Context(), topic)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var plan struct {
+		Items []domain.PlanItem `json:"items"`
+	}
+	for _, name := range append(prerequisites, topic) {
+		plan.Items = append(plan.Items, domain.PlanItem{Topic: name, Explanation: "Because.", PrerequisiteChain: []string{}, Resources: []domain.Resource{}})
+	}
+	reply, err := json.Marshal(plan)
+	if err != nil {
+		t.Fatal(err)
+	}
+	f := newProviderFixture(t, "openai-generic", "ok")
+	f.setEditReply(endReply("openai-generic", string(reply), "stop"))
+	svc := service.NewReasoningService(g, New(f.settings), service.Options{LLMTimeout: 10 * time.Second, MaxFailedTopics: 10})
+	out, err := svc.GeneratePlan(t.Context(), domain.AdaptivePlanRequest{FailedTopics: []string{topic}})
+	if err != nil || len(out.Items) != len(prerequisites)+1 {
+		t.Fatalf("%d items, error = %v", len(out.Items), err)
+	}
+	requests := f.capturedRequests()
+	if len(requests) != 2 {
+		t.Fatalf("%d requests, want 2", len(requests))
+	}
+	for _, request := range requests {
+		checkRuleWithoutStyle(t, "openai-generic", request.body)
+	}
 }

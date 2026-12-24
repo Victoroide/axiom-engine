@@ -161,6 +161,9 @@ func (p *PreparedPlan) Generate(ctx context.Context, options ...PlanOption) (dom
 	for _, option := range options {
 		option(&opts)
 	}
+	if opts.progress != nil {
+		opts.progress = joinProgress(p.topics, opts.progress)
+	}
 	opts.retries = &atomic.Int64{}
 	opts.retries.Store(int64(s.maxRetriesPerPlan))
 	llmStart := time.Now()
@@ -269,14 +272,13 @@ func (p *PreparedPlan) generateTopic(ctx context.Context, prepared preparedTopic
 		return nil, &TopicError{Topic: topic, cause: &UnavailableError{RetryAfter: time.Second}}
 	}
 	callStart := time.Now()
-	items, started, err := p.callPlanner(ctx, topicCtx, prepared.request, later)
+	items, started, err := p.callPlanner(ctx, topicCtx, prepared, later)
 	if s.startRetry(ctx, err, time.Since(callStart), opts.retries) {
-		request := prepared.request
 		// The same request often gets the same reply, so ask only for what is missing.
-		request.PrerequisiteOrder = withoutItem(request.PrerequisiteOrder, items)
+		prepared.request.PrerequisiteOrder = withoutItem(prepared.request.PrerequisiteOrder, items)
 		var second []domain.PlanItem
 		// The first try took time from the second, as an earlier topic does.
-		second, _, err = p.callPlanner(ctx, topicCtx, request, true)
+		second, _, err = p.callPlanner(ctx, topicCtx, prepared, true)
 		s.metrics.ObserveTopicRetry(err == nil)
 		items = append(items, second...)
 	}
@@ -306,9 +308,9 @@ func (p *PreparedPlan) generateTopic(ctx context.Context, prepared preparedTopic
 
 // callPlanner sends one model call through the circuit and ends the permit that
 // its caller holds. With errTopicMissing it also returns the items of the reply.
-func (p *PreparedPlan) callPlanner(ctx, topicCtx context.Context, request TopicRequest, later bool) (items []domain.PlanItem, started bool, err error) {
+func (p *PreparedPlan) callPlanner(ctx, topicCtx context.Context, prepared preparedTopic, later bool) (items []domain.PlanItem, started bool, err error) {
 	s := p.service
-	topic := request.Topic
+	topic := prepared.request.Topic
 	defer func() {
 		if !started {
 			s.slots.Release(1)
@@ -326,7 +328,7 @@ func (p *PreparedPlan) callPlanner(ctx, topicCtx context.Context, request TopicR
 		// The circuit would count a panic that reaches it as a provider failure.
 		defer s.recoverPanic(llmCtx, "panic.recovered", &callErr)
 		started = true
-		items, callErr := s.generateTopic(llmCtx, request)
+		items, callErr := s.generateTopic(llmCtx, prepared.request)
 		if callErr != nil {
 			s.logPlannerFailure(llmCtx, topic, callErr, time.Since(callStart))
 			if shortened && ctx.Err() != nil && errors.Is(callErr, context.DeadlineExceeded) {
@@ -334,7 +336,7 @@ func (p *PreparedPlan) callPlanner(ctx, topicCtx context.Context, request TopicR
 			}
 			return nil, callErr
 		}
-		if missing := missingTopic(items, []string{topic}); missing != "" {
+		if missing := prepared.missingItem(items); missing != "" {
 			s.logger.WarnContext(llmCtx, "stage.validation", "request_id", requestIDFromContext(llmCtx), "topic", missing)
 			return items, errTopicMissing
 		}

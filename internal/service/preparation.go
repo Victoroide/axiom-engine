@@ -13,9 +13,12 @@ import (
 	"github.com/Victoroide/axiom-engine/internal/telemetry"
 )
 
+// preparedTopic is one model call. A topic with many prerequisites has several.
 type preparedTopic struct {
-	request TopicRequest
-	index   int
+	request      TopicRequest
+	contextBytes int
+	index        int
+	earlier      bool // The call asks for earlier prerequisites of a divided topic.
 }
 
 // PreparedPlan holds the validated inputs for a plan that can be dispatched.
@@ -65,20 +68,6 @@ func (p *PreparedPlan) prepareCurriculum(ctx context.Context, requested []string
 		return err
 	}
 	p.edges = len(subgraph)
-	if p.edges > budget.MaxEdges {
-		return &PromptBudgetError{}
-	}
-	sharedBytes := config.PromptScaffoldingBytes + escapedPromptBytes(req.VARKProfile)
-	for _, tuple := range subgraph {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		// GenerateTopicPlan renders one line per tuple as subject -[relation]-> object.
-		sharedBytes += escapedPromptBytes(tuple.Subject) + escapedPromptBytes(tuple.Relation) + escapedPromptBytes(tuple.Object) + len(` -[]-> \n`)
-		if sharedBytes > budget.MaxTopicBytes {
-			return &PromptBudgetError{}
-		}
-	}
 	mastered := make(map[string]bool, len(req.MasteredTopics))
 	for _, topic := range req.MasteredTopics {
 		mastered[topic] = true
@@ -91,42 +80,77 @@ func (p *PreparedPlan) prepareCurriculum(ctx context.Context, requested []string
 		}
 	}
 	remainingBytes := budget.MaxRequestBytes
+	// size returns the accounted bytes of a call and whether the limits admit it.
+	size := func(call preparedTopic) (int, bool) {
+		total := call.contextBytes + topicBytes(call.request)
+		return total, len(call.request.GraphContext) <= budget.MaxEdges && total <= min(budget.MaxTopicBytes, remainingBytes)
+	}
+	sharedBytes := 0
+	if p.edges <= budget.MaxEdges {
+		sharedBytes = contextBytes(subgraph, req.VARKProfile)
+	}
 	skipped := make(map[string]bool)
+	asked := make(map[string]bool)
 	p.topics = make([]preparedTopic, 0, len(req.FailedTopics))
 	for _, topic := range req.FailedTopics {
-		topicBytes := sharedBytes + escapedPromptBytes(topic)
-		maxBytes := min(budget.MaxTopicBytes, remainingBytes)
-		if topicBytes > maxBytes {
-			return &PromptBudgetError{}
-		}
 		chain, err := g.PrerequisiteChainContext(ctx, topic)
 		if err != nil {
 			return err
 		}
-		order := make([]string, 0)
+		order, rest := make([]string, 0), make([]string, 0)
 		for _, prerequisite := range chain {
-			if err := ctx.Err(); err != nil {
-				return err
-			}
 			if mastered[prerequisite] {
 				skipped[prerequisite] = true
 				continue
 			}
 			order = append(order, prerequisite)
-			// The decimal ordinal, punctuation and escaped line break also render.
-			topicBytes += len(strconv.Itoa(len(order))) + len(`. \n`) + escapedPromptBytes(prerequisite)
-			if len(order) > budget.MaxPrerequisites || topicBytes > maxBytes {
-				return &PromptBudgetError{}
+			if !asked[prerequisite] {
+				asked[prerequisite] = true
+				rest = append(rest, prerequisite)
 			}
 		}
-		remainingBytes -= topicBytes
-		p.topics = append(p.topics, preparedTopic{
-			request: TopicRequest{GraphContext: subgraph, Topic: topic, PrerequisiteOrder: order, VARKProfile: req.VARKProfile},
-			index:   indices[graph.Canonical(topic)],
-		})
+		calls := []preparedTopic{{request: TopicRequest{GraphContext: subgraph, Topic: topic, PrerequisiteOrder: order, VARKProfile: req.VARKProfile}, contextBytes: sharedBytes}}
+		if _, fits := size(calls[0]); !fits || len(order) > budget.MaxPrerequisites {
+			// An earlier topic of the plan already asks for the other prerequisites.
+			calls[0].request.PrerequisiteOrder = rest
+			calls, err = divideTopic(ctx, g, calls[0].request, chain, min(partPrerequisites, budget.MaxPrerequisites), p.service.maxFailedTopics-len(p.topics))
+			if err != nil {
+				return err
+			}
+		}
+		for _, call := range calls {
+			callBytes, fits := size(call)
+			// Divided topics count with all their calls against the limit for one plan.
+			if !fits || len(p.topics) == p.service.maxFailedTopics {
+				return &PromptBudgetError{}
+			}
+			remainingBytes -= callBytes
+			call.index = indices[graph.Canonical(topic)]
+			p.topics = append(p.topics, call)
+		}
 	}
 	p.skipped = len(skipped)
 	return ctx.Err()
+}
+
+// contextBytes counts the part of a prompt before its topic and prerequisites.
+func contextBytes(tuples []domain.GraphTuple, profile string) int {
+	size := config.PromptScaffoldingBytes + escapedPromptBytes(profile)
+	for _, tuple := range tuples {
+		// GenerateTopicPlan renders one line per tuple as subject -[relation]-> object.
+		size += escapedPromptBytes(tuple.Subject) + escapedPromptBytes(tuple.Relation) + escapedPromptBytes(tuple.Object) + len(` -[]-> \n`)
+	}
+	return size
+}
+
+// topicBytes counts the topic and the numbered lines of its prerequisites.
+func topicBytes(request TopicRequest) int {
+	size := escapedPromptBytes(request.Topic)
+	for i, prerequisite := range request.PrerequisiteOrder {
+		// The decimal ordinal, punctuation and escaped line break also render.
+		size += len(strconv.Itoa(i+1)) + len(`. \n`) + escapedPromptBytes(prerequisite)
+	}
+	return size
 }
 
 func escapedPromptBytes(text string) int {
