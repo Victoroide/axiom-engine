@@ -16,10 +16,6 @@ import (
 // explanation. A topic that asks for no prerequisites keeps one call. More than
 // maxCalls calls do not fit into the plan.
 func divideTopic(ctx context.Context, g *graph.InMemoryGraph, request TopicRequest, chain []string, longest, maxCalls int) ([]preparedTopic, error) {
-	needed := map[string]bool{request.Topic: true}
-	for _, prerequisite := range chain {
-		needed[prerequisite] = true
-	}
 	order := request.PrerequisiteOrder
 	last := max(1, (len(order)+longest-1)/longest) - 1
 	if last >= maxCalls {
@@ -28,18 +24,29 @@ func divideTopic(ctx context.Context, g *graph.InMemoryGraph, request TopicReque
 	parts := make([]preparedTopic, last+1)
 	for i := range parts {
 		part := order[i*len(order)/len(parts) : (i+1)*len(order)/len(parts)]
-		relations, err := g.LocalSubgraphContext(ctx, append(slices.Clone(part), request.Topic), 0)
+		relations, err := relationsOfPart(ctx, g, request.Topic, part, chain)
 		if err != nil {
 			return nil, err
-		}
-		// Without prerequisites, the relations to the direct neighbors are all that name the topic.
-		if len(chain) > 0 {
-			relations = slices.DeleteFunc(relations, func(t domain.GraphTuple) bool { return !needed[t.Subject] || !needed[t.Object] })
 		}
 		request.GraphContext, request.PrerequisiteOrder = relations, part
 		parts[last-i] = preparedTopic{request: request, contextBytes: contextBytes(relations, request.VARKProfile), topicOptional: i != last}
 	}
 	return parts, nil
+}
+
+// relationsOfPart returns the relations that connect a part of the prerequisites
+// with the topic and with its other prerequisites.
+func relationsOfPart(ctx context.Context, g *graph.InMemoryGraph, topic string, part, chain []string) ([]domain.GraphTuple, error) {
+	relations, err := g.LocalSubgraphContext(ctx, append(slices.Clone(part), topic), 0)
+	// Without prerequisites, the relations to the direct neighbors are all that name the topic.
+	if err != nil || len(chain) == 0 {
+		return relations, err
+	}
+	needed := map[string]bool{topic: true}
+	for _, prerequisite := range chain {
+		needed[prerequisite] = true
+	}
+	return slices.DeleteFunc(relations, func(t domain.GraphTuple) bool { return !needed[t.Subject] || !needed[t.Object] }), nil
 }
 
 // missingItem returns the topic if the reply cannot be used for this call, and ""

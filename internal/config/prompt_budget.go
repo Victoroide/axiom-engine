@@ -31,6 +31,9 @@ type PromptBudget struct {
 	MaxRequestBytes  int
 	MaxEdges         int
 	MaxPrerequisites int
+	// DistantRelations gives a call the relations of prerequisites that its
+	// neighborhood does not name, as far as they fit.
+	DistantRelations bool
 }
 
 // DefaultPromptBudget returns the general curriculum limits before provider limits.
@@ -40,6 +43,10 @@ func DefaultPromptBudget() PromptBudget {
 
 func loadPromptBudget(getenv func(string) string, llm LLM) (PromptBudget, error) {
 	budget := DefaultPromptBudget()
+	// The models of Anthropic leave out a prerequisite that no relation names. What
+	// more relations do to the replies of other models is not known, so those keep
+	// the request without them.
+	budget.DistantRelations = llm.fromAnthropic()
 	var ollamaCeiling int
 	if llm.Provider == "ollama" {
 		var err error
