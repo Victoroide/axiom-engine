@@ -1010,6 +1010,311 @@ const docTemplate = `{
                 }
             }
         },
+        "/api/v1/topics/check": {
+            "post": {
+                "security": [
+                    {
+                        "InternalToken": []
+                    },
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Use this when a learner failed a topic and nobody knows which prerequisite is missing. The answer names one topic to test. Test the learner on it, add it to mastered_topics or to failed_topics, and send both lists again, until check is null and start_with names the topic to begin with. A mastered topic counts as proof that the learner knows its prerequisites too, unless one of them, at any depth, is in failed_topics; the other topic routes do not assume this. known_topics lists what counts as known, and can be sent as mastered_topics to the other routes. failed_topics can have as many topics as the larger of MAX_FAILED_TOPICS and MAX_MASTERED_TOPICS. No model is called and the service stores nothing about the learner. An Idempotency-Key header has no effect. Verified mode requires the graph:read scope.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "Curriculum"
+                ],
+                "summary": "Find the missing prerequisite of a failed topic, one check at a time",
+                "operationId": "getTopicToCheck",
+                "parameters": [
+                    {
+                        "description": "Failed topics and optional mastered topics",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/domain.TopicCheckRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/domain.TopicCheckResponse"
+                        },
+                        "headers": {
+                            "X-RateLimit-Limit": {
+                                "type": "integer",
+                                "description": "Maximum requests per IP window"
+                            },
+                            "X-RateLimit-Remaining": {
+                                "type": "integer",
+                                "description": "Requests remaining in the IP window"
+                            },
+                            "X-RateLimit-Reset": {
+                                "type": "integer",
+                                "description": "Seconds until the IP window resets"
+                            },
+                            "X-Request-ID": {
+                                "type": "string",
+                                "description": "Resolved request correlation identifier"
+                            }
+                        }
+                    },
+                    "400": {
+                        "description": "Invalid request, or a topic in both lists",
+                        "schema": {
+                            "$ref": "#/definitions/domain.ErrorResponse"
+                        },
+                        "headers": {
+                            "X-RateLimit-Limit": {
+                                "type": "integer",
+                                "description": "Maximum requests per IP window"
+                            },
+                            "X-RateLimit-Remaining": {
+                                "type": "integer",
+                                "description": "Requests remaining in the IP window"
+                            },
+                            "X-RateLimit-Reset": {
+                                "type": "integer",
+                                "description": "Seconds until the IP window resets"
+                            },
+                            "X-Request-ID": {
+                                "type": "string",
+                                "description": "Resolved request correlation identifier"
+                            }
+                        }
+                    },
+                    "401": {
+                        "description": "Missing or invalid credentials",
+                        "schema": {
+                            "$ref": "#/definitions/domain.ErrorResponse"
+                        },
+                        "headers": {
+                            "WWW-Authenticate": {
+                                "type": "string",
+                                "description": "Bearer challenge in verified mode"
+                            },
+                            "X-Request-ID": {
+                                "type": "string",
+                                "description": "Resolved request correlation identifier"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Verified access token lacks graph:read",
+                        "schema": {
+                            "$ref": "#/definitions/domain.ErrorResponse"
+                        },
+                        "headers": {
+                            "WWW-Authenticate": {
+                                "type": "string",
+                                "description": "Bearer challenge in verified mode"
+                            },
+                            "X-Request-ID": {
+                                "type": "string",
+                                "description": "Resolved request correlation identifier"
+                            }
+                        }
+                    },
+                    "408": {
+                        "description": "Request not read within the 10 s read timeout, or canceled by the client",
+                        "schema": {
+                            "$ref": "#/definitions/domain.ErrorResponse"
+                        },
+                        "headers": {
+                            "X-RateLimit-Limit": {
+                                "type": "integer",
+                                "description": "Maximum requests per IP window"
+                            },
+                            "X-RateLimit-Remaining": {
+                                "type": "integer",
+                                "description": "Requests remaining in the IP window"
+                            },
+                            "X-RateLimit-Reset": {
+                                "type": "integer",
+                                "description": "Seconds until the IP window resets"
+                            },
+                            "X-Request-ID": {
+                                "type": "string",
+                                "description": "Resolved request correlation identifier"
+                            }
+                        }
+                    },
+                    "413": {
+                        "description": "Request Entity Too Large",
+                        "schema": {
+                            "$ref": "#/definitions/domain.ErrorResponse"
+                        },
+                        "headers": {
+                            "X-RateLimit-Limit": {
+                                "type": "integer",
+                                "description": "Maximum requests per IP window"
+                            },
+                            "X-RateLimit-Remaining": {
+                                "type": "integer",
+                                "description": "Requests remaining in the IP window"
+                            },
+                            "X-RateLimit-Reset": {
+                                "type": "integer",
+                                "description": "Seconds until the IP window resets"
+                            },
+                            "X-Request-ID": {
+                                "type": "string",
+                                "description": "Resolved request correlation identifier"
+                            }
+                        }
+                    },
+                    "415": {
+                        "description": "Unsupported Media Type",
+                        "schema": {
+                            "$ref": "#/definitions/domain.ErrorResponse"
+                        },
+                        "headers": {
+                            "X-RateLimit-Limit": {
+                                "type": "integer",
+                                "description": "Maximum requests per IP window"
+                            },
+                            "X-RateLimit-Remaining": {
+                                "type": "integer",
+                                "description": "Requests remaining in the IP window"
+                            },
+                            "X-RateLimit-Reset": {
+                                "type": "integer",
+                                "description": "Seconds until the IP window resets"
+                            },
+                            "X-Request-ID": {
+                                "type": "string",
+                                "description": "Resolved request correlation identifier"
+                            }
+                        }
+                    },
+                    "422": {
+                        "description": "Unknown curriculum topic",
+                        "schema": {
+                            "$ref": "#/definitions/domain.ErrorResponse"
+                        },
+                        "headers": {
+                            "X-RateLimit-Limit": {
+                                "type": "integer",
+                                "description": "Maximum requests per IP window"
+                            },
+                            "X-RateLimit-Remaining": {
+                                "type": "integer",
+                                "description": "Requests remaining in the IP window"
+                            },
+                            "X-RateLimit-Reset": {
+                                "type": "integer",
+                                "description": "Seconds until the IP window resets"
+                            },
+                            "X-Request-ID": {
+                                "type": "string",
+                                "description": "Resolved request correlation identifier"
+                            }
+                        }
+                    },
+                    "429": {
+                        "description": "IP or tenant rate limit exceeded",
+                        "schema": {
+                            "$ref": "#/definitions/domain.ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            },
+                            "X-RateLimit-Limit": {
+                                "type": "integer",
+                                "description": "Maximum requests per IP window"
+                            },
+                            "X-RateLimit-Remaining": {
+                                "type": "integer",
+                                "description": "Requests remaining in the IP window"
+                            },
+                            "X-RateLimit-Reset": {
+                                "type": "integer",
+                                "description": "Seconds until the IP window resets"
+                            },
+                            "X-Request-ID": {
+                                "type": "string",
+                                "description": "Resolved request correlation identifier"
+                            }
+                        }
+                    },
+                    "431": {
+                        "description": "Request headers exceed the server limit",
+                        "schema": {
+                            "$ref": "#/definitions/domain.ErrorResponse"
+                        },
+                        "headers": {
+                            "X-RateLimit-Limit": {
+                                "type": "integer",
+                                "description": "Maximum requests per IP window"
+                            },
+                            "X-RateLimit-Remaining": {
+                                "type": "integer",
+                                "description": "Requests remaining in the IP window"
+                            },
+                            "X-RateLimit-Reset": {
+                                "type": "integer",
+                                "description": "Seconds until the IP window resets"
+                            },
+                            "X-Request-ID": {
+                                "type": "string",
+                                "description": "Resolved request correlation identifier"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/domain.ErrorResponse"
+                        },
+                        "headers": {
+                            "X-Request-ID": {
+                                "type": "string",
+                                "description": "Resolved request correlation identifier"
+                            }
+                        }
+                    },
+                    "503": {
+                        "description": "Shared storage or access token keys unavailable, too many large answers open, or server shutdown",
+                        "schema": {
+                            "$ref": "#/definitions/domain.ErrorResponse"
+                        },
+                        "headers": {
+                            "Retry-After": {
+                                "type": "integer",
+                                "description": "Seconds to wait before retrying"
+                            },
+                            "X-RateLimit-Limit": {
+                                "type": "integer",
+                                "description": "Maximum requests per IP window"
+                            },
+                            "X-RateLimit-Remaining": {
+                                "type": "integer",
+                                "description": "Requests remaining in the IP window"
+                            },
+                            "X-RateLimit-Reset": {
+                                "type": "integer",
+                                "description": "Seconds until the IP window resets"
+                            },
+                            "X-Request-ID": {
+                                "type": "string",
+                                "description": "Resolved request correlation identifier"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/api/v1/topics/next": {
             "post": {
                 "security": [
@@ -2967,6 +3272,81 @@ const docTemplate = `{
                     "example": [
                         "Functions"
                     ]
+                }
+            }
+        },
+        "domain.TopicCheckRequest": {
+            "type": "object",
+            "required": [
+                "failed_topics"
+            ],
+            "properties": {
+                "failed_topics": {
+                    "description": "FailedTopics lists the topics the learner failed, and every checked topic\nthat the learner failed. At least one is required, and at most the larger of\nMAX_FAILED_TOPICS and MAX_MASTERED_TOPICS are allowed.",
+                    "type": "array",
+                    "minItems": 1,
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "Design Patterns"
+                    ]
+                },
+                "mastered_topics": {
+                    "description": "MasteredTopics lists the topics the learner knows, and every checked topic\nthat the learner passed. Here a mastered topic counts as proof that the\nlearner knows its prerequisites too, unless one of them, at any depth, is in\nfailed_topics.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "Classes"
+                    ]
+                }
+            }
+        },
+        "domain.TopicCheckResponse": {
+            "type": "object",
+            "required": [
+                "check",
+                "known_topics",
+                "open_count",
+                "start_with"
+            ],
+            "properties": {
+                "check": {
+                    "description": "Check is the topic to test the learner on next. It is null once the gap is found.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/domain.Topic"
+                        }
+                    ],
+                    "x-nullable": true
+                },
+                "known_topics": {
+                    "description": "KnownTopics lists the prerequisites of the failed topics that count as\nknown, sorted by name.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    },
+                    "example": [
+                        "Classes",
+                        "Objects",
+                        "Variables"
+                    ]
+                },
+                "open_count": {
+                    "description": "OpenCount is the number of topics that can still be the gap below the failed\ntopic in question. It is 0 once the gap is found.",
+                    "type": "integer",
+                    "example": 3
+                },
+                "start_with": {
+                    "description": "StartWith is a failed topic whose prerequisites all count as known. It is\nnull while there is a topic to check.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/domain.Topic"
+                        }
+                    ],
+                    "x-nullable": true
                 }
             }
         },

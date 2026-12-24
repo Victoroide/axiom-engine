@@ -185,7 +185,7 @@ func testSwaggerTryItOut(t *testing.T, cfg config.Config, scheme, credential str
 	if !strings.Contains(title, "AxiomEngine API") {
 		t.Fatal(title)
 	}
-	paths := []string{"/health", "/livez", "/readyz", "/api/v1/adaptive-plan", "/api/v1/adaptive-plan/stream", "/api/v1/tutor/student/{student_id}/cognitive-graph", "/api/v1/topics", "/api/v1/topics/next", "/api/v1/topics/order", "/api/v1/topics/{topic}/path"}
+	paths := []string{"/health", "/livez", "/readyz", "/api/v1/adaptive-plan", "/api/v1/adaptive-plan/stream", "/api/v1/tutor/student/{student_id}/cognitive-graph", "/api/v1/topics", "/api/v1/topics/next", "/api/v1/topics/order", "/api/v1/topics/check", "/api/v1/topics/{topic}/path"}
 	for _, path := range paths {
 		page.MustElement(`.opblock .opblock-summary-path[data-path="` + path + `"]`).MustWaitVisible()
 	}
@@ -259,6 +259,11 @@ func testSwaggerTryItOut(t *testing.T, cfg config.Config, scheme, credential str
 	expand(order)
 	order.MustElement("textarea.body-param__text").MustSelectAllText().MustInput(`{"target_topics":["Recursion"]}`)
 	execute(order, "200", `"Functions"`, `"Recursion"`)
+	t.Log("topic check Try it out")
+	check := operation("/api/v1/topics/check")
+	expand(check)
+	check.MustElement("textarea.body-param__text").MustSelectAllText().MustInput(`{"failed_topics":["Recursion"]}`)
+	execute(check, "200", `"Functions"`, `"start_with": null`)
 }
 
 func saveFailureArtifacts(t *testing.T, page *rod.Page) {
