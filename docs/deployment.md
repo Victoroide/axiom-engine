@@ -763,7 +763,7 @@ The study order, the next topics and the topic paths come from your curriculum w
 If the container has a memory limit:
 
 - Set `GOMEMLIMIT` to about three quarters of it, for example `GOMEMLIMIT=384MiB` for 512 MB. The Go runtime then frees memory earlier when little is left. The memory of the model library does not count.
-- Leave room for the plans stored for an `Idempotency-Key`: at the default limit, about 300 MB if the plans have ten topics. See [Rate limit, replay and storage settings](configuration.md#rate-limit-replay-and-storage-settings).
+- Leave room for the plans stored for an `Idempotency-Key`: at the default limit, about 60 MB if the plans have ten topics and explanations of one sentence. See [Rate limit, replay and storage settings](configuration.md#rate-limit-replay-and-storage-settings).
 - Leave room for large answers if the curriculum has thousands of topics. All requests for the whole topic list share one copy, about 4 MB for 20,000 topics. A search, a study order or a cognitive graph can be as large or larger, and needs memory of its own until the client has read it. See [Large answers](api.md#large-answers) for the limit.
 
 The service does not limit how many connections a client opens. Limit them for each client address at the reverse proxy. See [Derived Transport Timeouts](configuration.md#derived-transport-timeouts).

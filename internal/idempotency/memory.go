@@ -1,18 +1,28 @@
 package idempotency
 
 import (
+	"bytes"
 	"context"
 	"strings"
 	"sync"
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/klauspost/compress/zstd"
+)
+
+// Plans are text, so compressed they take a half to a third of the memory. The
+// constructors fail only for invalid options.
+var (
+	compressor, _ = zstd.NewWriter(nil, zstd.WithEncoderLevel(zstd.SpeedFastest), zstd.WithEncoderConcurrency(1),
+		zstd.WithLowerEncoderMem(true), zstd.WithWindowSize(64<<10))
+	decompressor, _ = zstd.NewReader(nil, zstd.WithDecoderConcurrency(1))
 )
 
 type entry struct {
 	Fingerprint string
 	Token       string
-	Response    *Response
+	Response    *Response // With a compressed body.
 	Expires     time.Time
 }
 
@@ -34,24 +44,35 @@ func NewMemory(ttl time.Duration, maxEntries int) *Memory {
 
 // Begin reserves a key or returns the matching reservation's state.
 func (m *Memory) Begin(_ context.Context, key, fingerprint string) (Reservation, State, error) {
+	reservation, state := m.reserve(key, fingerprint)
+	if state != Replay {
+		return reservation, state, nil
+	}
+	body, err := decompressor.DecodeAll(reservation.Response.Body, nil)
+	if err != nil {
+		return Reservation{}, state, err
+	}
+	reservation.Response.Body = body
+	return reservation, state, nil
+}
+
+func (m *Memory) reserve(key, fingerprint string) (Reservation, State) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	now := m.now()
 	m.prune(now)
 	if e, ok := m.entries[key]; ok {
 		if e.Fingerprint != fingerprint {
-			return Reservation{}, Mismatch, nil
+			return Reservation{}, Mismatch
 		}
 		if e.Response == nil {
-			return Reservation{}, InProgress, nil
+			return Reservation{}, InProgress
 		}
-		response := *e.Response
-		response.Body = append([]byte(nil), response.Body...)
-		return Reservation{Response: response}, Replay, nil
+		return Reservation{Response: *e.Response}, Replay
 	}
 	token := uuid.NewString()
 	m.entries[key] = entry{Fingerprint: fingerprint, Token: token}
-	return Reservation{Token: token}, Acquired, nil
+	return Reservation{Token: token}, Acquired
 }
 
 // prune drops expired responses. All responses have the same lifetime, so the
@@ -70,13 +91,13 @@ func (m *Memory) dropOldest() {
 
 // Complete publishes a response only while the caller owns the reservation.
 func (m *Memory) Complete(_ context.Context, key, token string, response Response) error {
+	response.Body = bytes.Clone(compressor.EncodeAll(response.Body, nil)) // Without spare capacity.
+	response.ContentType = strings.Clone(response.ContentType)
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	if e, ok := m.entries[key]; ok && e.Token == token && e.Response == nil {
 		now := m.now()
 		m.prune(now)
-		response.Body = append([]byte(nil), response.Body...)
-		response.ContentType = strings.Clone(response.ContentType)
 		e.Response = &response
 		e.Expires = now.Add(m.ttl)
 		m.entries[key] = e
