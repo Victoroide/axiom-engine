@@ -368,7 +368,7 @@ func awaitStreamable[T any](t *testing.T, ch <-chan T) T {
 	select {
 	case value := <-ch:
 		return value
-	case <-time.After(5 * time.Second):
+	case <-time.After(time.Minute): // With the race detector, a slow machine needs seconds to encode an answer of 21 MiB.
 		t.Fatal("timed out waiting for the HTTP request")
 		var zero T
 		return zero

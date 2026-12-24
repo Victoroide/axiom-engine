@@ -223,7 +223,7 @@ func (h *httpBridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			defer stop()
 		}
 		h.dispatch(fctx)
-		if fctx.Response.BodyStream() == nil {
+		if fctx.Response.BodyStream() == nil || fctx.Response.Header.ContentLength() >= 0 {
 			// The answer is complete, so no work is left that a client which leaves
 			// could end. The client can take long to read it.
 			stop()

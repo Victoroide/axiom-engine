@@ -96,6 +96,8 @@ Bodies are read after authentication under the 10-second read timeout; a body th
 
 One caller, which is one subject or [registered client](configuration.md#verified-http-authentication) of a tenant, can have up to 64 MiB in the bodies of its open requests, and all callers together up to 128 MiB. With the default settings, 64 MiB is more than 70 of the largest requests. Each caller always has room for one body of the largest size, or for several smaller ones. While a body arrives, it counts with its declared length, but at least 32 KiB; without a declared length it counts as the body limit. After that, it counts with its real length until the request ends. A further request receives HTTP 503 `service_unavailable` with `Retry-After: 1`. Over HTTP/2, a client can have 100 requests open at the same time on one connection.
 
+[Large answers](api.md#large-answers) have a limit of their own, with the same sizes as in the HTTP API. A tool call above it ends with the tool error `service_unavailable`.
+
 The body limit follows from the topic limits: 64 KiB plus 1,539 bytes for each topic that `MAX_FAILED_TOPICS` and `MAX_MASTERED_TOPICS` allow together, and never more than 4 MiB. With the defaults it is 850,426 bytes.
 
 - For up to 2,682 topics, a request fits if it names each topic once, written as in `list_topics`, and the rest stays within 64 KiB. The script of the names and the JSON escaping do not matter.
