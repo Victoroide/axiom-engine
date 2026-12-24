@@ -80,6 +80,7 @@ type workflow struct {
 // ciChecks maps each job of ci.yml to the name of the required check it reports.
 var ciChecks = map[string]string{
 	"lint":            "Lint",
+	"race":            "Test with race detection (${{ matrix.part }})",
 	"test":            "Test with race detection",
 	"generated":       "Check generated code",
 	"vulnerabilities": "Check reachable vulnerabilities",
@@ -91,7 +92,7 @@ var ciChecks = map[string]string{
 // the job owns, or only the shared module cache.
 var variants = map[string]string{
 	"lint":            "lint",
-	"test":            "test",
+	"race":            "test",
 	"generated":       "modules",
 	"vulnerabilities": "modules",
 	"image":           "modules",
@@ -243,6 +244,7 @@ func TestTitleCheckRunsOnPullRequest(t *testing.T) {
 
 func TestSetupGoDoesNotSaveCaches(t *testing.T) {
 	ci := loadWorkflow(t, "ci.yml")
+	delete(ci.Jobs, "test") // It only reads the result of the race job.
 	for id, j := range ci.Jobs {
 		setups := j.steps("actions/setup-go@")
 		if len(setups) != 1 {
@@ -260,6 +262,7 @@ func TestSetupGoDoesNotSaveCaches(t *testing.T) {
 
 func TestEveryJobDerivesKeysAndRestoresTheSharedModuleCache(t *testing.T) {
 	ci := loadWorkflow(t, "ci.yml")
+	delete(ci.Jobs, "test") // It only reads the result of the race job.
 	for id, j := range ci.Jobs {
 		derive := j.indexWhere(func(s step) bool { return s.ID == deriveStepID })
 		if derive < 0 {
@@ -312,6 +315,7 @@ func TestOneJobWritesTheModuleCache(t *testing.T) {
 
 func TestTestAndLintOwnSeparateBuildCaches(t *testing.T) {
 	ci := loadWorkflow(t, "ci.yml")
+	delete(ci.Jobs, "test") // It only reads the result of the race job.
 	for id, j := range ci.Jobs {
 		var restores, saves int
 		for _, s := range j.Steps {
@@ -422,7 +426,7 @@ func TestCachesAreSavedOnlyAfterASuccessfulPushToMain(t *testing.T) {
 			for _, event := range []string{"push", "pull_request", "pull_request_target", "workflow_dispatch", "schedule"} {
 				for _, ref := range []string{"refs/heads/main", "refs/heads/main-old", "refs/heads/feature", "refs/pull/241/merge", "refs/tags/v0.1.1"} {
 					for _, result := range []string{"", "false", "true"} {
-						context := map[string]string{"github.event_name": event, "github.ref": ref, hit: result}
+						context := map[string]string{"github.event_name": event, "github.ref": ref, hit: result, "matrix.part": "rest"}
 						want := event == "push" && ref == "refs/heads/main" && result != "true"
 						if got := evaluate(t, s.If, context); got != want {
 							t.Errorf("%s: %q on %s of %s with cache-hit %q = %v, want %v", id, s.Name, event, ref, result, got, want)
@@ -523,7 +527,7 @@ func TestChecksKeepTheirCommands(t *testing.T) {
 	ci := loadWorkflow(t, "ci.yml")
 	commands := map[string][]string{
 		"lint":            {"make lint", "make diagrams-check"},
-		"test":            {"make native-baml", "make cover"},
+		"race":            {"make native-baml", "make cover PART=${{ matrix.part }}", "make test-redis"},
 		"generated":       {"make native-baml", "make tools-baml generate-check tidy-check toolchain-check"},
 		"vulnerabilities": {"make vuln"},
 		"image":           {"make container-smoke container-smoke-test IMAGE=axiom-ci"},
@@ -543,10 +547,10 @@ func TestChecksKeepTheirCommands(t *testing.T) {
 		}
 	}
 
-	upload := ci.Jobs["test"].steps("actions/upload-artifact@")
-	if len(upload) != 1 || upload[0].with("name") != "coverage" || upload[0].with("path") != "coverage.out" ||
+	upload := ci.Jobs["race"].steps("actions/upload-artifact@")
+	if len(upload) != 1 || upload[0].with("name") != "coverage-${{ matrix.part }}" || upload[0].with("path") != "coverage.out" ||
 		upload[0].with("if-no-files-found") != "error" {
-		t.Errorf("the test job must still upload coverage.out as the coverage artifact: %+v", upload)
+		t.Errorf("every race job must still upload its coverage.out: %+v", upload)
 	}
 	failures := ci.Jobs["browser"].steps("actions/upload-artifact@")
 	if len(failures) != 1 || failures[0].with("name") != "browser-failure" || failures[0].If != "failure()" {
@@ -557,7 +561,8 @@ func TestChecksKeepTheirCommands(t *testing.T) {
 func TestMakeRecipesKeepTheirCoverage(t *testing.T) {
 	makefile := readRepoFile(t, "Makefile")
 	for _, line := range []string{
-		"\tCGO_ENABLED=1 go test -race -count=1 -coverprofile=coverage.out -covermode=atomic ./...\n",
+		"\tCGO_ENABLED=1 go test -race -count=1 -coverprofile=coverage.out -covermode=atomic $(or $(cover_$(PART)),",
+		"\nPART := all\ncover_all := ./...\n",
 		"\tgo vet ./...\n",
 		"\tgo vet -tags e2e ./...\n",
 		"\tgo -C tools vet ./...\n",
@@ -606,8 +611,8 @@ func TestJobsWithTheTestSuiteHaveRedis(t *testing.T) {
 	if len(images) != 1 {
 		t.Errorf("redis images differ: %v", images)
 	}
-	test := loadWorkflow(t, "ci.yml").Jobs["test"]
-	cover := test.indexWhere(func(s step) bool { return s.runs("make cover") })
+	test := loadWorkflow(t, "ci.yml").Jobs["race"]
+	cover := test.indexWhere(func(s step) bool { return s.runs("make cover PART=${{ matrix.part }}") })
 	if quota := test.indexWhere(func(s step) bool { return s.runs("make test-redis") }); quota <= cover {
 		t.Errorf("make test-redis runs at step %d, want after make cover (%d)", quota, cover)
 	}
@@ -623,7 +628,7 @@ func TestWorkflowPostureIsPreserved(t *testing.T) {
 			t.Errorf("%s: job permissions %v widen the read-only default", id, j.Permissions)
 		}
 		checkouts := j.steps("actions/checkout@")
-		if len(checkouts) != 1 || checkouts[0].with("persist-credentials") != "false" {
+		if id != "test" && len(checkouts) != 1 || len(checkouts) > 0 && checkouts[0].with("persist-credentials") != "false" {
 			t.Errorf("%s: checkout must run once with persist-credentials: false", id)
 		}
 		for _, s := range j.Steps {
