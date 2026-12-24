@@ -538,7 +538,7 @@ data: {"student_id":"student-42","course_id":"cs101","items":[{"topic":"Function
 
 ### GET /api/v1/tutor/student/:student_id/cognitive-graph
 
-Computes a depth-1 concept neighborhood around failed topics for a learner, classifying concepts into `failed`, `learning`, `mastered`, or `unassessed`. Send [`mastered`](#path-and-query-parameters), even if it is empty: without it, the state `mastered` is a guess, not evidence.
+Computes a depth-1 concept neighborhood around failed topics for a learner, classifying concepts into `failed`, `learning`, `mastered`, or `unassessed`. A topic is `mastered` only if you list it in [`mastered`](#path-and-query-parameters); one with no evidence is `unassessed`.
 
 - **Method**: `GET`
 - **Path**: `/api/v1/tutor/student/:student_id/cognitive-graph`
@@ -550,8 +550,8 @@ Computes a depth-1 concept neighborhood around failed topics for a learner, clas
 - **`topics`** (query, required): Comma-separated list and/or repeated query parameters of failed topic names (for example `topics=Recursion&topics=Polymorphism`); both forms can be mixed into one collection. Canonical resolution and deduplication run before validating that the union has 1 to `MAX_FAILED_TOPICS` unique topics, and every topic must exist in the graph.
 - **`mastered`** (query, optional): Comma-separated list and/or repeated query parameters of mastered topic names (for example `mastered=Functions&mastered=Variables`), canonically resolved and deduplicated before validating at most `MAX_MASTERED_TOPICS` unique topics.
   - Unknown topics return HTTP 422 `validation_error` naming `mastered`; exceeding `MAX_MASTERED_TOPICS` returns HTTP 400 `validation_error` naming `mastered`; overlap with `topics` returns HTTP 400 `validation_error` (`a topic must not be both failed and mastered: "TOPIC"`).
-  - An explicit empty `mastered=` or `mastered=,` supplies empty history. With `mastered` supplied, precedence is `failed` > `mastered` > `learning` > `unassessed`; without `mastered`, only `failed`, `learning` and `mastered` are returned.
-  - Without `mastered`, the state `mastered` is a guess, not evidence: every returned topic that is neither failed nor a prerequisite of a failed one gets it. Do not show it to a learner as a result. If you know of no mastered topic, send an empty `mastered=`, and these topics are `unassessed`.
+  - Precedence is `failed` > `mastered` > `learning` > `unassessed`. Without `mastered`, or with an empty `mastered=` or `mastered=,`, the answer is the same: no topic is `mastered`, and every returned topic that is neither failed nor a prerequisite of a failed one is `unassessed`.
+  - Before 0.10.0, those topics had the state `mastered` in the answer to a call without the parameter. A client that relied on it can show `unassessed` as `mastered` for these calls, or send the topics it knows in `mastered`.
   - `mastered` travels in the URL, so it shares the [header size limit](configuration.md#header-size-limits) with the request line and headers. With 25-character ASCII names without spaces, plain commas and a short token, about 300 fit on `fiber` (or `net-http` over HTTP/2) and about 460 on `net-http` over HTTP/1.1. Each letter outside ASCII takes six bytes or more once percent-encoded.
   - Only mastered topics that are in the returned graph change the answer, so you can leave out the others. For longer lists, use `HTTP_LISTENER=net-http` over HTTP/1.1, up to the number above, or the MCP tool `get_cognitive_graph`.
 - **`target_topic`** (query, optional): At most one occurrence is allowed, including empty occurrences; repeated parameters return HTTP 400 `validation_error` (`target_topic must not be repeated`).
@@ -569,7 +569,7 @@ Inherits all-endpoint and protected `/api/v1/*` [Common Responses](#common-respo
 #### Example
 
 ```sh
-curl -i "http://localhost:8080/api/v1/tutor/student/student-42/cognitive-graph?topics=Recursion&target_topic=Recursion&mastered=" \
+curl -i "http://localhost:8080/api/v1/tutor/student/student-42/cognitive-graph?topics=Recursion&target_topic=Recursion" \
   -H "X-Internal-Token: $AXIOM_INTERNAL_TOKEN"
 ```
 

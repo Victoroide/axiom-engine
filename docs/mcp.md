@@ -249,7 +249,7 @@ Computes a depth-1 concept neighborhood around failed topics, classifying concep
 
 - **Parameters**:
   - `topics` (array of strings, required): Concept names to assess.
-  - `mastered` (array of strings, optional): Topics the learner has mastered, with the same canonical matching, limit, and overlap validation as the HTTP route. Send `[]` if you know of none: topics without evidence are then `unassessed`. Without this list, every returned topic that is neither failed nor a prerequisite of a failed one gets the state `mastered`, which is a guess, not evidence.
+  - `mastered` (array of strings, optional): Topics the learner has mastered, with the same canonical matching, limit, and overlap validation as the HTTP route. Only these topics get the state `mastered`; every other returned topic that is neither failed nor a prerequisite of a failed one is `unassessed`, with or without this list. Before 0.10.0 they were `mastered` when the list was left out.
   - `target_topic` (string, optional): Focus concept within `topics` to center the depth-1 subgraph around.
 - **Output**: Structured JSON object containing `nodes` (`id`, `label`, `cognitive_state`) and `edges` (`source`, `target`, `relation`).
 

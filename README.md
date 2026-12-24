@@ -277,10 +277,10 @@ Response:
 
 ### Cognitive Shadow Graph
 
-Inspect concept mastery and prerequisite states for a learner. An empty `mastered` says that no mastered topic is known:
+Inspect concept mastery and prerequisite states for a learner. A topic is `mastered` only if you list it in `mastered`; one with no evidence is `unassessed`:
 
 ```sh
-curl -i "http://localhost:8080/api/v1/tutor/student/student-42/cognitive-graph?topics=Polymorphism,Recursion&mastered=" \
+curl -i "http://localhost:8080/api/v1/tutor/student/student-42/cognitive-graph?topics=Polymorphism,Recursion" \
   -H "X-Internal-Token: $AXIOM_INTERNAL_TOKEN"
 ```
 

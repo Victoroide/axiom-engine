@@ -6,6 +6,16 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+**Upgrade considerations:**
+
+- **Cognitive graph without `mastered`:** Act if your own code reads `cognitive_state` from `GET /api/v1/tutor/student/{student_id}/cognitive-graph` or `get_cognitive_graph` and does not send `mastered`. A topic that is neither failed nor a prerequisite of a failed topic is now `unassessed` instead of `mastered`. Handle `unassessed`, for example in a color map, a count, a filter or a test, or send the topics that the learner has mastered. To keep the old picture, show `unassessed` as `mastered` for these calls only. Nothing changes for a call with a list, even an empty one. `unassessed` has been in the OpenAPI description since 0.1.0.
+  - Several replicas: until all of them run this version, the same call can get either state.
+  - MCP tool list: `get_cognitive_graph` has a new description and a new text for `mastered`. A contract test that compares the whole `tools/list` needs the new list, and a client that asks before it accepts changed tools can ask again.
+
+### Changed
+
+- Without the list `mastered`, the cognitive graph route and `get_cognitive_graph` now give a topic with no evidence the state `unassessed`, as they do with an empty list. Before, it was `mastered`, although nobody assessed it. The `[]` that 0.9.0 asked for still works, but is no longer needed. See [`get_cognitive_graph`](docs/mcp.md#get_cognitive_graph).
+
 ## [0.9.2] - 2026-12-23
 
 **Upgrade considerations:**
