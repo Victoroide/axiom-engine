@@ -241,7 +241,7 @@ Generates a prerequisite-ordered study plan for a learner from failed topics.
   - `vark_profile` (string, optional): Form of the links (`visual`, `auditory`, `read_write`, or `kinesthetic`). Leave it out if the user has no preference; links of every type are then allowed. `null` also means none. See [Validation rules](api.md#validation-rules) for what the field does not do.
   - `student_id` (string, optional): Learner identifier.
   - `course_id` (string, optional): Course identifier.
-- **Output**: Structured JSON object containing `student_id`, `course_id`, `items` (ordered study items with explanation and learning resources), and `_meta` execution metadata.
+- **Output**: Structured JSON object containing `student_id`, `course_id`, `items` (ordered study items with explanation and learning resources), and `_meta` execution metadata. `explanation_source` and `resources_source` in each item say what a language model wrote and which links the operator approved (see [Response contract](api.md#response-contract)).
 
 The tool checks the [curriculum prompt budget](configuration.md#curriculum-prompt-budget) for all topics before dispatch. Set `PRESERVE_DISPLAY_JOINS=true` in the server environment to preserve contextual joiners and apply grapheme-safe truncation to resource titles and explanations (see [Response contract](api.md#response-contract)).
 
