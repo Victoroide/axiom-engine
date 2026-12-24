@@ -123,7 +123,7 @@ sequenceDiagram
 
 ### Pipeline Execution Stages
 
-1. **Request binding and validation**: The handler decodes the JSON body, and `internal/service/validation.go` applies the [validation rules](api.md#validation-rules). They cover the topic counts against `MAX_FAILED_TOPICS` and `MAX_MASTERED_TOPICS`, the `vark_profile` values (`visual`, `auditory`, `read_write`, `kinesthetic`) and the identifier format. A topic in both `failed_topics` and `mastered_topics` rejects the request with HTTP 400 `validation_error`.
+1. **Request binding and validation**: The handler decodes the JSON body, and `internal/service/validation.go` applies the [validation rules](api.md#validation-rules). They cover the topic counts against `MAX_FAILED_TOPICS` and `MAX_MASTERED_TOPICS`, the optional `vark_profile` (`visual`, `auditory`, `read_write`, `kinesthetic`) and the identifier format. A topic in both `failed_topics` and `mastered_topics` rejects the request with HTTP 400 `validation_error`.
 2. **Topic existence verification**: The service checks every topic in `failed_topics` and `mastered_topics` against the in-memory graph (`internal/service/validation.go`). If a topic is absent, execution stops and the response is HTTP 422 `validation_error` with the list of unknown topics.
 3. **Curriculum preparation**: The service extracts one depth-two bidirectional neighborhood for all failed topics, including edges that touch depth-two nodes. It computes each topic's full prerequisite chain in post-order and removes mastered entries from the order sent upstream. Before it starts any call, it checks the [curriculum prompt budget](configuration.md#curriculum-prompt-budget) across all prepared topic inputs.
 4. **Parallel topic fan-out**: An `errgroup.Group` starts one goroutine for each failed topic, at most `LLM_MAX_CONCURRENCY` at once (`internal/service/reasoning.go`). Until the [circuit breaker](#circuit-breaker-settings) is closed, the topics run one after the other instead. Each topic runs these steps in order:
@@ -176,7 +176,7 @@ Upstream model inference isolates learner identity from prompt construction. Whe
 - `graph_context`: the shared neighborhood triples (`GraphTuple[]`) around all failed topics.
 - `target_topic`: the failed concept being evaluated.
 - `prerequisite_order`: the topological prerequisite order from the knowledge graph, without mastered concepts.
-- `vark_profile`: the requested VARK learning style (`visual`, `auditory`, `read_write`, or `kinesthetic`).
+- `vark_profile`: the requested form of the links (`visual`, `auditory`, `read_write`, or `kinesthetic`), empty if the request has none. The prompt then lists all twelve resource types.
 
 `TopicRequest` excludes the learner identifiers `student_id` and `course_id`, and BAML `GenerateTopicPlan` returns only `items`. Response construction takes both identifiers from the incoming HTTP request payload, so upstream responses need neither. Omitting them upstream prevents schema validation parsing failures and HTTP 502 `bad_gateway` responses when an upstream response lacks identifier fields.
 

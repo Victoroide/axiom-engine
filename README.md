@@ -25,7 +25,7 @@ Where to start:
 
 - **Knowledge-graph reasoning**: prerequisite chains (depth-first search) and local subgraphs (breadth-first search) over an immutable in-memory graph.
 - **Configurable model providers**: `aws-bedrock` (default), `openai`, `anthropic`, `google-ai`, `ollama` or `openai-generic`, called through BAML. See [model provider settings](docs/configuration.md#model-provider-settings).
-- **VARK-aligned resources**: study recommendations for visual, auditory, read-write or kinesthetic learners.
+- **Links in the form a learner prefers**: optionally videos, audio, texts or exercises.
 - **Bounded fan-out**: parallel per-topic model calls, bounded per request and by a process-wide concurrency limit, behind a circuit breaker.
 - **Plan streaming**: concept progress and the completed plan over SSE. A failed write to the client cancels the request.
 - **Idempotent plans**: a repeated request with the same `Idempotency-Key` header replays the stored response without repeating model inference.

@@ -256,11 +256,11 @@ Set `AXIOM_TENANT_QUOTA_ENABLED=true` with `AXIOM_AUTH_MODE=verified` and a work
 
 ## Curriculum prompt budget
 
-JSON, SSE and MCP use the configured provider's inclusive limits. Each topic includes the shared neighborhood, target, learning style and full prerequisite order after mastery filtering.
+JSON, SSE and MCP use the configured provider's inclusive limits. Each topic includes the shared neighborhood, target, learning style if the request has one, and full prerequisite order after mastery filtering.
 
 - Accounting includes UTF-8 bytes, JSON escaping, graph lines, numbered prerequisite lines and a 3,072-byte allowance for instructions, the output schema and chat framing.
 - The general defaults are 16,384 accounted bytes per topic (`LLM_MAX_TOPIC_INPUT_BYTES`, lower for Ollama as described below) and 131,072 accounted bytes per request (`LLM_MAX_REQUEST_INPUT_BYTES`), for up to ten unique failed topics by default. The request limit applies even when each topic fits individually.
-- The smallest valid input uses 3,094 accounted bytes for one edge, a one-byte target and the `visual` learning style. Both HTTP and MCP reject lower caps at startup.
+- The smallest valid input uses 3,094 accounted bytes for one edge, a one-byte target and the `visual` learning style. Both HTTP and MCP reject lower caps at startup. An input without a learning style uses fewer bytes; the lowest cap is the same.
 - Requests that exceed a limit return `curriculum_context_too_large` before dispatch, with the graph and prerequisite orders kept intact for accepted requests.
 - For Ollama, the effective per-topic ceiling is 3,072 bytes plus the provisioned context in tokens minus 640 tokens for fixed text and framing and `LLM_MAX_OUTPUT_TOKENS` for the reply. Startup rejects topic caps above the calculated ceiling.
 - At 4,096 context tokens, the default per-topic cap is 4,480 bytes and ten topics can account for up to 44,800 bytes together. With `LLM_MAX_OUTPUT_TOKENS=3000` the cap is 3,528 bytes.

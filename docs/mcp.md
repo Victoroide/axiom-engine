@@ -233,12 +233,12 @@ A later version can add fields to a result. Ignore fields you do not know.
 
 ### `generate_study_plan`
 
-Generates a prerequisite-ordered study plan for a learner from failed topics and a learning modality.
+Generates a prerequisite-ordered study plan for a learner from failed topics.
 
 - **Parameters**:
   - `failed_topics` (array of strings, required): Concepts requiring remediation, matched canonically against the knowledge graph and bounded by `MAX_FAILED_TOPICS`.
   - `mastered_topics` (array of strings, optional): Known concepts, canonically resolved and deduplicated within `MAX_MASTERED_TOPICS`; must not overlap failed topics. Known prerequisites are excluded from generated study items while prerequisite chains remain complete.
-  - `vark_profile` (string, required): Learning modality (`visual`, `auditory`, `read_write`, or `kinesthetic`).
+  - `vark_profile` (string, optional): Form of the links (`visual`, `auditory`, `read_write`, or `kinesthetic`). Leave it out if the user has no preference; links of every type are then allowed. `null` also means none. See [Validation rules](api.md#validation-rules) for what the field does not do.
   - `student_id` (string, optional): Learner identifier.
   - `course_id` (string, optional): Course identifier.
 - **Output**: Structured JSON object containing `student_id`, `course_id`, `items` (ordered study items with explanation and learning resources), and `_meta` execution metadata.
@@ -263,7 +263,7 @@ Lists the topics a learner can study now: topics that are not mastered and whose
   - `mastered_topics` (array of strings, optional): Known concepts, canonically resolved and deduplicated within `MAX_MASTERED_TOPICS`. A mastered topic does not make its prerequisites mastered.
   - `target_topics` (array of strings, optional): Goals, within `MAX_FAILED_TOPICS`. Only the targets that are not mastered and their prerequisites are searched. Omit it to search the whole curriculum.
   - `limit` (integer, optional): Number of topics to return, with the range and default of the `limit` field in the [API reference](api.md#post-apiv1topicsnext).
-  - `vark_profile` (string, optional): Learning style that selects the approved links (`visual`, `auditory`, `read_write`, or `kinesthetic`). It does not change the topics.
+  - `vark_profile` (string, optional): Learning style that selects the approved links (`visual`, `auditory`, `read_write`, or `kinesthetic`). It does not change the topics. `null` means none.
 - **Output**: Structured JSON object containing `topics` (objects with `name`, `prerequisites`, `dependents`, and, for a topic with [approved links](knowledge-graph.md#approved-links), `resources`) and `total`, the number of matches before `limit` applies. Every list is `[]` when empty.
 
 With `Variables` mastered and `limit` 2, the tool arguments and the `structuredContent` of the result are:
@@ -340,7 +340,7 @@ A failed tool call returns `isError: true` and one text content entry with this 
 
 An error has no `structuredContent`, because that would have to match the output schema of the tool. Read the error from the text.
 
-If the arguments do not match the input schema, `details` names the wrong argument, for example `invalid tool arguments: required: missing properties: ["vark_profile"]`. This text can repeat a value that the client sent. The reason is cut after 300 characters, and control characters are replaced with spaces.
+If the arguments do not match the input schema, `details` names the wrong argument, for example `invalid tool arguments: required: missing properties: ["failed_topics"]`. This text can repeat a value that the client sent. The reason is cut after 300 characters, and control characters are replaced with spaces.
 
 Tool errors carry no `Retry-After` value. Error codes and causes match the HTTP API (see [Error codes and HTTP statuses](api.md#error-codes-and-http-statuses)), with these MCP-specific details:
 - `validation_error`: Also covers arguments that do not match the input schema, unsupported VARK profiles, unknown curriculum concepts, and exceeded topic limits.
