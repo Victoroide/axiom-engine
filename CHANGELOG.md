@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- With `SWAGGER_ENABLED=true`, all requests for a file of the API reference page share one copy of it in memory. Before, the service copied the file for each request. The answers are the same.
+
 ## [0.9.1] - 2026-12-23
 
 **Upgrade considerations:**
