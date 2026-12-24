@@ -115,6 +115,33 @@ func TestValidateGraphShowsApprovedLinks(t *testing.T) {
 	}
 }
 
+func TestValidateGraphShowsApprovedExplanations(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "graph.json")
+	validate := func(entries string) (string, error) {
+		if err := os.WriteFile(path, []byte("[\n"+`{"subject":"Recursion","relation":"depends_on","object":"Functions"}`+entries+"\n]"), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		var out bytes.Buffer
+		err := run([]string{"validate-graph", path}, &out)
+		return out.String(), err
+	}
+	const start = `{"concepts":2,"relations":{"depends_on":1,"is_a":0},"roots":["Functions"],"longest_chain":["Functions","Recursion"],`
+	for entries, want := range map[string]string{
+		"": start + `"warnings":[]}`,
+		`,{"topic":"Recursion","explanation":"E"}`: start + `"approved_explanations":{"topics":1,"topics_without":["Functions"]},"warnings":[]}`,
+		`,{"topic":"Recursion","explanation":"E","resources":[{"title":"T","url":"https://example.com","resource_type":"lab"}]},{"topic":"Functions","explanation":"E"}`: start +
+			`"approved_links":{"topics":1,"links":1,"topics_without":["Functions"]},"approved_explanations":{"topics":2,"topics_without":[]},"warnings":[]}`,
+	} {
+		if got, err := validate(entries); err != nil || got != want+"\n" {
+			t.Errorf("error %v, output\n%s want\n%s", err, got, want)
+		}
+	}
+	const wrong = "entry 1 at line 3 explanation contains a control character"
+	if got, err := validate(",\n" + `{"topic":"Recursion","explanation":"hunter2\nhunter2"}`); err == nil || err.Error() != wrong || got != "" {
+		t.Errorf("error %v, output %s, want %s", err, got, wrong)
+	}
+}
+
 func TestValidateGraphNamesLine(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "graph.json")
 	if err := os.WriteFile(path, []byte("[\n  {\"subject\":\"A\",\"relation\":\"depends_on\",\"object\":\"B\"},\n\n  {\"subject\":\"B\",\"relation\":\" \",\"object\":\"C\"}\n]\n"), 0o600); err != nil {

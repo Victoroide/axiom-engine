@@ -80,7 +80,7 @@ func decode(r io.Reader, checkCanceled func() error) (*InMemoryGraph, error) {
 	seen := make(map[domain.GraphTuple]bool)
 	var tuple domain.GraphTuple
 	var keys jsontext.Decoder
-	var entries []linkEntry
+	var entries []topicEntry
 	for i := 0; dec.More(); i++ {
 		if checkCanceled != nil {
 			if err := checkCanceled(); err != nil {
@@ -98,8 +98,8 @@ func decode(r io.Reader, checkCanceled func() error) (*InMemoryGraph, error) {
 			object = read.Bytes()[start:end]
 		}
 		keysErr := checkTupleKeys(&keys, object)
-		if errors.Is(keysErr, errLinkEntry) {
-			entry, err := decodeLinkEntry(object)
+		if errors.Is(keysErr, errTopicEntry) {
+			entry, err := decodeTopicEntry(object)
 			if err != nil {
 				return nil, fmt.Errorf("entry %d at line %d %w", i, lineAt(read.Bytes(), start), err)
 			}
@@ -151,19 +151,19 @@ func decode(r io.Reader, checkCanceled func() error) (*InMemoryGraph, error) {
 	if len(cycle) > 0 {
 		return nil, fmt.Errorf("graph contains a prerequisite cycle: %s", cycleSummary(cycle))
 	}
-	if err := g.setLinks(entries, read.Bytes()); err != nil {
+	if err := g.setApproved(entries, read.Bytes()); err != nil {
 		return nil, err
 	}
 	return g, nil
 }
 
-// errLinkEntry marks an object whose first key is one of a linkEntry.
-var errLinkEntry = errors.New("lists approved links")
+// errTopicEntry marks an object whose first key is one of a topicEntry.
+var errTopicEntry = errors.New("is an entry for a topic")
 
 // checkTupleKeys refuses an object with a key other than the three of a tuple,
 // or with one of them twice. encoding/json ignores the case of a key and keeps
 // the last of two values, which would silently drop a prerequisite. The first
-// key decides whether the object is a tuple; errLinkEntry says that it is not.
+// key decides whether the object is a tuple; errTopicEntry says that it is not.
 func checkTupleKeys(dec *jsontext.Decoder, object []byte) error {
 	if len(object) == 0 {
 		return nil
@@ -179,8 +179,8 @@ func checkTupleKeys(dec *jsontext.Decoder, object []byte) error {
 			return err
 		}
 		key := token.String()
-		if len(seen) == 0 && (key == "topic" || key == "resources") {
-			return errLinkEntry
+		if len(seen) == 0 && (key == "topic" || key == "resources" || key == "explanation") {
+			return errTopicEntry
 		}
 		if key != "subject" && key != "relation" && key != "object" {
 			return fmt.Errorf("has an unknown key %.64q", key)

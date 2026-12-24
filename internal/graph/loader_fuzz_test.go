@@ -40,6 +40,11 @@ func FuzzDecode(f *testing.F) {
 	f.Add([]byte(linkFile(entry("Recursion", goodLink), entry("Recursion", goodLink))))
 	f.Add([]byte(linkFile(`{"resources":[` + goodLink + `],"t\u006fpic":"Recursion"}`)))
 	f.Add([]byte(linkFile(entry("Recursion", strings.Replace(goodLink, "/a", "/a\xff", 1)))))
+	f.Add([]byte(linkFile(textEntry("recursion", " می\u200cخواهم  <b> & \"c\" "), textEntry("Merge Sort", goodText, goodLink))))
+	f.Add([]byte(linkFile(textEntry("Recursion", "a\nb"), textEntry("Merge Sort", "a\u2028b"))))
+	f.Add([]byte(linkFile(`{"explanation":"a","topic":"Recursion","resources":null}`)))
+	f.Add([]byte(linkFile(`{"explanation":null,"topic":"Recursion","resources":[` + goodLink + `]}`)))
+	f.Add([]byte(linkFile("{\"topic\":\"Recursion\",\"explanation\":\"a\xff\"}")))
 	f.Add([]byte(`[{"subject":"A", n0`))
 	f.Add([]byte("[{\"subject\":\"A\",\n\"relation\":\"is_a\",\n\"object\":\"B\"},\n\n"))
 	f.Add([]byte("\ufeff[]"))
@@ -52,10 +57,10 @@ func FuzzDecode(f *testing.F) {
 			}
 			return
 		}
-		if nextErr != nil || !slices.Equal(g.All(), again.All()) || !maps.EqualFunc(g.links, again.links, slices.Equal) {
-			t.Fatalf("tuple order, links or acceptance changed with read size: %v", nextErr)
+		if nextErr != nil || !slices.Equal(g.All(), again.All()) || !maps.EqualFunc(g.links, again.links, slices.Equal) || !maps.Equal(g.explanations, again.explanations) {
+			t.Fatalf("tuple order, links, explanations or acceptance changed with read size: %v", nextErr)
 		}
-		data = checkFuzzedLinks(t, g, data)
+		data = checkFuzzedEntries(t, g, data)
 
 		// Check the accepted tuple sequence against a whole-array decode that
 		// refuses trailing data, repeated keys and keys in another case.
@@ -128,29 +133,41 @@ func FuzzDecode(f *testing.F) {
 	})
 }
 
-// checkFuzzedLinks compares the links of g with a second reading of the accepted
-// file, and returns the file without its link entries.
-func checkFuzzedLinks(t *testing.T, g *InMemoryGraph, data []byte) []byte {
+// checkFuzzedEntries compares the links and explanations of g with a second reading
+// of the accepted file, and returns the file without the entries that hold them.
+func checkFuzzedEntries(t *testing.T, g *InMemoryGraph, data []byte) []byte {
 	t.Helper()
 	var objects, tuples []jsontext.Value
 	if err := jsonv2.Unmarshal(data, &objects, jsontext.AllowInvalidUTF8(true)); err != nil {
 		t.Fatalf("accepted invalid array: %v", err)
 	}
-	topics := 0
+	linked, explained := 0, 0
 	for _, object := range objects {
 		var entry struct {
-			Topic     *string           `json:"topic"`
-			Resources []domain.Resource `json:"resources"`
+			Topic       *string           `json:"topic"`
+			Explanation *string           `json:"explanation"`
+			Resources   []domain.Resource `json:"resources"`
 		}
 		if err := jsonv2.Unmarshal(object, &entry, jsonv2.RejectUnknownMembers(true), jsontext.AllowInvalidUTF8(true)); err != nil || entry.Topic == nil {
 			tuples = append(tuples, object)
 			continue
 		}
-		topics++
 		name, ok := g.Resolve(*entry.Topic)
-		links := g.ApprovedLinks(name)
-		if !ok || len(links) == 0 || len(links) != len(entry.Resources) {
+		links, text := g.ApprovedLinks(name), g.ApprovedExplanation(name)
+		if !ok || len(links) == 0 && text == "" || len(links) != len(entry.Resources) {
 			t.Fatalf("topic %q has the links %v, the file has %v", *entry.Topic, links, entry.Resources)
+		}
+		if len(links) > 0 {
+			linked++
+		}
+		if entry.Explanation != nil {
+			explained++
+			invalid := func(r rune) bool {
+				return r == utf8.RuneError || unicode.In(r, unicode.Cc, unicode.Cf, unicode.Zl, unicode.Zp) && r != '\u200c' && r != '\u200d'
+			}
+			if text != strings.TrimSpace(*entry.Explanation) || text == "" || utf8.RuneCountInString(text) > 1000 || strings.ContainsFunc(text, invalid) {
+				t.Fatalf("explanation %q became %q", *entry.Explanation, text)
+			}
 		}
 		for i, link := range links {
 			given := entry.Resources[i]
@@ -166,8 +183,8 @@ func checkFuzzedLinks(t *testing.T, g *InMemoryGraph, data []byte) []byte {
 			}
 		}
 	}
-	if topics != len(g.links) {
-		t.Fatalf("%d topics have links, the file has %d entries", len(g.links), topics)
+	if linked != len(g.links) || explained != len(g.explanations) {
+		t.Fatalf("%d topics have links and %d an explanation, the file has %d and %d", len(g.links), len(g.explanations), linked, explained)
 	}
 	rest, err := jsonv2.Marshal(tuples, jsontext.AllowInvalidUTF8(true))
 	if err != nil {

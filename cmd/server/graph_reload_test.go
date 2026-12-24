@@ -130,9 +130,12 @@ func TestGraphReloadKeepsLastGood(t *testing.T) {
 	}
 }
 
-func TestGraphReloadChangesApprovedLinks(t *testing.T) {
+func TestGraphReloadChangesWhatIsApproved(t *testing.T) {
+	approved := func(url, text string) string {
+		return strings.Replace(linkedCurriculum(url), `"resources"`, `"explanation":"`+text+`","resources"`, 1)
+	}
 	path := filepath.Join(t.TempDir(), "graph.json")
-	oldRevision := replaceCurriculum(t, path, linkedCurriculum("https://example.com/old"))
+	oldRevision := replaceCurriculum(t, path, approved("https://example.com/old", "old"))
 	cfg := config.Config{GraphFile: path, GraphReloadEnabled: true}
 	curriculum, err := loadServingCurriculum(cfg)
 	if err != nil {
@@ -150,17 +153,21 @@ func TestGraphReloadChangesApprovedLinks(t *testing.T) {
 	check := func(outcome, revision, want string, published, failed int) {
 		t.Helper()
 		assertGraphReloadLog(t, logs, outcome, revision, published, failed)
-		if links := curriculum.Current().Graph().ApprovedLinks("Recursion"); len(links) != 1 || links[0].URL != want {
-			t.Fatalf("after %s the links are %v, want %s", outcome, links, want)
+		g := curriculum.Current().Graph()
+		if links := g.ApprovedLinks("Recursion"); len(links) != 1 || links[0].URL != "https://example.com/"+want || g.ApprovedExplanation("Recursion") != want {
+			t.Fatalf("after %s the links are %v and the explanation is %q, want %s", outcome, links, g.ApprovedExplanation("Recursion"), want)
 		}
 	}
-	check("loaded", oldRevision, "https://example.com/old", 0, 0)
-	newRevision := replaceCurriculum(t, path, linkedCurriculum("https://example.com/new"))
+	check("loaded", oldRevision, "old", 0, 0)
+	newRevision := replaceCurriculum(t, path, approved("https://example.com/new", "new"))
 	r.signals <- syscall.SIGHUP
-	check("published", newRevision, "https://example.com/new", 1, 0)
+	check("published", newRevision, "new", 1, 0)
 	replaceCurriculum(t, path, linkedCurriculum("ftp://example.com/bad"))
 	r.signals <- syscall.SIGHUP
-	check("failed", newRevision, "https://example.com/new", 1, 1)
+	check("failed", newRevision, "new", 1, 1)
+	replaceCurriculum(t, path, approved("https://example.com/bad", " "))
+	r.signals <- syscall.SIGHUP
+	check("failed", newRevision, "new", 1, 2)
 }
 
 func TestGraphReloadCoalescesAndCancels(t *testing.T) {
