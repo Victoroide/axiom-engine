@@ -523,8 +523,8 @@ Temporary files, fixtures, and containers clean up on exit or failure. Every fai
 [Release archives](deployment.md#release-archives) lists the files of an archive. `tools/third-party-licenses` writes `THIRD_PARTY_LICENSES` from the module list of the built binary and the module cache, for the archives and for the image, and stops for a module without a license file that it recognizes.
 
 - `make release-archive`: builds the service, verifies the native library, and creates a deterministic `.tar.gz` archive (requires GNU tar; `brew install gnu-tar` on macOS).
-- `make release-archive-smoke`: clears inherited internal tokens and `BAML_LOG`, launches the server, checks `/livez` via `./axiom-server-launch healthcheck`, and asserts exit 0 on `SIGTERM`.
-- `make release-archive-test`: verifies default members/modes, repeatable packaging, offline launch (including paths with spaces), native log privacy on success/failure, rejected log levels, stdio framing, argument/signal forwarding, and invalid version, non-numeric timestamp, and missing library failures.
+- `make release-archive-smoke`: clears inherited internal tokens, `BAML_LOG`, `HOME` and the two `BAML_LIBRARY_*` settings, so the launcher must find the library beside it, launches the server, checks `/livez` via `./axiom-server-launch healthcheck`, and asserts exit 0 on `SIGTERM`.
+- `make release-archive-test`: verifies default members/modes, repeatable packaging, offline launch (including paths with spaces), the library lookup of the launcher (beside it, a set path, two files, none, with and without `HOME`), native log privacy on success/failure, rejected log levels, stdio framing, argument/signal forwarding, and invalid version, non-numeric timestamp, and missing library failures.
   - Also builds the opt-in diagnostic archive (`0755` binary verifying the bundled library and rejecting a one-byte change) and validates the optional native inventory against the archive digest, shipped library, and pinned CycloneDX schema.
 - `CGO_ENABLED=0 go test ./cmd/axiom-baml-check`: runs diagnostic unit tests across all release platform fixtures.
 

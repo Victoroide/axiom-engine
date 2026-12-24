@@ -194,8 +194,8 @@ These settings apply when `LLM_PROVIDER=aws-bedrock` and are ignored for other p
 | Variable | Default | Meaning and bounds |
 |---|---|---|
 | `BAML_INTERNAL_LOG` | `off` in the archive launcher | Native Rust log filter, for example `off`, `debug` or `trace`. See [Native logging](#native-logging). |
-| `BAML_LIBRARY_DISABLE_DOWNLOAD` | `false` (`true` in the container) | `true` prevents the BAML runtime from downloading shared libraries from the internet at runtime. Set in `Dockerfile`. |
-| `BAML_LIBRARY_PATH` | `""` (`/app/libbaml_cffi.so` in the container) | File path to the compiled BAML CFFI engine library. Set in `Dockerfile`. |
+| `BAML_LIBRARY_DISABLE_DOWNLOAD` | `false` (`true` in the container and in the archive launcher when it finds the library) | `true` prevents the BAML runtime from downloading shared libraries from the internet at runtime. |
+| `BAML_LIBRARY_PATH` | `""` (`/app/libbaml_cffi.so` in the container, the library beside the archive launcher) | File path to the compiled BAML CFFI engine library. See [Run an archive](deployment.md#run-an-archive). |
 | `BAML_LOG` | `off` in the archive launcher, container, Compose, and Make | Native BAML log level. See [Native logging](#native-logging). |
 | `BAML_TRACE_FILE`, `BOUNDARY_API_KEY`, `BOUNDARY_SECRET` | unset in the archive launcher | Native trace file path or native tracing credentials. See [Native logging](#native-logging). |
 
