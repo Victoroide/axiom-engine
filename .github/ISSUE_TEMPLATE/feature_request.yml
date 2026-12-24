@@ -1,6 +1,7 @@
 name: Feature request
 description: Propose a focused service improvement.
 title: "feat: "
+assignees: [Victoroide]
 body:
   - type: textarea
     id: problem

@@ -725,7 +725,7 @@ Runs on push to `main`, weekly schedule (`43 7 * * 1` / Monday 07:43 UTC), and `
 
 ### `security-scan.yml`
 
-Runs daily (`17 6 * * *` / 06:17 UTC) and on `workflow_dispatch` with top-level `contents: read` permissions.
+Runs daily (`17 6 * * *` / 06:17 UTC) and on `workflow_dispatch` with top-level `contents: read` permissions. Every job asks for its own permissions.
 
 - **`fuzz`**: runs one matrix job per fuzz target (`fail-fast: false`, `contents: read`, 30-minute timeout), each on its own runner in parallel, executing `go test <package> -run='^$' -fuzz='^<target>$' -fuzztime=4m` (the four-minute budget covers worker startup, seed replay, and mutation).
 
@@ -741,8 +741,17 @@ A failing fuzz target does not cancel the others, and the workflow fails if any 
 
 The matrix must list the same commands as `make -n fuzz`; `go test ./test/workflows` fails on drift and checks job permissions, checkout and action pins, and that a failing fuzz command leaves its reproducer under the uploaded path. Local `make fuzz` still runs sequentially; this job runs only on scheduled and manual dispatches and is not a required PR check.
 
-Vulnerability scanning jobs (each adds `security-events: write` for SARIF uploads):
+Vulnerability scanning jobs (the first three add `security-events: write` for SARIF uploads):
 
 - **`dependencies`**: sets up Go, runs `make vuln VULN_FLAGS="-show verbose"` (lists module advisories and fails on reachable vulnerabilities), then runs `make --silent vuln VULN_FLAGS="-format sarif"` (always exits 0) and uploads SARIF under `go-dependencies`, even when the text scan fails.
 - **`tools`**: sets up Go from `tools/go.mod`, runs `go -C tools tool govulncheck -scan package -show verbose tool ./...` (lists module advisories and fails when a pinned tool or tools package imports a vulnerable package), and uploads SARIF under `go-tools` attributed to `tools/go.mod`, even after failure.
 - **`image`**: builds the `runtime` target, scans for fixable high and critical vulnerabilities via Anchore Grype (`anchore/scan-action`), and uploads SARIF under `runtime-image` even when the threshold fails.
+- **`published-image`**: scans `ghcr.io/victoroide/axiom-engine:latest`, the image that users run, with the same action and limits as `image` (fixable high and critical findings), without uploading results. A red result means that users need a patch release, also when `main` is already repaired.
+
+The last job, **`report`**, makes a red night visible, because GitHub only sends a mail that is easy to miss:
+
+- If a job failed on `main`, it opens an issue with the label `nightly-scan`, the names of the failed jobs and the link to the run. While one is open, it opens no second one.
+- If all jobs passed, it closes the issue. A canceled job changes nothing.
+- To test a change of this job, start the workflow by hand on `main`.
+
+The three issue forms in `.github/ISSUE_TEMPLATE` assign new issues to the owner.

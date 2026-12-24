@@ -36,6 +36,9 @@ var allowedConditions = map[string]string{
 
 	"pr-title.yml/title/Check header length": "${{ github.event.pull_request.user.login != 'dependabot[bot]' || github.event.pull_request.user.type != 'Bot' }}",
 
+	// The report job reads the other jobs and skips only a canceled run, a fork or a branch.
+	"security-scan.yml/report": "${{ !cancelled() && github.repository == 'Victoroide/axiom-engine' && github.ref == 'refs/heads/main' }}", //nolint:misspell // GitHub spells the function so.
+
 	"release.yml/verify/Smoke the default runtime image before inventory builds": "steps.release.outputs.native-inventory != 'false'",
 
 	"release.yml/checksums/actions/checkout":                                hasInventory,
@@ -153,6 +156,8 @@ func TestChecksKeepTheirThresholds(t *testing.T) {
 		{"dependency-review.yml", "review", "actions/dependency-review-action@", "fail-on-severity", "moderate"},
 		{"security-scan.yml", "image", "anchore/scan-action@", "severity-cutoff", "high"},
 		{"security-scan.yml", "image", "anchore/scan-action@", "image", "axiom-security"},
+		{"security-scan.yml", "published-image", "anchore/scan-action@", "severity-cutoff", "high"},
+		{"security-scan.yml", "published-image", "anchore/scan-action@", "image", "ghcr.io/victoroide/axiom-engine:latest"},
 	} {
 		steps := loadWorkflow(t, tc.file).Jobs[tc.job].steps(tc.action)
 		if len(steps) != 1 || steps[0].with(tc.key) != tc.want {
@@ -162,6 +167,10 @@ func TestChecksKeepTheirThresholds(t *testing.T) {
 	scan := loadWorkflow(t, "security-scan.yml").Jobs["image"].steps("anchore/scan-action@")
 	if len(scan) == 1 && scan[0].with("fail-build") != "" && scan[0].with("fail-build") != "true" {
 		t.Error("security-scan.yml image: the scan must fail on a finding")
+	}
+	published := loadWorkflow(t, "security-scan.yml").Jobs["published-image"].steps("anchore/scan-action@")
+	if len(published) == 1 && published[0].with("fail-build") != "" && published[0].with("fail-build") != "true" {
+		t.Error("security-scan.yml published-image: the scan must fail on a finding")
 	}
 
 	title := loadWorkflow(t, "pr-title.yml").Jobs["title"].steps("amannn/action-semantic-pull-request@")

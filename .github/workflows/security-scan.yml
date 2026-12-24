@@ -137,3 +137,45 @@ jobs:
         with:
           sarif_file: ${{ steps.scan.outputs.sarif }}
           category: runtime-image
+  published-image:
+    name: Scan published image
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Scan published image
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: ghcr.io/victoroide/axiom-engine:latest
+          output-format: table
+          severity-cutoff: high
+          only-fixed: true
+  report:
+    name: Report scan result
+    needs: [fuzz, dependencies, tools, image, published-image]
+    if: ${{ !cancelled() && github.repository == 'Victoroide/axiom-engine' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      issues: write
+    steps:
+      - name: Open or close the scan issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          RESULTS: ${{ toJSON(needs) }}
+        run: |
+          failed=$(jq -r 'to_entries[] | select(.value.result == "failure") | "- `\(.key)`"' <<< "$RESULTS")
+          open=$(gh issue list --label nightly-scan --state open --json number --jq '.[].number')
+          if [ -n "$failed" ] && [ -z "$open" ]; then
+            gh label create nightly-scan --force --color B60205 --description "The nightly security scan failed"
+            gh issue create --title "Nightly security scan failed" --label nightly-scan --assignee Victoroide --body "Failed jobs of $RUN_URL:
+
+          $failed
+
+          If \`published-image\` failed, users run an image with a known hole and need a patch release, also when \`main\` is already repaired. This issue closes itself after a scan that passes."
+          elif [ -n "$open" ] && jq -e 'all(.[]; .result == "success")' <<< "$RESULTS" > /dev/null; then
+            for number in $open; do gh issue close "$number" --comment "The scan passed: $RUN_URL"; done
+          fi

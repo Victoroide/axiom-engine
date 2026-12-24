@@ -1,6 +1,7 @@
 name: Bug report
 description: Report unexpected service behavior.
 title: "fix: "
+assignees: [Victoroide]
 body:
   - type: textarea
     id: problem

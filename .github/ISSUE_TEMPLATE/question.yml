@@ -2,6 +2,7 @@ name: Question
 description: Ask a question about using or configuring AxiomEngine.
 title: "question: "
 labels: [question]
+assignees: [Victoroide]
 body:
   - type: textarea
     id: question
