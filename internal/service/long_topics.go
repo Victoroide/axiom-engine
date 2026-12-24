@@ -45,6 +45,9 @@ func divideTopic(ctx context.Context, g *graph.InMemoryGraph, request TopicReque
 // missingItem returns the topic if the reply cannot be used for this call, and ""
 // otherwise. A call that need not explain the topic must explain a prerequisite.
 func (p preparedTopic) missingItem(items []domain.PlanItem) string {
+	if p.answered {
+		return ""
+	}
 	if !p.topicOptional {
 		return missingTopic(items, []string{p.request.Topic})
 	}

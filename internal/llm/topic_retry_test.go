@@ -2,10 +2,13 @@ package llm
 
 import (
 	"bytes"
+	"encoding/json"
+	"errors"
 	"io"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -35,7 +38,8 @@ func TestSecondTryOfTopic(t *testing.T) {
 		sameRequest                 bool
 	}{
 		{"prose", "Here is your plan.", "stop", complete, 200, 2, true},
-		{"cut", complete[:len(complete)-60], "length", complete, 200, 2, true},
+		{"cut in the first item", complete[:60], "length", complete, 200, 2, true},
+		{"cut in the topic", `{"items":[` + functions + `,{"topic":"Recursion","priority":2,"prerequisite_chain":[],"explanation":"Sec`, "length", `{"items":[` + recursion + `]}`, 200, 2, false},
 		{"topic missing", `{"items":[` + functions + `]}`, "stop", `{"items":[` + recursion + `]}`, 200, 2, false},
 		{"prose twice", "Here is your plan.", "stop", "Here it is again.", 502, 2, true},
 		{"no text", "", "stop", complete, 502, 1, true},
@@ -132,6 +136,7 @@ func TestSecondTryByProvider(t *testing.T) {
 			{"text", "I cannot produce a study plan.", stop, 2},
 			{"no items", `{"items":[]}`, stop, 2},
 			{"cut", complete[:len(complete)-40], limit, 2},
+			{"cut after what the plan needs", strings.TrimSuffix(complete, "]}") + `,{"topic":"Recursion","priority":3,"prerequisite_chain":[],"explanation":"Again`, limit, 1},
 			{"cut before the first text", "", limit, 1},
 			{"no text", " ", stop, 1},
 			{"filtered", complete[:len(complete)-40], filter, 1},
@@ -145,7 +150,7 @@ func TestSecondTryByProvider(t *testing.T) {
 				})
 				svc := service.NewReasoningService(graph.NewInMemoryGraph(), New(f.settings), service.Options{LLMTimeout: 10 * time.Second, MaxFailedTopics: 1, MaxRetriesPerPlan: 1})
 				plan, err := svc.GeneratePlan(t.Context(), recursionPlan())
-				if f.count() != tc.calls || (err == nil) != (tc.calls == 2) || err == nil && len(plan.Items) != 2 {
+				if f.count() != tc.calls || (err == nil) != (tc.calls == 2 || tc.name == "cut after what the plan needs") || err == nil && len(plan.Items) != 2 {
 					t.Errorf("%d calls, want %d: %+v, %.200v", f.count(), tc.calls, plan.Items, err)
 				}
 			})
@@ -188,5 +193,82 @@ func TestSecondTryWithoutLearningStyle(t *testing.T) {
 				t.Errorf("items = %+v", plan.Items)
 			}
 		})
+	}
+}
+
+// The entries before the cut come from the parser of the native client.
+func TestCutReplyKeepsCompleteItems(t *testing.T) {
+	item := func(topic string) string {
+		return `{"topic":"` + topic + `","priority":1,"prerequisite_chain":["A","B"],"explanation":"Why {` + topic + `}: \"İ\", 界.","resources":[{"title":"T","url":"https://example.com/a","resource_type":"video"}]}`
+	}
+	whole := `{"items": [` + item("A") + ",\n" + item("B") + ",\n" + item("C") + `]}`
+	upTo := func(text, end string) string { return text[:strings.Index(text, end)+len(end)] }
+	for _, tc := range []struct{ name, text, want string }{
+		{"in the first item", upTo(whole, `"explanation":"Why {A`), ""},
+		{"after the first item", upTo(whole, item("A")), ""},
+		{"in the second item", upTo(whole, `"explanation":"Why {B`), "A"},
+		{"in the last link", upTo(whole, item("C"))[:len(upTo(whole, item("C")))-20], "A,B"},
+		{"after the last item", upTo(whole, item("C")), "A,B"},
+		{"after the end", whole, "A,B"},
+		{"in a Markdown fence", "Here is the plan:\n\n```json\n" + upTo(whole, `"explanation":"Why {C`), "A,B"},
+		{"after the fence", "```json\n" + whole + "\n```\nThis plan", "A,B"},
+		{"the same topic twice", `{"items": [` + item("A") + "," + item("A") + "," + upTo(item("B"), `"explanation":"Why`), "A,A"},
+		{"with the line of the client", upTo(whole, item("B")) + `,{"topic":"C","priority":1,"prerequisite_chain":[],"resources":[],"explanation":"x` + "\nRaw Response: y", "A,B"},
+		{"a draft before the plan", `{"items": [` + item("C") + "]}\nBetter:\n" + upTo(whole, `"explanation":"Why {C`), "A,B"},
+		{"a note before the items", `{"notes":"None","items":[` + item("A") + "," + item("B") + "," + item("C")[:80], "A,B"},
+		{"an item that is not strict JSON", `{"items": [` + item("A") + ",\n" + strings.TrimSuffix(item("B"), "}") + ",},\n" + item("C") + ",\n" + item("D"), "A"},
+		{"keys without quotes", regexp.MustCompile(`"(\w+)":`).ReplaceAllString(strings.ReplaceAll(upTo(whole, `"explanation":"Why {C`), ",", ",\n"), "$1:"), ""},
+		{"an item with too many levels", `{"items":[` + item("A") + "," + strings.Replace(item("B"), `["A","B"]`, strings.Repeat("[", 40)+strings.Repeat("]", 40), 1) + "," + item("C"), "A"},
+		{"prose", "I will now write a plan that", ""},
+	} {
+		for _, provider := range nativeProviders {
+			t.Run(tc.name+"/"+provider, func(t *testing.T) {
+				limit := map[string]string{"aws-bedrock": "max_tokens", "anthropic": "max_tokens", "google-ai": "MAX_TOKENS"}[provider]
+				if limit == "" {
+					limit = "length"
+				}
+				f := newProviderFixture(t, provider, "ok")
+				f.setEditReply(endReply(provider, tc.text, limit))
+				items, err := New(f.settings).GenerateTopic(t.Context(), topicRequest())
+				var failure *service.UpstreamError
+				if !service.CutAtTokenLimit(err) || !errors.As(err, &failure) {
+					t.Fatalf("error = %.200v", err)
+				}
+				if got := cutReply(failure.Err.Error()); got != tc.text {
+					t.Errorf("reply of %d bytes, want %d: %.300q", len(got), len(tc.text), got)
+				}
+				var topics []string
+				for _, got := range items {
+					topics = append(topics, got.Topic)
+					if want := "Why {" + got.Topic + `}: "İ", 界.`; got.Explanation != want || len(got.PrerequisiteChain) != 2 || len(got.Resources) != 1 {
+						t.Errorf("item = %+v", got)
+					}
+				}
+				if strings.Join(topics, ",") != tc.want {
+					t.Errorf("kept %q, want %q", topics, tc.want)
+				}
+			})
+		}
+	}
+}
+
+// Wherever a reply ends, the native parser gets a whole plan or nothing.
+func TestCloseItemsAtEveryByte(t *testing.T) {
+	first := `{"topic":"A [1]","prerequisite_chain":["\"{"],"resources":[{"title":"]}"}]}`
+	reply := "Plan [draft]:\n{\"items\" : [ " + first + " ,\n{\"topic\":\"B\"}, {\"topic\":\"C\"} ]}\nDone {all}."
+	second, third := strings.Index(reply, `{"topic":"B`), strings.Index(reply, `{"topic":"C`)
+	for end := range len(reply) + 1 {
+		want := ""
+		switch {
+		case end > third:
+			want = `{"items":[ ` + first + " ,\n{\"topic\":\"B\"}]}"
+		case end > second:
+			want = `{"items":[ ` + first + "]}"
+		case end >= strings.Index(reply, first)-1:
+			want = `{"items":[]}`
+		}
+		if got := closeItems(reply[:end]); got != want || got != "" && !json.Valid([]byte(got)) {
+			t.Fatalf("after %q: %q, want %q", reply[:end], got, want)
+		}
 	}
 }
