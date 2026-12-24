@@ -170,6 +170,40 @@ The TypeScript client gives up after 60 seconds unless a request sets a longer `
 
 Without `LLM_PROVIDER`, the tool uses `aws-bedrock`, so add `AWS_REGION`. Its credentials come from the standard [AWS credential chain](configuration.md#aws-credential-resolution). Without them it returns the error `bad_gateway`.
 
+### Connect an assistant over HTTPS
+
+A client of the [remote endpoint](#remote-endpoint) needs protocol revision 2026-07-28 and an access token for `MCP_PUBLIC_URL`. Your issuer decides how a person or an application gets that token. In Claude Code, keep it in an environment variable and add the server once:
+
+```sh
+claude mcp add-json --scope user axiom-engine '{"type":"http","url":"https://mcp.example/mcp","headers":{"Authorization":"Bearer ${AXIOM_TOKEN}"}}'
+```
+
+Claude Code replaces `${AXIOM_TOKEN}` each time it starts, so the file holds no token. Start `claude` with `AXIOM_TOKEN` set. A server from a `.mcp.json` file of a project works the same way, but Claude Code asks before it uses one.
+
+Tested on 2026-12-24 with the endpoint of release 0.12.1:
+
+| Client | Version | Result |
+|---|---|---|
+| Claude Code | 2.1.357 | Connects and calls the tools. |
+| MCP Inspector | 2.20.0 | Connects with `--protocol-era auto`. By default it asks for an older revision and prints that the endpoint requires 2026-07-28. |
+| OpenCode | 1.19.6 | Does not connect and prints `SSE error: Non-200 status code (405)`. It also asks for an older revision, and the message hides the answer to that request. |
+
+**A private certificate authority.** If a private authority signed the certificates, both sides need its certificate as a PEM file:
+
+- The service fetches the key set over HTTPS. Without the certificate every caller receives HTTP 503, and `auth.key_refresh_failed` has the class `tls`. Set `SSL_CERT_FILE` to the file. With the image, mount it and add `-e SSL_CERT_FILE=/etc/axiom/ca.pem` to the command of [Remote endpoint in Docker](#remote-endpoint-in-docker).
+- Claude Code and other Node.js clients need `NODE_EXTRA_CA_CERTS=/path/ca.pem` in the environment of the client.
+
+#### If the assistant answers without the tools
+
+A client that cannot connect can still answer, from general knowledge and without saying so. The answer is then not an approved text and not the order of your curriculum, and the `instructions` of the server do not reach the model. After a change of the setup, check the connection before you trust an answer. In Claude Code, `claude mcp list` shows `Connected` or the cause:
+
+- `UNABLE_TO_VERIFY_LEAF_SIGNATURE`: the client does not trust the certificate (`NODE_EXTRA_CA_CERTS`).
+- `ECONNREFUSED`: the address is wrong or the service is stopped.
+- `Server rejected the configured Authorization header (HTTP 401)`: the token is missing, expired or for another audience, or `AXIOM_TOKEN` is not set.
+- A message about revision 2026-07-28 from a client that supports it: the per-IP budget is spent. A 429 on discovery makes the client fall back to an older revision, and only that answer is shown.
+
+The `status` and `reason` of the [`mcp.access`](operations.md#remote-mcp-endpoint) records show what the service answered, and the table there names the first check for each status.
+
 ---
 
 ## Planner Provider
@@ -428,6 +462,13 @@ npx @modelcontextprotocol/inspector \
 ```
 
 Use the [library of your platform](deployment.md#run-an-archive) and the settings of your [model provider](configuration.md#model-provider-settings). To keep an API key out of the shell history, pass it from a variable, for example `-e OPENAI_API_KEY="$OPENAI_API_KEY"`. While the Inspector runs, the key is still visible in the process list, so do not do this on a machine that you share.
+
+The command above starts the local server. For the remote endpoint, give the URL and the token. The version in the [table](#connect-an-assistant-over-https) needs `--protocol-era auto`:
+
+```sh
+npx @modelcontextprotocol/inspector --cli https://mcp.example/mcp --transport http \
+  --header "Authorization: Bearer $AXIOM_TOKEN" --protocol-era auto --method tools/list
+```
 
 ---
 
