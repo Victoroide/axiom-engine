@@ -42,7 +42,7 @@ func TestRequestBodyLimitFollowsTheTopicLimits(t *testing.T) {
 
 // The longest names in the script that needs the most bytes, escaped as some
 // clients do, must fit when a request uses every topic that the settings allow.
-// The two long lists of a study order must fit with one escape for a character.
+// The two long lists of a study order and of a topic check must fit with one escape for a character.
 func TestHandlersAcceptEveryTopicTheSettingsAllow(t *testing.T) {
 	for _, tc := range []struct {
 		name             string
@@ -74,6 +74,7 @@ func TestHandlersAcceptEveryTopicTheSettingsAllow(t *testing.T) {
 					"get_cognitive_graph": CognitiveGraphInput{Topics: failed, Mastered: mastered, TargetTopic: failed[0]},
 					"get_next_topics":     NextTopicsInput{MasteredTopics: mastered, TargetTopics: failed},
 					"get_study_order":     StudyOrderInput{TargetTopics: short[:tc.mastered], MasteredTopics: short[tc.mastered:]},
+					"get_topic_to_check":  TopicCheckInput{FailedTopics: short[:tc.mastered], MasteredTopics: short[tc.mastered:]},
 				} {
 					t.Run(transport+"/"+tool, func(t *testing.T) {
 						data, err := json.Marshal(args)

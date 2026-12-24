@@ -43,7 +43,7 @@ func TestGraphReloadHTTPRoutesReplayAndQuota(t *testing.T) {
 	curriculum, replacement := graph.NewCurriculum(load(oldGraph)), load(newGraph)
 	redis := miniredis.RunT(t)
 	cfg := redisConfig(t, "redis://"+redis.Addr())
-	cfg.RateLimitMax = 14
+	cfg.RateLimitMax = 16
 	cfg.Idempotency.TTL = 10 * time.Second
 	var started, release chan struct{}
 	var calls atomic.Int32
@@ -75,6 +75,9 @@ func TestGraphReloadHTTPRoutesReplayAndQuota(t *testing.T) {
 		}
 		if resp, body := call(t, app, http.MethodPost, studyOrderPath, studyOrderBody, nil); resp.StatusCode != http.StatusOK || !strings.Contains(body, root) || strings.Contains(body, other) {
 			t.Fatalf("POST %s: %d %s", studyOrderPath, resp.StatusCode, body)
+		}
+		if resp, body := call(t, app, http.MethodPost, topicCheckPath, `{"failed_topics":["Recursion"]}`, nil); resp.StatusCode != http.StatusOK || !strings.Contains(body, root) || strings.Contains(body, other) {
+			t.Fatalf("POST %s: %d %s", topicCheckPath, resp.StatusCode, body)
 		}
 	}
 	assertReads("Old Root", "New Root")

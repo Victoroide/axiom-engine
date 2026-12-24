@@ -25,6 +25,7 @@ func TestOutputSchemas(t *testing.T) {
 		"get_topic_path":      &domain.TopicPathResponse{},
 		"get_next_topics":     &domain.NextTopicsResponse{},
 		"get_study_order":     &domain.StudyOrderResponse{},
+		"get_topic_to_check":  &domain.TopicCheckResponse{},
 	}
 	for name, schema := range outputSchemas(t, session(t, successfulPlanner)) {
 		if answers[name] == nil {
@@ -115,6 +116,9 @@ func fill(t *testing.T, v reflect.Value) {
 		for i := range v.NumField() {
 			fill(t, v.Field(i))
 		}
+	case reflect.Pointer:
+		v.Set(reflect.New(v.Type().Elem()))
+		fill(t, v.Elem())
 	case reflect.Slice:
 		v.Set(reflect.MakeSlice(v.Type(), 1, 1))
 		fill(t, v.Index(0))

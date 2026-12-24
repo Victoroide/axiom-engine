@@ -328,6 +328,17 @@ import sys
 order = [topic['name'] for topic in json.load(open(sys.argv[1]))['topics']]
 assert order == ['Expressions', 'Boolean Logic', 'Relational Algebra', 'SQL', 'Transactions'], order
 PYTHON
+curl --fail --silent --show-error --max-time 5 --header "X-Internal-Token: $token" \
+  --header 'Content-Type: application/json' \
+  --data '{"failed_topics":["HTTPS","HTTP"],"mastered_topics":["Sockets","IP Addressing"]}' \
+  "$base/api/v1/topics/check" > "$smoke_dir/topic-check.json"
+python3 -I - "$smoke_dir/topic-check.json" <<'PYTHON'
+import json
+import sys
+answer = json.load(open(sys.argv[1]))
+assert answer['check']['name'] == 'TCP' and answer['start_with'] is None, answer
+assert answer['open_count'] == 1 and len(answer['known_topics']) == 15, answer
+PYTHON
 request_plan 200
 stop_image
 printf 'Bundled computer science curriculum starts and serves topics and plans\n'
@@ -458,7 +469,7 @@ python3 -I - "$smoke_dir/mcp-body.json" <<'PY'
 import json
 import sys
 tools = {tool['name'] for tool in json.load(open(sys.argv[1]))['result']['tools']}
-assert tools == {'generate_study_plan', 'get_cognitive_graph', 'list_topics', 'get_topic_path', 'get_next_topics', 'get_study_order'}, tools
+assert tools == {'generate_study_plan', 'get_cognitive_graph', 'list_topics', 'get_topic_path', 'get_next_topics', 'get_study_order', 'get_topic_to_check'}, tools
 PY
 mcp_call "$full" tools/list '' '' --header 'Origin: https://evil.example'
 expect_mcp 403

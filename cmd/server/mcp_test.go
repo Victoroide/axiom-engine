@@ -97,7 +97,7 @@ func TestMCPProcess(t *testing.T) {
 		t.Fatalf("instructions of initialize: %v, instructions of server/discover: %v", initialized["instructions"], discovered["instructions"])
 	}
 	listed := exchange(`{"jsonrpc":"2.0","id":2,"method":"tools/list","params":{}}`, 2)
-	if len(listed["tools"].([]any)) != 6 {
+	if len(listed["tools"].([]any)) != 7 {
 		t.Fatal(listed)
 	}
 	result := exchange(`{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_topics","arguments":{"q":"recursion"}}}`, 3)

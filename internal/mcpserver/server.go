@@ -132,6 +132,7 @@ func newServer(cfg config.Config, curriculum *graph.Curriculum, planner service.
 		out, err := service.StudyOrderContext(ctx, domain.StudyOrderRequest{TargetTopics: in.TargetTopics, MasteredTopics: in.MasteredTopics, VARKProfile: optional(in.VARKProfile)}, cfg.MaxStudyOrderTargets(), cfg.Mastery.MaxTopics, curriculum.Current().Graph())
 		return nil, out, toolError(ctx, err)
 	})
+	addTopicCheck(s, cfg, curriculum)
 	s.AddReceivingMiddleware(withoutNullStyle(plan.Name, next.Name, order.Name))
 	s.AddReceivingMiddleware(classifyToolErrors)
 	s.AddReceivingMiddleware(recoverTools(logger))

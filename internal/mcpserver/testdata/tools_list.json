@@ -65,6 +65,19 @@
     "outputSchema": "sha256:fb8b1d7492395e742654a12d30bd0171dcc9ed3203b2da217180344b9a7b538e",
     "title": "Get topic path"
   },
+  "get_topic_to_check": {
+    "annotations": {
+      "idempotentHint": false,
+      "openWorldHint": false,
+      "readOnlyHint": true,
+      "title": "Get topic to check"
+    },
+    "description": "Name the one topic to test next, to find which prerequisite of a failed topic is missing. Use it only if the user wants to find that out and nobody knows what the learner has mastered. Test the learner on it, add it to mastered_topics or failed_topics and call again, until start_with names the topic to begin with. Then send known_topics as mastered_topics to get_study_order",
+    "inputSchema": "sha256:7c8cc07077d8065437258a96d4112a386fa8ce04869443d5e797386bdd6c71dc",
+    "name": "get_topic_to_check",
+    "outputSchema": "sha256:1dacf7f38583c73604e5cf6fc9371e99b8cd991fafd7f38340f0d5d09af7a387",
+    "title": "Get topic to check"
+  },
   "list_topics": {
     "annotations": {
       "idempotentHint": false,
