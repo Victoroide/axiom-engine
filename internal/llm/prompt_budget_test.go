@@ -86,6 +86,35 @@ func TestPromptBudgetProviderRequests(t *testing.T) {
 	}
 }
 
+// The bytes that a topic is charged for cover the body that is sent, whether the
+// request has a learning style or not.
+func TestAccountedBytesCoverTheRequestBody(t *testing.T) {
+	for _, provider := range nativeProviders {
+		for _, profile := range []string{"", "visual", "auditory", "read_write", "kinesthetic"} {
+			t.Run(provider+"/"+profile, func(t *testing.T) {
+				f := newProviderFixture(t, provider, "ok")
+				planner := New(f.settings)
+				edges := providerPromptEdges(t, 4480, 6)
+				accounted := 4480 - len("visual") + len(profile)
+				budget := config.DefaultPromptBudget()
+				req := domain.AdaptivePlanRequest{FailedTopics: []string{"Recursion"}, VARKProfile: profile}
+				budget.MaxTopicBytes = accounted - 1
+				var budgetErr *service.PromptBudgetError
+				if _, err := generatePromptFixture(t, planner, budget, edges, req); !errors.As(err, &budgetErr) || f.count() != 0 {
+					t.Fatalf("one byte less: error = %v, requests = %d", err, f.count())
+				}
+				budget.MaxTopicBytes = accounted
+				if _, err := generatePromptFixture(t, planner, budget, edges, req); err != nil {
+					t.Fatal(err)
+				}
+				if got := f.capturedRequests(); len(got) != 1 || len(got[0].body) > accounted {
+					t.Fatalf("requests = %d, the first has %d bytes, accounted are %d", len(got), len(got[0].body), accounted)
+				}
+			})
+		}
+	}
+}
+
 func providerPromptEdges(t *testing.T, capBytes, count int) []domain.GraphTuple {
 	t.Helper()
 	// Each prefix repeat uses 7 JSON bytes: 3 for 界 and 2 each for the backslash and quote.

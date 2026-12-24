@@ -340,7 +340,7 @@ func TestValidationAndUnknownTopics(t *testing.T) {
 		status   int
 		contains string
 	}{
-		{`{`, 400, "invalid_request_body"}, {`{}`, 400, "vark_profile"}, {`{"vark_profile":"visual"}`, 400, "failed_topics"},
+		{`{`, 400, "invalid_request_body"}, {`{}`, 400, "failed_topics"}, {`{"vark_profile":""}`, 400, "vark_profile"}, {`{"vark_profile":"visual"}`, 400, "failed_topics"},
 		{`{"vark_profile":"visual","failed_topics":[" ",""]}`, 400, "failed_topics"},
 		{`{"vark_profile":"other","failed_topics":["Recursion"]}`, 400, "vark_profile"},
 		{`{"vark_profile":"visual","failed_topics":["Recursion"],"student_id":"bad id"}`, 400, "student_id"},

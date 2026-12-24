@@ -91,7 +91,7 @@ func TestStudyOrderToolErrors(t *testing.T) {
 
 func TestListsRefuseAWrongLearningStyleLikeAPlan(t *testing.T) {
 	cs := session(t, successfulPlanner)
-	for _, style := range []any{"", "Visual", "video", 5, nil} {
+	for _, style := range []any{"", "Visual", "video", 5} {
 		refusal := func(tool string, input map[string]any) domain.ErrorResponse {
 			t.Helper()
 			input["vark_profile"] = style
@@ -109,6 +109,36 @@ func TestListsRefuseAWrongLearningStyleLikeAPlan(t *testing.T) {
 			if got := refusal(tool, input); got != want {
 				t.Errorf("%s with the learning style %v: %+v, a plan gives %+v", tool, style, got, want)
 			}
+		}
+	}
+}
+
+// Every tool with a learning style takes null for none, like the HTTP API. Null
+// does not hide what is wrong with the other arguments.
+func TestNullLearningStyle(t *testing.T) {
+	cs := session(t, successfulPlanner)
+	for _, tc := range []struct{ tool, arguments, refused string }{
+		{"generate_study_plan", `{"failed_topics":["Recursion"],"vark_profile":null}`, ""},
+		{"generate_study_plan", `{"failed_topics":["Recursion"],"vark_profile":null,"student_id":null}`, "student_id"},
+		{"generate_study_plan", `{"vark_profile":null}`, "failed_topics"},
+		{"generate_study_plan", `{"failed_topics":["Recursion"],"VARK_PROFILE":null}`, "VARK_PROFILE"},
+		{"get_study_order", `{"target_topics":["Recursion"],"vark_profile":null}`, ""},
+		{"get_next_topics", `{"vark_profile":null}`, ""},
+		{"get_study_order", `{"vark_profile":null}`, "target_topics"},
+		{"list_topics", `{"vark_profile":null}`, "vark_profile"},
+	} {
+		result, err := cs.CallTool(t.Context(), &mcp.CallToolParams{Name: tc.tool, Arguments: json.RawMessage(tc.arguments)})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if tc.refused == "" {
+			if result.IsError {
+				t.Errorf("%s %s: %+v", tc.tool, tc.arguments, failureOf(t, result))
+			}
+			continue
+		}
+		if failure := failureOf(t, result); failure.Error != "validation_error" || !strings.Contains(failure.Details, tc.refused) {
+			t.Errorf("%s %s: %+v, want an error about %s", tc.tool, tc.arguments, failure, tc.refused)
 		}
 	}
 }

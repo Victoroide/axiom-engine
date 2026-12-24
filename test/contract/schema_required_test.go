@@ -97,7 +97,7 @@ func TestSchemaRequestRequiredFields(t *testing.T) {
 	if !ok {
 		t.Fatal("request definition is missing")
 	}
-	if got, want := sorted(request.Required), []string{"failed_topics", "vark_profile"}; !reflect.DeepEqual(got, want) {
+	if got, want := sorted(request.Required), []string{"failed_topics"}; !reflect.DeepEqual(got, want) {
 		t.Errorf("required=%v want=%v", got, want)
 	}
 	topics := request.Properties["failed_topics"]
@@ -216,7 +216,7 @@ func TestSchemaResponseRequiredFields(t *testing.T) {
 }
 
 // acceptedByCode reads the values the service accepts from its own source:
-// the learning styles from the switch in validateLearningStyle and the resource types
+// the learning styles from the switch in ValidateLearningStyle and the resource types
 // per learning style from ResourceTypes.
 func acceptedByCode(t *testing.T) (styles []string, kinds map[string][]string) {
 	t.Helper()
@@ -249,14 +249,14 @@ func acceptedByCode(t *testing.T) (styles []string, kinds map[string][]string) {
 		return nil
 	}
 	var profileSwitch *ast.SwitchStmt
-	ast.Inspect(function("../../internal/service/validation.go", "validateLearningStyle"), func(n ast.Node) bool {
+	ast.Inspect(function("../../internal/service/validation.go", "ValidateLearningStyle"), func(n ast.Node) bool {
 		if sw, ok := n.(*ast.SwitchStmt); ok && profileSwitch == nil {
 			profileSwitch = sw
 		}
 		return profileSwitch == nil
 	})
 	if profileSwitch == nil {
-		t.Fatal("no switch on the learning style in validateLearningStyle")
+		t.Fatal("no switch on the learning style in ValidateLearningStyle")
 	}
 	for _, clause := range profileSwitch.Body.List {
 		for _, expr := range clause.(*ast.CaseClause).List {
@@ -339,7 +339,7 @@ func TestRequiredRequestFieldsAreEnforced(t *testing.T) {
 	for name, body := range map[string]string{
 		"missing failed_topics": `{"vark_profile":"visual"}`,
 		"empty failed_topics":   `{"failed_topics":[],"vark_profile":"visual"}`,
-		"missing vark_profile":  `{"failed_topics":["Recursion"]}`,
+		"empty vark_profile":    `{"failed_topics":["Recursion"],"vark_profile":""}`,
 	} {
 		t.Run(name, func(t *testing.T) {
 			call(t, app, request(http.MethodPost, planPath, body), http.StatusBadRequest, "validation_error")

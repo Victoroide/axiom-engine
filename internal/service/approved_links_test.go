@@ -271,12 +271,17 @@ func TestStudyTopicsCarryTheLinksOfAPlan(t *testing.T) {
 
 func TestListsRefuseAWrongLearningStyle(t *testing.T) {
 	g := linkedGraph(t, nil)
-	_, want := linkedStyleError(t, g, "")
+	_, want := linkedStyleError(t, g, "any")
 	for _, style := range []string{"", "Visual", "video", " visual"} {
 		_, orderErr := StudyOrderContext(t.Context(), domain.StudyOrderRequest{TargetTopics: []string{"Recursion"}, VARKProfile: &style}, 10, 10, g)
 		_, nextErr := NextTopicsContext(t.Context(), domain.NextTopicsRequest{VARKProfile: &style}, 10, 10, g)
 		_, planErr := linkedStyleError(t, g, style)
-		for name, err := range map[string]error{"study order": orderErr, "next topics": nextErr, "plan": planErr} {
+		failures := map[string]error{"study order": orderErr, "next topics": nextErr, "plan": planErr}
+		if style == "" {
+			// In a plan request an empty style means none; its servers refuse the text.
+			delete(failures, "plan")
+		}
+		for name, err := range failures {
 			var invalid *ValidationError
 			if !errors.As(err, &invalid) || err.Error() != want.Error() {
 				t.Errorf("%s with the learning style %q: error = %v, want %v", name, style, err, want)

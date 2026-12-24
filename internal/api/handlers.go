@@ -3,6 +3,7 @@ package api
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -56,7 +57,7 @@ func (h *Handler) RegisterRoutes(app *fiber.App, replay fiber.Handler) {
 
 // handleAdaptivePlan generates a validated study plan.
 // @Summary Generate adaptive study plan
-// @Description Generate a graph-guided study plan for known topics and a VARK profile. Verified mode requires the plan:generate scope.
+// @Description Generate a graph-guided study plan for known topics. Verified mode requires the plan:generate scope.
 // @ID generateAdaptivePlan
 // @Tags Adaptive Plan
 // @Accept json
@@ -91,7 +92,7 @@ func (h *Handler) RegisterRoutes(app *fiber.App, replay fiber.Handler) {
 // @Header 429 {integer} Retry-After "Seconds to wait before retrying"
 // @Router /api/v1/adaptive-plan [post]
 func (h *Handler) handleAdaptivePlan(c fiber.Ctx) error {
-	req, accepted, err := readJSONRequest[domain.AdaptivePlanRequest](c)
+	req, accepted, err := readPlanRequest(c)
 	if !accepted {
 		return err
 	}
@@ -222,6 +223,26 @@ func writeRead(c fiber.Ctx, ctx context.Context, result any, err error) error {
 		return validationResponse(c, validation)
 	}
 	return err
+}
+
+// readPlanRequest reads a plan request. A request without a learning style and one
+// with an empty text decode to the same value, and only the first is accepted.
+func readPlanRequest(c fiber.Ctx) (domain.AdaptivePlanRequest, bool, error) {
+	req, accepted, err := readJSONRequest[domain.AdaptivePlanRequest](c)
+	if !accepted || req.VARKProfile != "" {
+		return req, accepted, err
+	}
+	var sent struct {
+		VARKProfile *string `json:"vark_profile"`
+	}
+	if err := json.Unmarshal(c.Body(), &sent); err != nil {
+		return req, false, err
+	}
+	if sent.VARKProfile == nil {
+		return req, true, nil
+	}
+	failure := service.ClassifyError(service.ValidateLearningStyle(*sent.VARKProfile), false)
+	return req, false, c.Status(failure.Status).JSON(failure.Response)
 }
 
 // readJSONRequest checks the media type and decodes the body into T. When it
