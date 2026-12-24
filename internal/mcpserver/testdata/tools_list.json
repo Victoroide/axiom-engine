@@ -7,7 +7,7 @@
       "readOnlyHint": false,
       "title": "Generate study plan"
     },
-    "description": "Generate a prerequisite-ordered study plan for curriculum topics a learner failed. Calls a language model and can take many seconds.",
+    "description": "Generate a prerequisite-ordered study plan for curriculum topics a learner failed. Calls a language model and can take many seconds. Give the user the links of the plan too. Where resources_source is model, say that a model wrote them and nobody checked them.",
     "inputSchema": "sha256:c608168f8c664149aaf9ea1f4ed1a54e9f6e0c4c41d1138e925e17579a3afeee",
     "name": "generate_study_plan",
     "outputSchema": "sha256:25e444d5b83ac8e02baf9b7878f21bc7a621ae1ba1b734fc42844bfd66afd4de",

@@ -202,7 +202,7 @@ The MCP server exposes seven tools. `tools/list` returns a title and hints for e
 
 ### Instructions for assistants
 
-The server also sends the field `instructions` of the protocol in the answers to `initialize` and `server/discover`. The text says that an assistant can pass the names of the user as they are and finds the right ones with `list_topics`, which tool finds the missing prerequisite of a failed topic, which tools give the order of study without a model, that the links in their answers are approved by the operator, and what `generate_study_plan` costs. It is the same for every client, whatever the scopes of its token. The field is optional: a client decides whether its model sees the text.
+The server also sends the field `instructions` of the protocol in the answers to `initialize` and `server/discover`. The text says that an assistant can pass the names of the user as they are and finds the right ones with `list_topics`, which tool finds the missing prerequisite of a failed topic, which tools give the order of study without a model, that the links in their answers are approved by the operator, what `generate_study_plan` costs, and that its links can be unchecked. It is the same for every client, whatever the scopes of its token. The field is optional: a client decides whether its model sees the text.
 
 ### Titles and hints
 
@@ -242,7 +242,7 @@ Generates a prerequisite-ordered study plan for a learner from failed topics.
   - `vark_profile` (string, optional): Form of the links (`visual`, `auditory`, `read_write`, or `kinesthetic`). Leave it out if the user has no preference; links of every type are then allowed. `null` also means none. See [Validation rules](api.md#validation-rules) for what the field does not do.
   - `student_id` (string, optional): Learner identifier.
   - `course_id` (string, optional): Course identifier.
-- **Output**: Structured JSON object containing `student_id`, `course_id`, `items` (ordered study items with explanation and learning resources), and `_meta` execution metadata. `explanation_source` and `resources_source` in each item say what a language model wrote and which links the operator approved (see [Response contract](api.md#response-contract)).
+- **Output**: Structured JSON object containing `student_id`, `course_id`, `items` (ordered study items with explanation and learning resources), and `_meta` execution metadata. `explanation_source` and `resources_source` in each item say what a language model wrote and which links the operator approved (see [Response contract](api.md#response-contract)). The description of the tool asks the assistant to give the user the links of the model too, and to say that a model wrote them and nobody checked them.
 
 The tool checks the [curriculum prompt budget](configuration.md#curriculum-prompt-budget) for all topics before dispatch. Set `PRESERVE_DISPLAY_JOINS=true` in the server environment to preserve contextual joiners and apply grapheme-safe truncation to resource titles and explanations (see [Response contract](api.md#response-contract)).
 
