@@ -88,7 +88,7 @@ With [shared tenant quotas](configuration.md#shared-tenant-quotas) enabled:
 
 ## Large Answers
 
-An answer of 256 KiB or more counts toward a limit: one caller can have up to 64 MiB of them open at the same time, and all callers together up to 128 MiB. An answer is open until the client has read it, or until the write timeout: `REQUEST_TIMEOUT` plus 10 seconds, so 30 seconds by default. Each caller always has room for one. Smaller answers, the whole topic list and new study plans never count. A stored plan that is sent again for its `Idempotency-Key` counts.
+An answer of 256 KiB or more counts toward a limit: one caller can have up to 64 MiB of them open at the same time, and all callers together up to 128 MiB. An answer is open until the client has read it, or until the write timeout: `REQUEST_TIMEOUT` plus 10 seconds, so 65 seconds by default. Each caller always has room for one. Smaller answers, the whole topic list and new study plans never count. A stored plan that is sent again for its `Idempotency-Key` counts.
 
 Answers this large need a curriculum of about a thousand topics, or of several hundred with long names or approved links. With [approved explanations](knowledge-graph.md#approved-explanations) of 1,000 characters, a study order of about 240 topics is enough, or of about 90 in a script with three bytes for each character, such as Chinese. An MCP answer counts only once, although it is sent as text and as structured data. With the default rate limit, one client address can reach the limit only with answers of more than about 1.3 MB. If you raise the rate limit, divide 64 MiB by the size of your answers. For example, one caller can have about 15 searches open that each find all 20,000 topics of a curriculum.
 

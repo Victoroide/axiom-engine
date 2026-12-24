@@ -172,8 +172,8 @@ LLM_BASE_URL=http://host.docker.internal:11434/v1
 For another OpenAI-compatible server, use `host.docker.internal` and that server's port in `LLM_BASE_URL`, and follow [Generic OpenAI-compatible endpoints](#generic-openai-compatible-endpoints) for the other settings. Then review these settings for a local model:
 
 - `LLM_TIMEOUT`: raise it above the time of the slowest answer. The first answer includes loading the model, so it takes longer than later ones. A topic with more than 7 open prerequisites sends [two or more calls](configuration.md#long-topics) at once: if Ollama answers them one after the other, the timeout must cover all of them. A request that exceeds `LLM_TIMEOUT` returns HTTP 504 `gateway_timeout`. A slow model can have more than five minutes, for example `LLM_TIMEOUT=10m` with `REQUEST_TIMEOUT=10m20s`. A proxy between the service and Ollama must then wait at least as long.
-- `REQUEST_TIMEOUT`: raise it with `LLM_TIMEOUT`, because it must be at least `LLM_TIMEOUT`. For example, a first answer of 17 seconds needs `LLM_TIMEOUT=30s` and `REQUEST_TIMEOUT=35s`.
-- `SHUTDOWN_TIMEOUT`: leave it unset. Its default rises with `REQUEST_TIMEOUT`, and a lower value cuts plans that still run. Raise `stop_grace_period` in `docker-compose.yml` instead, in this example to `45s`, or Compose can kill the container during the drain. See [Graceful shutdown](#graceful-shutdown).
+- `REQUEST_TIMEOUT`: raise it with `LLM_TIMEOUT`, because it must be at least `LLM_TIMEOUT`. For example, a first answer of 60 seconds needs `LLM_TIMEOUT=90s` and `REQUEST_TIMEOUT=100s`.
+- `SHUTDOWN_TIMEOUT`: leave it unset. Its default rises with `REQUEST_TIMEOUT`, and a lower value cuts plans that still run. Raise `stop_grace_period` in `docker-compose.yml` instead, in this example to `110s`, or Compose can kill the container during the drain. See [Graceful shutdown](#graceful-shutdown).
 - `LLM_MAX_CONCURRENCY`: leave it at its default. Ollama queues requests itself, and a topic that waits in that queue uses up `LLM_TIMEOUT`.
 - `LLM_MAX_PREREQUISITES`: with Ollama, it is 7 by default. Set it to 7 for a small model behind another server too, because small models [leave out much of longer lists](configuration.md#long-topics).
 - `LLM_OLLAMA_CONTEXT_TOKENS`: set it to the context loaded in Ollama, as described under [Ollama](#ollama).
@@ -233,9 +233,9 @@ These steps use [Docker Compose](#docker-compose) with a token in `.env`.
 
    To choose the texts and links that learners get, add [approved explanations](knowledge-graph.md#approved-explanations) and [approved links](knowledge-graph.md#approved-links) to the file. With `RESOURCE_LINK_APPROVED_ONLY=true` in `.env`, plans have no other links in `resources`.
 
-3. Set your [model provider](configuration.md#model-provider-settings) in `.env`. You can leave it out if every topic has an approved explanation: `topics_without` under `approved_explanations` in the output of `validate-graph` is then empty. For a model that reasons before it answers, take the starting values for the reply limit, the timeouts and `stop_grace_period` from [Planner and request limit settings](configuration.md#planner-and-request-limit-settings). Write `stop_grace_period` into `docker-compose.override.yml`, because an edited `docker-compose.yml` can stop the checkout of a later version.
+3. Set your [model provider](configuration.md#model-provider-settings) in `.env`. You can leave it out if every topic has an approved explanation: `topics_without` under `approved_explanations` in the output of `validate-graph` is then empty. The default limits leave room for a model that reasons before it answers. If you raise `REQUEST_TIMEOUT`, raise `stop_grace_period` as in [Planner and request limit settings](configuration.md#planner-and-request-limit-settings). Write it into `docker-compose.override.yml`, because an edited `docker-compose.yml` can stop the checkout of a later version.
 
-4. Compare the load with what one process manages: about `LLM_MAX_CONCURRENCY` × 60 / (seconds per call × failed topics per plan) plans a minute. With the default of 16, 3 topics and calls of 20 seconds, which need a higher `LLM_TIMEOUT`, that is 16 plans.
+4. Compare the load with what one process manages: about `LLM_MAX_CONCURRENCY` × 60 / (seconds per call × failed topics per plan) plans a minute. With the default of 16, 3 topics and calls of 20 seconds, that is 16 plans.
    - When a class asks at the same moment, topics that wait longer than `LLM_QUEUE_TIMEOUT` fail. Of 30 plans with one topic and calls of 5 seconds, 14 get HTTP 503.
    - Repeat those after `Retry-After`, or raise the limits as in [Queue Saturation](operations.md#queue-saturation).
 
@@ -449,7 +449,7 @@ EnvironmentFile=/etc/axiom/axiom.env
 ExecStart=/opt/axiom-engine/axiom-server-launch
 Restart=on-failure
 RestartSec=2
-TimeoutStopSec=30
+TimeoutStopSec=65
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
@@ -473,7 +473,7 @@ sudo systemctl enable --now axiom-engine
 curl --retry 5 --retry-connrefused http://127.0.0.1:8080/livez
 ```
 
-- **Stop time:** after a stop request, systemd ends the process with `SIGKILL` once `TimeoutStopSec` has passed. Keep it at or above `SHUTDOWN_DRAIN_DELAY + SHUTDOWN_TIMEOUT + 5` seconds, as in [Graceful shutdown](#graceful-shutdown). The 30 seconds fit the defaults, so raise it together with either setting or with `REQUEST_TIMEOUT`, which raises the default of `SHUTDOWN_TIMEOUT`.
+- **Stop time:** after a stop request, systemd ends the process with `SIGKILL` once `TimeoutStopSec` has passed. Keep it at or above `SHUTDOWN_DRAIN_DELAY + SHUTDOWN_TIMEOUT + 5` seconds, as in [Graceful shutdown](#graceful-shutdown). The 65 seconds fit the defaults, so raise it together with either setting or with `REQUEST_TIMEOUT`, which raises the default of `SHUTDOWN_TIMEOUT`.
 - **Crash:** `Restart=on-failure` starts the service again after 2 seconds when the process is killed or exits with an error. It does not after `systemctl stop` or a clean exit.
 - **Reload:** without `GRAPH_RELOAD_ENABLED=true`, `SIGHUP` stops the service, so the unit has no `ExecReload`. With it, add `ExecReload=/bin/kill -HUP $MAINPID` under `[Service]` and run `sudo systemctl daemon-reload`. `sudo systemctl reload axiom-engine` then publishes the changed `GRAPH_FILE` and writes `graph.reload` to the journal (see [Curriculum rollout](operations.md#curriculum-rollout)).
 - **Restrictions:** the unit ran with all of them, answering `/livez`, `/readyz` and a study order request. A plan that calls a model provider was not tried under them, so check each restriction that you add with your provider.
@@ -599,7 +599,7 @@ When the service starts successfully, it emits `server.started` and `server.list
    - `axiom-server mcp-http` leaves out `port`, `swagger_enabled`, `shutdown_drain_delay` and `cors_origins_count`. There `auth` is always `verified`, and `metrics_enabled` is `true` only when `MCP_METRICS_ADDR` serves metrics. The record holds no address, host or key. After this record it writes `mcp.listening` instead of `server.listening`.
 
 ```json
-{"level":"INFO","msg":"server.started","version":"v0.12.2","port":"8080","auth":"token","llm_provider":"aws-bedrock","llm_model":"amazon.nova-micro-v1:0","swagger_enabled":true,"metrics_enabled":false,"rate_limit_max":50,"rate_limit_window":"1m0s","request_timeout":"20s","llm_timeout":"15s","llm_queue_timeout":"2s","shutdown_timeout":"25s","shutdown_drain_delay":"0s","llm_max_concurrency":16,"llm_max_output_tokens":2048,"max_failed_topics":10,"cors_origins_count":0,"trusted_proxies_count":0,"graph_source":"embedded","graph_tuples":20,"approved_links":0,"approved_explanations":0,"baml_version":"v0.226.3","aws_region_source":"AWS_REGION"}
+{"level":"INFO","msg":"server.started","version":"v0.12.2","port":"8080","auth":"token","llm_provider":"aws-bedrock","llm_model":"amazon.nova-micro-v1:0","swagger_enabled":true,"metrics_enabled":false,"rate_limit_max":50,"rate_limit_window":"1m0s","request_timeout":"55s","llm_timeout":"45s","llm_queue_timeout":"2s","shutdown_timeout":"1m0s","shutdown_drain_delay":"0s","llm_max_concurrency":16,"llm_max_output_tokens":4096,"max_failed_topics":10,"cors_origins_count":0,"trusted_proxies_count":0,"graph_source":"embedded","graph_tuples":20,"approved_links":0,"approved_explanations":0,"baml_version":"v0.226.3","aws_region_source":"AWS_REGION"}
 ```
 
 In default Bedrock mode, an empty `aws_region_source` produces the `llm.region.unresolved` warning at `WARN`, subject to `LOG_LEVEL`. Set `BEDROCK_REQUIRE_EXPLICIT_REGION=true` to require `AWS_REGION` before startup can succeed. See [Region Resolution](configuration.md#region-resolution).
@@ -663,10 +663,10 @@ While the Redis client cannot open a connection, it reports each failed attempt,
 
 When a termination signal initiates graceful shutdown, the server emits an `INFO` record `server.shutdown_started` containing:
 - `signal`: signal name string (`terminated`, `interrupt` or `hangup`).
-- `timeout`: configured shutdown budget as a Go duration string (for example, `"25s"`).
+- `timeout`: configured shutdown budget as a Go duration string (for example, `"1m0s"`).
 
 ```json
-{"level":"INFO","msg":"server.shutdown_started","signal":"terminated","timeout":"25s"}
+{"level":"INFO","msg":"server.shutdown_started","signal":"terminated","timeout":"1m0s"}
 ```
 
 This record includes standard `time`, `level`, and `msg` fields and is suppressed when `LOG_LEVEL` is set to `warn` or `error`.
@@ -705,9 +705,9 @@ A second `SIGINT` or `SIGTERM` after shutdown begins terminates the process imme
 
 When two different signals are pending at the same time, either one can count as the first, and the process can terminate immediately. The process can then end before the `server.shutdown_started` record is written.
 
-Set container stop timeouts or Kubernetes `terminationGracePeriodSeconds` to satisfy the shutdown budget formula: `terminationGracePeriodSeconds >= SHUTDOWN_DRAIN_DELAY + SHUTDOWN_TIMEOUT + 5` seconds, plus any additional `preStop` delay.
+Set container stop timeouts or Kubernetes `terminationGracePeriodSeconds` to satisfy the shutdown budget formula: `terminationGracePeriodSeconds >= SHUTDOWN_DRAIN_DELAY + SHUTDOWN_TIMEOUT + 5` seconds, plus any additional `preStop` delay. The 30 seconds that Kubernetes allows by default are too short for the default settings, which need 65.
 
-Docker Compose sets `stop_grace_period: 30s`. With `docker run` or `docker stop`, pass `--stop-timeout 30` or `-t 30`; Docker's default of 10 seconds kills the process before the default budget of 25 seconds ends (with the default `REQUEST_TIMEOUT`). Raise these values when `SHUTDOWN_DRAIN_DELAY + SHUTDOWN_TIMEOUT + 5` exceeds 30 seconds.
+Docker Compose sets `stop_grace_period: 65s`. With `docker run` or `docker stop`, pass `--stop-timeout 65` or `-t 65`; Docker's default of 10 seconds kills the process before the default budget of 60 seconds ends (with the default `REQUEST_TIMEOUT`). Raise these values when `SHUTDOWN_DRAIN_DELAY + SHUTDOWN_TIMEOUT + 5` exceeds 65 seconds.
 
 ### Token rotation
 

@@ -154,7 +154,7 @@ For your own curriculum, add `"GRAPH_FILE": "/absolute/path/course.json"` to `en
       "args": ["mcp"],
       "env": {
         "LLM_PROVIDER": "openai",
-        "LLM_MODEL": "gpt-4.1-mini",
+        "LLM_MODEL": "gpt-6-luna",
         "OPENAI_API_KEY": "your-api-key"
       }
     }
@@ -166,7 +166,7 @@ With the image, keep the provider settings in `env` and add `"-e", "NAME"` to `a
 
 The file then holds your key, so let only your user read it.
 
-The TypeScript client gives up after 60 seconds unless a request sets a longer `timeout`. If you raise `REQUEST_TIMEOUT` for a slow model, check the limit of your client.
+The TypeScript client gives up after 60 seconds unless a request sets a longer `timeout`, and the default `REQUEST_TIMEOUT` of 55 seconds stays below that. If you raise it for a slow model, check the limit of your client.
 
 Without `LLM_PROVIDER`, the tool uses `aws-bedrock`, so add `AWS_REGION`. Its credentials come from the standard [AWS credential chain](configuration.md#aws-credential-resolution). Without them it returns the error `bad_gateway`.
 
@@ -443,7 +443,7 @@ The image's default command exposes only the HTTP API port. To run the remote en
 4. Start the endpoint. The command mounts the certificate and key, binds to the container's address, publishes its port, and disables the image's health check, because that check probes the HTTP API:
 
    ```sh
-   docker run --rm --no-healthcheck --stop-timeout 30 -p 8443:8443 -v /etc/axiom:/etc/axiom:ro \
+   docker run --rm --no-healthcheck --stop-timeout 65 -p 8443:8443 -v /etc/axiom:/etc/axiom:ro \
      -e MCP_BIND_ADDR=10.77.0.10:8443 -e MCP_PUBLIC_URL=https://mcp.example/mcp \
      -e MCP_TLS_CERT_FILE=/etc/axiom/tls.crt -e MCP_TLS_KEY_FILE=/etc/axiom/tls.key \
      --env-file axiom.env --network axiom --ip 10.77.0.10 axiom-engine:local mcp-http
