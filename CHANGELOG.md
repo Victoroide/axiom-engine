@@ -9,6 +9,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - An answer of a model server may have up to 2 MiB instead of 8 MB, and a reply up to 10,000 items. The longest reply that `LLM_MAX_OUTPUT_TOKENS` allows stays below both. A plan whose reply exceeds one of them gets HTTP 502 `bad_gateway`, as for any reply that cannot be used.
+- The prerequisite chains of the approved items of one plan can have at most 4 MiB together. Until now, nothing limited them. A plan above that gets HTTP 422 `curriculum_context_too_large` before any call. With names of 20 characters, that is a chain of about 600 approved topics. See [Response contract](docs/api.md#response-contract).
+- The plans stored for an `Idempotency-Key` have a limit for their size, not only for their number: 48 MiB of compressed plans in memory, or 256 MiB in Redis for all replicas together. 10,000 plans with ten topics and explanations of one sentence need less. Above the limit the oldest plans are dropped first, and a retry with such a key is a new request. The records in Redis have the same format as before. See [Rate limit, replay and storage settings](docs/configuration.md#rate-limit-replay-and-storage-settings).
 
 ### Fixed
 

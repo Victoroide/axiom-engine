@@ -14,6 +14,14 @@ import (
 // share. Such an answer needs no memory of its own.
 type SharedAnswer struct{}
 
+// ApprovedPlan is the key of a local that marks a new plan without a model call. It counts
+// toward that limit, unlike other new plans.
+type ApprovedPlan struct{}
+
+// AnswerRoom is the key of a local with that limit for the plan in a stream. Its value is
+// a func(fiber.Ctx) func(length int) (release func(), ok bool) for the caller of a request.
+type AnswerRoom struct{}
+
 // handleTopics lists curriculum concepts without generating a study plan.
 // @Summary List curriculum topics
 // @ID listTopics

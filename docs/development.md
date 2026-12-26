@@ -86,7 +86,7 @@ Run `make help` to list available Makefile targets:
 | `swagger` | Regenerate the Swagger specification and embedded docs. |
 | `test` | Run unit tests with race detection. |
 | `test-e2e` | Test the API documentation in Chrome or Chromium. |
-| `test-redis` | Run the contract and tenant quota tests against a real Redis. |
+| `test-redis` | Run the contract, tenant quota and stored plan tests against a real Redis. |
 | `tidy-check` | Fail if module metadata is not tidy. |
 | `toolchain-check` | Check Go versions in modules, the image, and documentation. |
 | `vuln` | Check reachable Go vulnerabilities. |
@@ -199,7 +199,7 @@ go test -race ./internal/auth/...
 
 The replay tests of the server run with memory and Miniredis, and the concurrent MCP quota tests with Miniredis. Both have a part for a real Redis: set `AXIOM_TEST_REDIS_URL` when running `make test`. Without it that part is skipped, and in CI it fails.
 
-`make test-redis` runs the contract tests together with the tenant quota tests, which only exist for a real Redis. They use its server time, count its script calls and pause it briefly to test an outage, so give them a disposable server that nothing else uses:
+`make test-redis` runs the contract tests together with the tenant quota tests and one for the size of all stored plans, which only exist for a real Redis. They use its server time, count its script calls and its memory, and pause it briefly to test an outage, so give them a disposable server that nothing else uses:
 
 ```sh
 export AXIOM_TEST_REDIS_URL=redis://127.0.0.1:6379

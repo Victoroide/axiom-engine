@@ -88,7 +88,7 @@ With [shared tenant quotas](configuration.md#shared-tenant-quotas) enabled:
 
 ## Large Answers
 
-An answer of 256 KiB or more counts toward a limit: one caller can have up to 64 MiB of them open at the same time, and all callers together up to 128 MiB. An answer is open until the client has read it, or until the write timeout: `REQUEST_TIMEOUT` plus 10 seconds, so 65 seconds by default. Each caller always has room for one. Smaller answers, the whole topic list and new study plans never count. A stored plan that is sent again for its `Idempotency-Key` counts.
+An answer of 256 KiB or more counts toward a limit: one caller can have up to 64 MiB of them open at the same time, and all callers together up to 128 MiB. An answer is open until the client has read it, or until the write timeout: `REQUEST_TIMEOUT` plus 10 seconds, so 65 seconds by default. Each caller always has room for one. Smaller answers, the whole topic list and new study plans with a model call never count. A new plan of approved explanations alone counts, also in a stream, where the `error` event has the status 503. A stored plan that is sent again for its `Idempotency-Key` counts too.
 
 Answers this large need a curriculum of about a thousand topics, or of several hundred with long names or approved links. With [approved explanations](knowledge-graph.md#approved-explanations) of 1,000 characters, a study order of about 240 topics is enough, or of about 90 in a script with three bytes for each character, such as Chinese. An MCP answer counts only once, although it is sent as text and as structured data. With the default rate limit, one client address can reach the limit only with answers of more than about 1.3 MB. If you raise the rate limit, divide 64 MiB by the size of your answers. For example, one caller can have about 15 searches open that each find all 20,000 topics of a curriculum.
 
@@ -147,7 +147,7 @@ Unknown topic values echoed in validation error details follow bounded quoting r
 | `409 Conflict` | `idempotency_key_in_progress` | Concurrent request with the same `Idempotency-Key` is in progress |
 | `413 Payload Too Large` | `payload_too_large` | Inbound request body exceeds the 64 KiB (65,536 bytes) limit |
 | `415 Unsupported Media Type` | `unsupported_media_type` | Missing, malformed, unsupported charset, or non-JSON `Content-Type` on a JSON request route |
-| `422 Unprocessable Entity` | `curriculum_context_too_large` | The plan exceeds an edge, byte or call limit, also after [long topics](configuration.md#long-topics) are divided |
+| `422 Unprocessable Entity` | `curriculum_context_too_large` | The plan exceeds an edge, byte or call limit, also after [long topics](configuration.md#long-topics) are divided, or the [prerequisite chains](#response-contract) of its items are too large |
 | `422 Unprocessable Entity` | `idempotency_key_mismatch` | Same `Idempotency-Key` reused with a different request body fingerprint |
 | `422 Unprocessable Entity` | `validation_error` | Unknown topic in `failed_topics`, `mastered_topics`, `target_topics`, `topics`, `mastered`, `target_topic`, or `/api/v1/topics/{topic}/path` |
 | `429 Too Many Requests` | `rate_limit_exceeded` | Client IP budget or enabled tenant budget is exhausted |
@@ -261,7 +261,7 @@ Generates a prerequisite-ordered study plan for a learner from failed topics.
 
 #### Idempotency
 
-Supplying `Idempotency-Key` enables replay of successful HTTP 200 responses for `IDEMPOTENCY_TTL` (see [Configuration](configuration.md#environment-variables)).
+Supplying `Idempotency-Key` enables replay of successful HTTP 200 responses for `IDEMPOTENCY_TTL` (see [Configuration](configuration.md#environment-variables)), or until [newer plans need the space](configuration.md#rate-limit-replay-and-storage-settings).
 
 - **Namespaces**: Verified mode checks `plan:generate` on every request and keys replay by a versioned digest of issuer, tenant, and caller; a replacement token for the same principal can replay an existing response if it retains `plan:generate`. Shared mode uses the presented credential digest in either header. Disabled authentication uses one anonymous namespace. Each mode uses separate entries in memory or Redis.
 - **Replay behaviour**: Repeat requests in the same namespace with the same key and exact body bytes replay the original status, body, and `Content-Type` with `Idempotent-Replayed: true`, a fresh `X-Request-ID`, and fresh rate-limit headers. Only HTTP 200 responses are cached, and TTL starts on completion.
@@ -336,8 +336,9 @@ Adaptive plan items and learning resources follow an output validation and sanit
   - `_meta.resources_unreachable` counts individual occurrences removed by reachability checks (omitted when zero); output-policy removals are counted separately. When `RESOURCE_LINK_CHECK=false` (see [Configuration](configuration.md#environment-variables)), no outbound requests run and response bytes are unchanged.
 - **Approved Links**: A topic with [approved links](knowledge-graph.md#approved-links) has only these, unchanged. The item has all that fit `vark_profile`. If none fits, or without a `vark_profile`, it has the first three of the topic. The rules above for dropped, additional and unreachable resources apply to links of the model.
   - With `RESOURCE_LINK_APPROVED_ONLY=true`, a topic without approved links has `"resources": []`.
+- **Size of the Chains**: The names in the `prerequisite_chain` of all items of a plan can have at most 4 MiB together, as they stand in the JSON. A plan above that gets 422 `curriculum_context_too_large` before any call. With names of 20 characters, that is a chain of about 600 topics, and with names of 60 characters one of about 360. Send the topics that the learner has mastered: they get no item. A larger prompt budget does not help here.
 - **Approved Explanations**: A topic of the plan with an [approved explanation](knowledge-graph.md#approved-explanations) always has an item, and nothing in it comes from the model. `explanation` is the approved text, unchanged, and `resources` has the approved links of the topic, or is `[]`.
-  - The service calls the model only if another topic of the plan needs a text. Without a call, the plan needs no model provider, and an open circuit breaker, the concurrency limit and the prompt budget cannot refuse it. It never gets 502, or 422 `curriculum_context_too_large`.
+  - The service calls the model only if another topic of the plan needs a text. Without a call, the plan needs no model provider, and an open circuit breaker, the concurrency limit and the prompt budget cannot refuse it. It never gets 502, and 422 `curriculum_context_too_large` only for the size of its chains.
   - If the plan needs a call and the call fails, the whole plan fails.
   - The service does not look for addresses in an `explanation`. If learners should see only approved links, do not turn an address in a text of the model into a link.
 - **Origin**: `explanation_source` and `resources_source` say where the content of an item comes from: `model` for a language model, `approved` for texts and links that the operator approved in the curriculum file. Show learners which text a model wrote. Give them the links with `model` too, and say that a model wrote them and nobody checked them. Keep the fields if you store or pass on the items.

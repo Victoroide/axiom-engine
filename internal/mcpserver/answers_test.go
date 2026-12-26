@@ -205,6 +205,40 @@ func TestOpenAnswersAreLimitedForEachCaller(t *testing.T) {
 	}
 }
 
+// TestApprovedPlansAreOpenAnswers leaves one plan unread. No model call would be lost with
+// a second one of approved texts, so it is refused, but not one with a text of a model.
+func TestApprovedPlansAreOpenAnswers(t *testing.T) {
+	type in struct {
+		Model bool `json:"model"`
+	}
+	items := []domain.PlanItem{{Topic: "A", Explanation: strings.Repeat("a", 40<<20), PrerequisiteChain: []string{}, Resources: []domain.Resource{}}}
+	s := mcp.NewServer(&mcp.Implementation{Name: "test", Version: "1"}, &mcp.ServerOptions{SupportedProtocolVersions: []string{julyProtocol}})
+	addTool(s, &mcp.Tool{Name: "generate_study_plan"}, func(_ context.Context, _ *mcp.CallToolRequest, in in) (*mcp.CallToolResult, domain.PlanResponse, error) {
+		plan := domain.PlanResponse{Items: items}
+		if in.Model {
+			plan.Meta.ItemsGenerated = 1
+		}
+		return nil, plan, nil
+	})
+	handler := newStreamableHandler(s, streamableLogger(), streamableOptions{bodyLimit: 1 << 20, jsonResponse: true, caller: func(*http.Request) string { return "one" }})
+	request := func(model bool) *http.Request {
+		return streamableRequest(t, "http://localhost/", "tools/call", "generate_study_plan", streamableMessage("tools/call", julyProtocol, fmt.Sprintf(`{"name":"generate_study_plan","arguments":{"model":%t}}`, model)))
+	}
+	first := &heldWriter{header: http.Header{}, writing: make(chan struct{}), read: make(chan struct{})}
+	writing, done := first.writing, make(chan struct{})
+	go func() { handler.ServeHTTP(first, request(false)); close(done) }()
+	awaitStreamable(t, writing)
+	for _, model := range []bool{false, true} {
+		w := &heldWriter{header: http.Header{}}
+		handler.ServeHTTP(w, request(model))
+		if refused := strings.Contains(w.body.String(), "too many large answers are open"); refused == model {
+			t.Errorf("text of a model %t: %.300s", model, w.body.String())
+		}
+	}
+	close(first.read)
+	awaitStreamable(t, done)
+}
+
 // brokenWriter fails from one of its writes on.
 type brokenWriter struct {
 	http.ResponseWriter
