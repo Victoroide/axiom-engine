@@ -40,6 +40,35 @@ func TestFailureClassNamesTheRefusalOfRedis(t *testing.T) {
 	}
 }
 
+// Redis 6.2 words a refusal inside a script as the error of the script runner, with the
+// place in the script twice. Its texts come from luaRedisGenericCommand of Redis 6.2.
+func TestFailureClassNamesTheRefusalOfRedis62InsideAScript(t *testing.T) {
+	const run = "ERR Error running script (call to f_6c0a1a5a7b6f3d9c8d2d1b0e4f5a6b7c8d9e0f1a): @user_script:3: "
+	const place = "@user_script: 3: "
+	for name, tc := range map[string]struct{ text, want string }{
+		"command":                  {run + place + "The user executing the script can't run this command or subcommand", "permission"},
+		"key":                      {run + place + "The user executing the script can't access at least one of the keys mentioned in the command arguments", "permission"},
+		"memory":                   {run + place + "-OOM command not allowed when used memory > 'maxmemory'.", "memory"},
+		"error of a script":        {run + "user_script:3: The user executing the script can't run this command or subcommand", "refused"},
+		"memory error of a script": {run + "user_script:3: -OOM command not allowed when used memory > 'maxmemory'.", "refused"},
+		"another call":             {run + place + "Unknown Redis command called from Lua script", "refused"},
+		"text of the runner alone": {"The user executing the script can't run this command or subcommand", "refused"},
+		"no script name":           {"ERR Error running script (call to f_6c0a): @user_script:3: " + place + "-OOM command not allowed when used memory > 'maxmemory'.", "refused"},
+		"another code":             {"MISCONF " + run[len("ERR "):] + place + "The user executing the script can't run this command or subcommand", "refused"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			server := miniredis.RunT(t)
+			client := redis.NewClient(&redis.Options{Addr: server.Addr(), MaxRetries: -1})
+			t.Cleanup(func() { _ = client.Close() })
+			server.SetError(tc.text)
+			_, _, err := NewRedis(client, time.Hour, time.Minute).Begin(t.Context(), "key", "fingerprint")
+			if got := FailureClass(err); got != tc.want {
+				t.Errorf("FailureClass(%v) = %q, want %q", err, got, tc.want)
+			}
+		})
+	}
+}
+
 func TestFailureClassNamesAConnectionThatRedisCloses(t *testing.T) {
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	if err != nil {
