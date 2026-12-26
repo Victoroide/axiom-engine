@@ -115,6 +115,15 @@ func (l *collectorLedger) assert(t *testing.T, want int, logs int64) {
 	}
 }
 
+// ledgerPlanner is the adapter with the collectors of a ledger. Only the native client
+// needs one for each call, and collectors is that number.
+func ledgerPlanner(cfg config.LLM, ledger *collectorLedger) (planner *BAML, collectors int) {
+	if cfg.Provider == "aws-bedrock" {
+		return newBAML(cfg, baml.GenerateTopicReply, ledger.open), 1
+	}
+	return New(cfg), 0
+}
+
 func meteredService(planner service.Planner, recorder *metrics.Metrics, timeout time.Duration) *service.ReasoningService {
 	return service.NewReasoningService(graph.NewInMemoryGraph(), planner, service.Options{Metrics: recorder, MaxConcurrency: 16, MaxFailedTopics: 10, LLMTimeout: timeout, Logger: slog.New(slog.DiscardHandler)})
 }
@@ -176,9 +185,12 @@ func TestTokenUsageByProviderAndOutcome(t *testing.T) {
 			want := reported
 			switch mode {
 			case "no-content", "malformed", "throttle", "unauthorized", "internal", "closed":
-				// The native client reports a reply without any choice or content
-				// block as a failed call, and a failed call carries no usage.
+				// A reply without any choice is a failed call, and a failed call
+				// carries no usage.
 				want = [2]int64{}
+			}
+			if provider == "anthropic" && mode == "no-content" {
+				want = reported // Reasoning can use up all tokens before the first text.
 			}
 			t.Run(provider+"/"+mode, func(t *testing.T) {
 				f := newProviderFixture(t, provider, mode)
@@ -189,11 +201,12 @@ func TestTokenUsageByProviderAndOutcome(t *testing.T) {
 						spans = recordProviderSpans(t)
 					}
 					ledger, recorder := &collectorLedger{}, metrics.New()
-					_, err := meteredService(newBAML(f.settings, baml.GenerateTopicReply, ledger.open), recorder, 10*time.Second).GeneratePlan(t.Context(), recursionPlan())
+					planner, collectors := ledgerPlanner(f.settings, ledger)
+					_, err := meteredService(planner, recorder, 10*time.Second).GeneratePlan(t.Context(), recursionPlan())
 					if (err == nil) != (mode == "ok") {
 						t.Fatalf("tracing=%t: plan error = %v", tracing, err)
 					}
-					ledger.assert(t, 1, 1)
+					ledger.assert(t, collectors, int64(collectors))
 					assertTokenSeries(t, scrapeMetrics(t, recorder), want[0], want[1])
 					if fmt.Sprint(err) != fmt.Sprint(unmetered) {
 						t.Errorf("tracing=%t: error = %v, want %v as without metrics", tracing, err, unmetered)
@@ -243,14 +256,15 @@ func TestTokenUsageOfReplyWithoutText(t *testing.T) {
 			}
 			f.setEditReply(edit)
 			ledger, recorder := &collectorLedger{}, metrics.New()
-			_, err := meteredService(newBAML(f.settings, baml.GenerateTopicReply, ledger.open), recorder, 10*time.Second).GeneratePlan(t.Context(), recursionPlan())
+			planner, collectors := ledgerPlanner(f.settings, ledger)
+			_, err := meteredService(planner, recorder, 10*time.Second).GeneratePlan(t.Context(), recursionPlan())
 			if !errors.Is(err, service.ErrInvalidOutput) {
 				t.Fatalf("plan error = %v, want invalid output", err)
 			}
 			if upstream := new(service.UpstreamError); errors.As(err, &upstream) && upstream.Repeatable {
 				t.Errorf("a possible refusal is repeatable: %v", err)
 			}
-			ledger.assert(t, 1, 1)
+			ledger.assert(t, collectors, int64(collectors))
 			assertTokenSeries(t, scrapeMetrics(t, recorder), want[0], want[1])
 		})
 	}
@@ -264,18 +278,16 @@ func TestTokenUsageMissingFromReply(t *testing.T) {
 				delete(reply, "usage")
 				delete(reply, "usageMetadata")
 			})
-			// These two clients require usage and reject a reply without it.
-			rejected := provider == "anthropic" || provider == "google-ai"
-			_, unmetered := meteredService(New(f.settings), nil, 10*time.Second).GeneratePlan(t.Context(), recursionPlan())
-			if (unmetered != nil) != rejected {
-				t.Fatalf("unmetered plan error = %v, want an error = %t", unmetered, rejected)
+			if _, err := meteredService(New(f.settings), nil, 10*time.Second).GeneratePlan(t.Context(), recursionPlan()); err != nil {
+				t.Fatalf("unmetered plan error = %v", err)
 			}
 			ledger, recorder := &collectorLedger{}, metrics.New()
-			_, err := meteredService(newBAML(f.settings, baml.GenerateTopicReply, ledger.open), recorder, 10*time.Second).GeneratePlan(t.Context(), recursionPlan())
-			if fmt.Sprint(err) != fmt.Sprint(unmetered) {
-				t.Errorf("plan error = %v, want %v as without metrics", err, unmetered)
+			planner, collectors := ledgerPlanner(f.settings, ledger)
+			_, err := meteredService(planner, recorder, 10*time.Second).GeneratePlan(t.Context(), recursionPlan())
+			if err != nil {
+				t.Errorf("plan error = %v", err)
 			}
-			ledger.assert(t, 1, 1)
+			ledger.assert(t, collectors, int64(collectors))
 			assertTokenSeries(t, scrapeMetrics(t, recorder), 0, 0)
 		})
 	}
@@ -384,7 +396,7 @@ func TestTokenCountersOverHTTP(t *testing.T) {
 }
 
 func TestNoCollectorWithoutMetricsAndTracing(t *testing.T) {
-	f := newProviderFixture(t, "openai", "ok")
+	f := newProviderFixture(t, "aws-bedrock", "ok")
 	ledger := &collectorLedger{createErr: errCollector}
 	calls, options := 0, 0
 	planner := newBAML(f.settings, func(ctx context.Context, g []types.GraphTuple, topic string, p []string, v string, opts ...baml.CallOptionFunc) (string, error) {
@@ -404,14 +416,14 @@ func TestNoCollectorWithoutMetricsAndTracing(t *testing.T) {
 }
 
 func TestTracingWithoutMetricsKeepsSpanUsage(t *testing.T) {
-	f := newProviderFixture(t, "openai", "ok")
+	f := newProviderFixture(t, "aws-bedrock", "ok")
 	spans, ledger := recordProviderSpans(t), &collectorLedger{}
 	if _, err := meteredService(newBAML(f.settings, baml.GenerateTopicReply, ledger.open), nil, 10*time.Second).GeneratePlan(t.Context(), recursionPlan()); err != nil {
 		t.Fatal(err)
 	}
 	ledger.assert(t, 1, 1)
-	if input, output, count := spanTokens(spans); input != 17 || output != 23 || count != 1 {
-		t.Errorf("span usage = (%d, %d) on %d spans, want (17, 23) on one", input, output, count)
+	if input, output, count := spanTokens(spans); input != 100 || output != 50 || count != 1 {
+		t.Errorf("span usage = (%d, %d) on %d spans, want (100, 50) on one", input, output, count)
 	}
 }
 
@@ -431,7 +443,7 @@ func TestCollectorFailures(t *testing.T) {
 		{name: "token counts, tracing", ledger: &collectorLedger{tokenErr: errCollector}, tracing: true, created: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			f := newProviderFixture(t, "openai", "ok")
+			f := newProviderFixture(t, "aws-bedrock", "ok")
 			spans := tracetest.NewSpanRecorder()
 			if tc.tracing {
 				spans = recordProviderSpans(t)
@@ -452,7 +464,7 @@ func TestCollectorFailures(t *testing.T) {
 
 func TestCollectorIsClearedAfterPanic(t *testing.T) {
 	for _, tracing := range []bool{false, true} {
-		f := newProviderFixture(t, "openai", "ok")
+		f := newProviderFixture(t, "aws-bedrock", "ok")
 		if tracing {
 			recordProviderSpans(t)
 		}
@@ -467,14 +479,14 @@ func TestCollectorIsClearedAfterPanic(t *testing.T) {
 			t.Fatalf("tracing=%t: plan error = %v, want planner panic", tracing, err)
 		}
 		ledger.assert(t, 1, 1)
-		assertTokenSeries(t, scrapeMetrics(t, recorder), 17, 23)
+		assertTokenSeries(t, scrapeMetrics(t, recorder), 100, 50)
 	}
 }
 
 // The call context ends while the adapter opens its collector.
 func TestCollectorIsClearedWhenCanceledBeforeDispatch(t *testing.T) {
 	for _, tracing := range []bool{false, true} {
-		f := newProviderFixture(t, "openai", "ok")
+		f := newProviderFixture(t, "aws-bedrock", "ok")
 		if tracing {
 			recordProviderSpans(t)
 		}
@@ -518,7 +530,7 @@ func TestCollectorIsClearedWhenCanceledDuringCall(t *testing.T) {
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
 				ledger, recorder := &collectorLedger{}, metrics.New()
-				planner := newBAML(f.settings, baml.GenerateTopicReply, ledger.open)
+				planner, collectors := ledgerPlanner(f.settings, ledger)
 				done := make(chan struct{})
 				tracked := plannerFunc(func(ctx context.Context, req service.TopicRequest) ([]domain.PlanItem, error) {
 					defer close(done)
@@ -532,7 +544,7 @@ func TestCollectorIsClearedWhenCanceledDuringCall(t *testing.T) {
 					t.Fatalf("plan error = %v, want cancellation", err)
 				}
 				<-done
-				ledger.assert(t, 1, 1)
+				ledger.assert(t, collectors, int64(collectors))
 				assertTokenSeries(t, scrapeMetrics(t, recorder), 0, 0)
 			})
 		}
@@ -541,7 +553,7 @@ func TestCollectorIsClearedWhenCanceledDuringCall(t *testing.T) {
 
 func TestLateReplyIsCountedAfterCallerLeaves(t *testing.T) {
 	for _, tracing := range []bool{false, true} {
-		f := newProviderFixture(t, "openai", "ok")
+		f := newProviderFixture(t, "aws-bedrock", "ok")
 		var spans *tracetest.SpanRecorder
 		if tracing {
 			spans = recordProviderSpans(t)
@@ -570,44 +582,54 @@ func TestLateReplyIsCountedAfterCallerLeaves(t *testing.T) {
 		close(release)
 		<-done
 		ledger.assert(t, 1, 1)
-		assertTokenSeries(t, scrapeMetrics(t, recorder), 17, 23)
+		assertTokenSeries(t, scrapeMetrics(t, recorder), 100, 50)
 		if tracing {
-			if input, output, count := spanTokens(spans); input != 17 || output != 23 || count != 1 {
-				t.Errorf("span usage = (%d, %d) on %d spans, want (17, 23) on one", input, output, count)
+			if input, output, count := spanTokens(spans); input != 100 || output != 50 || count != 1 {
+				t.Errorf("span usage = (%d, %d) on %d spans, want (100, 50) on one", input, output, count)
 			}
 		}
 	}
 }
 
 func TestConcurrentTokenUsage(t *testing.T) {
-	const plans = 24
-	f := newProviderFixture(t, "openai", "ok")
-	ledger, recorder := &collectorLedger{}, metrics.New()
-	svc := meteredService(newBAML(f.settings, baml.GenerateTopicReply, ledger.open), recorder, 30*time.Second)
-	var calls sync.WaitGroup
-	for range plans {
-		calls.Go(func() {
-			if _, err := svc.GeneratePlan(t.Context(), recursionPlan()); err != nil {
-				t.Error(err)
+	for provider, reported := range map[string][2]int64{"aws-bedrock": {100, 50}, "openai": {17, 23}} {
+		t.Run(provider, func(t *testing.T) {
+			const plans = 24
+			f := newProviderFixture(t, provider, "ok")
+			ledger, recorder := &collectorLedger{}, metrics.New()
+			planner, collectors := ledgerPlanner(f.settings, ledger)
+			svc := meteredService(planner, recorder, 30*time.Second)
+			var calls sync.WaitGroup
+			for range plans {
+				calls.Go(func() {
+					if _, err := svc.GeneratePlan(t.Context(), recursionPlan()); err != nil {
+						t.Error(err)
+					}
+				})
 			}
+			calls.Wait()
+			ledger.assert(t, plans*collectors, int64(plans*collectors))
+			assertTokenSeries(t, scrapeMetrics(t, recorder), reported[0]*plans, reported[1]*plans)
 		})
 	}
-	calls.Wait()
-	ledger.assert(t, plans, plans)
-	assertTokenSeries(t, scrapeMetrics(t, recorder), 17*plans, 23*plans)
 }
 
 func TestUnsampledTraceStillCountsTokens(t *testing.T) {
-	f := newProviderFixture(t, "openai", "ok")
-	tp := sdktrace.NewTracerProvider(sdktrace.WithSampler(sdktrace.NeverSample()))
-	previous := otel.GetTracerProvider()
-	otel.SetTracerProvider(tp)
-	defer otel.SetTracerProvider(previous)
-	defer func() { _ = tp.Shutdown(context.WithoutCancel(t.Context())) }()
-	ledger, recorder := &collectorLedger{}, metrics.New()
-	if _, err := meteredService(newBAML(f.settings, baml.GenerateTopicReply, ledger.open), recorder, 10*time.Second).GeneratePlan(t.Context(), recursionPlan()); err != nil {
-		t.Fatal(err)
+	for provider, reported := range map[string][2]int64{"aws-bedrock": {100, 50}, "openai": {17, 23}} {
+		t.Run(provider, func(t *testing.T) {
+			f := newProviderFixture(t, provider, "ok")
+			tp := sdktrace.NewTracerProvider(sdktrace.WithSampler(sdktrace.NeverSample()))
+			previous := otel.GetTracerProvider()
+			otel.SetTracerProvider(tp)
+			defer otel.SetTracerProvider(previous)
+			defer func() { _ = tp.Shutdown(context.WithoutCancel(t.Context())) }()
+			ledger, recorder := &collectorLedger{}, metrics.New()
+			planner, collectors := ledgerPlanner(f.settings, ledger)
+			if _, err := meteredService(planner, recorder, 10*time.Second).GeneratePlan(t.Context(), recursionPlan()); err != nil {
+				t.Fatal(err)
+			}
+			ledger.assert(t, collectors, int64(collectors))
+			assertTokenSeries(t, scrapeMetrics(t, recorder), reported[0], reported[1])
+		})
 	}
-	ledger.assert(t, 1, 1)
-	assertTokenSeries(t, scrapeMetrics(t, recorder), 17, 23)
 }

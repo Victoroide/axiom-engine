@@ -51,7 +51,7 @@ func runMCP(args []string) (err error) {
 	defer cancel()
 	lifecycle := mcpserver.NewLifecycle(ctx)
 	defer lifecycle.Cancel()
-	s := mcpserver.NewWithCurriculum(cfg, curriculum, llm.New(cfg.LLM), logger, buildVersion())
+	s := mcpserver.NewWithCurriculum(cfg, curriculum, llm.NewForVersion(buildVersion(), cfg.LLM), logger, buildVersion())
 	s.AddReceivingMiddleware(lifecycle.Middleware)
 	signals := notifyShutdown(cfg)
 	defer signal.Stop(signals)

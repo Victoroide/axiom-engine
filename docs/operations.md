@@ -31,13 +31,15 @@ Each process has one in-memory circuit breaker (`gobreaker`) for its configured 
 |---|---|
 | `status` 401 or 403, `AccessDeniedException`, `credentials` | API key or AWS credentials, and the permission for the model. With Bedrock, 401 can also stand for 400 |
 | `status` 400 or 404, `ResourceNotFoundException`, `ValidationException` | `LLM_MODEL`, `LLM_BASE_URL`, `AWS_REGION`, `LLM_MAX_OUTPUT_TOKENS`, which can be above the maximum of the model, and [`LLM_REASONING_EFFORT`](configuration.md#reasoning-effort), whose value the model can refuse. With `google-ai`, a wrong `GOOGLE_API_KEY` also gives 400. With `LLM_BASE_URL`, also check `LLM_PROVIDER`: `openai` and `openai-generic` [send different fields](configuration.md#model-provider-settings) |
+| `status` 301 to 308 | `LLM_BASE_URL`: the server sends requests to [another address](configuration.md#connections-to-the-provider). Use that address |
 | `status` 402 | Credit and billing of the provider account |
 | `throttled`, `ServiceQuotaExceededException` (outcome `rejected`) | Quota of the provider, then `LLM_MAX_CONCURRENCY` |
 | `status` 500 or higher, `InternalServerException`, `ServiceUnavailableException`, `ModelTimeoutException`, `ModelErrorException` | Status page or log of the provider |
-| `connection` | `LLM_BASE_URL`, DNS, outbound network. A `duration_ms` near 10,000 means that no connection opened within the fixed 10 seconds. With a longer one, the connection can have broken during the answer: check the log of the model server and the time limit of a proxy in between. In a container with an AWS role, also the credential endpoint |
+| `connection` | `LLM_BASE_URL`, DNS, outbound network, [proxy](configuration.md#connections-to-the-provider), and with `aws-bedrock` the certificates of the host. A `duration_ms` near 10,000 means that no connection opened within the fixed 10 seconds. With a longer one, the connection can have broken during the answer: check the log of the model server and the time limit of a proxy in between. In a container with an AWS role, also the credential endpoint |
+| `tls` | The certificate of the model server cannot be verified: check the CA certificates of the host, `SSL_CERT_FILE` for an internal authority, and that the certificate names the host in `LLM_BASE_URL` ([Connections to the provider](configuration.md#connections-to-the-provider)). With `aws-bedrock` this is `connection` |
 | `token_limit` | Number of prerequisites of the topic, and `LLM_MAX_OUTPUT_TOKENS`, which also covers the reasoning of a model that reasons. Lower [`LLM_REASONING_EFFORT`](configuration.md#reasoning-effort), or raise `LLM_TIMEOUT` and `REQUEST_TIMEOUT` with the limit |
 | `unfinished_reply` | The provider ended the reply before it was complete: check its content filter or guardrail against the topic names, then the context window of the model. With `openai` and `LLM_BASE_URL`, also whether the server ends a complete reply with `stop` |
-| `unreadable_reply` | The model: its reply was not the requested JSON. A reply that ended before its first text can look the same, because of a filter or because the reasoning of an Anthropic, Bedrock or Google model used up `LLM_MAX_OUTPUT_TOKENS` |
+| `unreadable_reply` | The model: its reply was not the requested JSON. A reply that ended before its first text can look the same, because of a filter or because the reasoning of a Bedrock model used up `LLM_MAX_OUTPUT_TOKENS` |
 | `deadline` | `LLM_TIMEOUT`, the load of the model server, and whether the model reasons before it answers, which [`LLM_REASONING_EFFORT`](configuration.md#reasoning-effort) sets |
 | `error` | `LLM_BASE_URL`: the answer was not one of a model API |
 
@@ -323,8 +325,8 @@ The reasoning pipeline produces the following span hierarchy for `POST /api/v1/a
   - `gen_ai.request.model`: configured model identifier.
   - `gen_ai.request.max_tokens`: value of `LLM_MAX_OUTPUT_TOKENS`, or the [default for the model](configuration.md#default-reply-limit).
   - `gen_ai.request.temperature`: `0.1`, only when the request [sends a temperature](configuration.md#model-provider-settings).
-  - `gen_ai.usage.input_tokens`: prompt tokens counted by the BAML collector.
-  - `gen_ai.usage.output_tokens`: completion tokens counted by the BAML collector.
+  - `gen_ai.usage.input_tokens`: prompt tokens that the provider reports.
+  - `gen_ai.usage.output_tokens`: completion tokens that the provider reports.
 - **`plan.merge`**: Measures deduplication and merging of parallel topic recommendations.
 - **`plan.validate_output`**: Measures graph prerequisite closure filtering and coverage validation. Failures set `error.type="invalid_output"`.
 

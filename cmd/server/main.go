@@ -125,7 +125,7 @@ func runHTTP(args []string, stdout io.Writer) (err error) {
 	}
 	reload = startGraphReload(cfg, curriculum, logger)
 	logStartup(logger, cfg, curriculum.Current().Graph(), os.Getenv, os.ReadFile, startupHTTP)
-	deps := server.Dependencies{Curriculum: curriculum, Planner: llm.New(cfg.LLM), Logger: logger}
+	deps := server.Dependencies{Curriculum: curriculum, Planner: llm.NewForVersion(buildVersion(), cfg.LLM), Logger: logger}
 	if reload != nil {
 		deps.GraphReloadCounts = reload.counts
 	}

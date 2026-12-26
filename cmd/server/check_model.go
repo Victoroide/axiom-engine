@@ -28,7 +28,7 @@ func runCheckModel(args []string, stdout io.Writer) (err error) {
 	if err != nil {
 		return err
 	}
-	reasoning := service.NewReasoningServiceWithCurriculum(curriculum, llm.New(cfg.LLM), service.Options{PromptBudget: cfg.PromptBudget, LLMTimeout: cfg.LLMTimeout, MaxFailedTopics: cfg.MaxFailedTopics, Logger: logger})
+	reasoning := service.NewReasoningServiceWithCurriculum(curriculum, llm.NewForVersion(buildVersion(), cfg.LLM), service.Options{PromptBudget: cfg.PromptBudget, LLMTimeout: cfg.LLMTimeout, MaxFailedTopics: cfg.MaxFailedTopics, Logger: logger})
 	call, err := reasoning.HardestCall(context.Background())
 	if err != nil {
 		return err

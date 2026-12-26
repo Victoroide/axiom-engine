@@ -43,7 +43,7 @@ type LLM struct {
 	MaxOutputTokens int
 	// ReasoningEffort is LLM_REASONING_EFFORT. Empty means the default of the provider.
 	ReasoningEffort string
-	// Timeout is LLM_TIMEOUT. Zero leaves the limit to the native client.
+	// Timeout is LLM_TIMEOUT. Zero leaves the limit to the client.
 	Timeout time.Duration
 }
 

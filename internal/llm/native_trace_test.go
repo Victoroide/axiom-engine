@@ -60,7 +60,7 @@ func TestAdapterDisablesNativeTraceExport(t *testing.T) {
 	observations := &nativeTraceObservations{control: make(chan struct{})}
 	receiver := httptest.NewServer(observations.handler(t, nil))
 	t.Cleanup(receiver.Close)
-	f := newProviderFixture(t, "openai", "unknown")
+	f := newProviderFixture(t, "aws-bedrock", "unknown")
 	t.Setenv("BOUNDARY_SECRET", "dummy-native-trace-secret")
 	t.Setenv("BOUNDARY_Project_ID", "dummy-native-trace-project")
 	t.Setenv("BOUNDARY_BASE_URL", receiver.URL)

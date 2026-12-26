@@ -25,6 +25,9 @@ func checkedModel(t *testing.T, reply func(names []string) (status int, content,
 	calls = &atomic.Int64{}
 	backend := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		calls.Add(1)
+		if want := "axiom-engine/" + buildVersion(); r.UserAgent() != want {
+			t.Errorf("User-Agent = %q, want %q", r.UserAgent(), want)
+		}
 		var body struct {
 			Messages []struct{ Content json.RawMessage }
 		}

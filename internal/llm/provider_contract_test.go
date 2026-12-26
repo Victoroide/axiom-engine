@@ -46,8 +46,10 @@ func TestAdapterProviderResponses(t *testing.T) {
 					if !reflect.DeepEqual(items, tc.items) || tc.class != nil && !errors.Is(err, tc.class) || service.LLMOutcome(err) != tc.outcome {
 						t.Errorf("items = %+v, error = %v, outcome = %s; want %+v, %v, %s", items, err, service.LLMOutcome(err), tc.items, tc.class, tc.outcome)
 					}
-					if tc.mode == "unknown" && (err == nil || !strings.Contains(err.Error(), providerText)) {
-						t.Errorf("native error did not include the provider diagnostic: %v", err)
+					// Only the native client puts the text of the provider into its error.
+					native := provider == "aws-bedrock"
+					if err != nil && (tc.mode == "unknown" || !native) && strings.Contains(err.Error(), providerText) != native {
+						t.Errorf("error includes the text of the provider = %t: %v", !native, err)
 					}
 					if attempts := f.count(); attempts != 1 {
 						t.Errorf("attempts = %d, want 1", attempts)

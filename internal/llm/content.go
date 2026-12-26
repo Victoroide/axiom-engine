@@ -22,6 +22,7 @@ func captureCollector(ctx context.Context, span trace.Span, collector runtime.Co
 	if err != nil || log == nil {
 		return
 	}
+	var messages []promptMessage
 	call, err := log.SelectedCall()
 	if err == nil && call != nil {
 		request, err := call.HttpRequest()
@@ -30,16 +31,29 @@ func captureCollector(ctx context.Context, span trace.Span, collector runtime.Co
 			if err == nil && body != nil {
 				text, err := body.Text()
 				if err == nil {
-					for i, message := range promptMessages(provider, text) {
-						prefix := "gen_ai.prompt." + strconv.Itoa(i)
-						telemetry.SetContent(span, prefix+".role", message.role)
-						telemetry.SetContent(span, prefix+".content", message.content)
-					}
+					messages = promptMessages(provider, text)
 				}
 			}
 		}
 	}
-	if completion, err := log.RawLLMResponse(); err == nil && completion != "" {
+	completion, err := log.RawLLMResponse()
+	if err != nil {
+		completion = ""
+	}
+	captureContent(ctx, span, messages, completion)
+}
+
+// captureContent writes the texts of a call into its span if the settings allow it.
+func captureContent(ctx context.Context, span trace.Span, messages []promptMessage, completion string) {
+	if !telemetry.CaptureContent(ctx) {
+		return
+	}
+	for i, message := range messages {
+		prefix := "gen_ai.prompt." + strconv.Itoa(i)
+		telemetry.SetContent(span, prefix+".role", message.role)
+		telemetry.SetContent(span, prefix+".content", message.content)
+	}
+	if completion != "" {
 		telemetry.SetContent(span, "gen_ai.completion.0.role", "assistant")
 		telemetry.SetContent(span, "gen_ai.completion.0.content", completion)
 	}

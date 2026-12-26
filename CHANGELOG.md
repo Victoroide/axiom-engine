@@ -6,6 +6,20 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+**Upgrade considerations:**
+
+- **Connections to the model provider:** Nothing to do with `aws-bedrock`. For every other provider the service now opens them itself, see [Connections to the provider](docs/configuration.md#connections-to-the-provider).
+  - Certificates: the trust store of the system counts, no longer a list inside the model library. The image has one. On another host, install its package of CA certificates. Without it, every call to an `https://` address fails with the `reason` `tls`. A model server with a certificate of an internal authority now works: name the PEM file of the authority in `SSL_CERT_FILE`.
+  - Proxies: `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` count as before, but `localhost` and loopback addresses never use a proxy.
+  - Redirects: only those to the same server are followed. For any other, `planner.failed` shows its `status`, such as 307. Set `LLM_BASE_URL` to the final address.
+  - Firewalls and gateways: requests use HTTP/1.1 and name the service as `User-Agent: axiom-engine/<version>`.
+- **Log records:** Nothing to do. `planner.failed` has a new `reason`, `tls`, for a certificate that cannot be verified, so an alert on `connection` for that case needs `tls` too.
+
+### Changed
+
+- The service now sends the requests to OpenAI, Anthropic, Google, Ollama and compatible servers itself, no longer with the model library, whose version line has ended. The content of the requests is the same. Amazon Bedrock still uses the library.
+  - **Replies:** one without token counts, or with counts that cannot be read, is now accepted from every provider and adds nothing to `axiom_llm_tokens_total`. If a model of Anthropic or Google used up all tokens for reasoning, the `reason` is now `token_limit` instead of `unreadable_reply`, and its tokens count. An answer of more than 8 MB is refused.
+
 ## [0.14.0] - 2026-12-26
 
 **Upgrade considerations:**

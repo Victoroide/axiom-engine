@@ -637,7 +637,7 @@ Standard JSON lines for these records are at most 1024 bytes including the newli
 Each dispatched model call that fails emits one `WARN` record `planner.failed`, on both the HTTP API and MCP. The plan can [still succeed](architecture.md#second-try-of-a-topic). The record never includes provider text, prompts, or replies. Its fields are `request_id`, `topic` capped at 128 characters, `duration_ms`, and:
 
 - `outcome`: `throttled`, `unavailable`, `rejected`, `invalid_output`, `deadline`, or `error`.
-- At most one detail: `reason` (`connection`, `credentials`, `token_limit`, `unfinished_reply`, or `unreadable_reply`), `exception` (one of the known Bedrock exception names), or `status` (the provider HTTP status when neither of these applies). With Bedrock, 401 can also stand for 400.
+- At most one detail: `reason` (`connection`, `credentials`, `tls`, `token_limit`, `unfinished_reply`, or `unreadable_reply`), `exception` (one of the known Bedrock exception names), or `status` (the provider HTTP status when neither of these applies). With Bedrock, 401 can also stand for 400.
 
 Canceled calls, recovered panics, queue timeouts, calls rejected by an open circuit breaker, and replies that omit a requested topic write no `planner.failed`.
 

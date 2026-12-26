@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+
+	"github.com/Victoroide/axiom-engine/internal/config"
 )
 
 type chatMessage struct {
@@ -41,8 +43,8 @@ func (c *client) openAIFormat(prompt string) format {
 	if sendsTemperature(c.cfg) {
 		body.Temperature = plannerTemperature
 	}
-	if c.effort != defaultEffort {
-		body.ReasoningEffort = c.effort
+	if effort := c.cfg.Effort(); effort != config.ReasoningEffortDefault {
+		body.ReasoningEffort = effort
 	}
 	header := http.Header{}
 	if c.cfg.APIKey != "" {
