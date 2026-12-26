@@ -2,7 +2,6 @@ package llm
 
 import (
 	"context"
-	"encoding/json"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -13,15 +12,12 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
-	"reflect"
 	"regexp"
-	"slices"
 	"strings"
 	"sync"
 	"testing"
 	"time"
 
-	baml "github.com/Victoroide/axiom-engine/baml_client"
 	"github.com/Victoroide/axiom-engine/internal/config"
 	"github.com/Victoroide/axiom-engine/internal/service"
 )
@@ -655,59 +651,4 @@ func TestBedrockProxies(t *testing.T) {
 			t.Errorf("proxy for %s = %q, want %q", target, got, want)
 		}
 	}
-}
-
-// The requests have the content that the library sends, for each kind of model.
-func TestBedrockRequestsMatchTheLibrary(t *testing.T) {
-	texts := []string{"Recursion", `"quotes" and \ back`, "{{ braces }} {% x %}", "two\nlines\tand a tab", "<b>&amp;</b>", "مقدمة", "प्रोग्रामिंग", "递归 と 再帰", "é e\u0301 \u200d👩‍💻\u2028", "\x7f\u00a0"}
-	for _, model := range []string{"amazon.nova-micro-v1:0", "us.anthropic.claude-sonnet-4-5-20250929-v1:0", "openai.gpt-5", "openai.gpt-oss-120b-1:0", "arn:aws:bedrock:us-east-1:" + awsAccount + ":inference-profile/us.anthropic.claude-opus-4-1", "arn:aws:bedrock:us-east-1:" + awsAccount + ":application-inference-profile/a1b2 c"} {
-		t.Run(model, func(t *testing.T) {
-			f := newProviderFixture(t, "aws-bedrock", "ok")
-			// The race detector does not see that a request of the library comes later.
-			f.mu.Lock()
-			f.settings.Model = model
-			f.mu.Unlock()
-			library := newBAML(f.settings, baml.GenerateTopicReply, baml.NewCollector)
-			own := newPlanner(f.settings, askForPlan(newBedrock(f.settings).ask))
-			for i, text := range texts {
-				r := topicRequest()
-				r.Topic, r.PrerequisiteOrder = text, append(slices.Clone(texts[:i]), "end")
-				r.GraphContext[0].Object = text
-				r.VARKProfile = []string{"visual", ""}[i%2]
-				for _, planner := range []*BAML{library, own} {
-					if _, err := planner.GenerateTopic(t.Context(), r); err != nil {
-						t.Fatal(err)
-					}
-				}
-			}
-			requests := f.capturedRequests()
-			if len(requests) != 2*len(texts) {
-				t.Fatalf("requests = %d, want %d", len(requests), 2*len(texts))
-			}
-			for i := 0; i < len(requests); i += 2 {
-				want, got := bedrockBody(t, requests[i].body), bedrockBody(t, requests[i+1].body)
-				if !reflect.DeepEqual(got, want) || requests[i+1].target != requests[i].target {
-					t.Errorf("request %d\n got %s %.900v\nwant %s %.900v", i/2, requests[i+1].target, got, requests[i].target, want)
-				}
-			}
-		})
-	}
-}
-
-// bedrockBody decodes a body. The library adds an empty object for other fields and
-// writes the temperature with more digits of the same number.
-func bedrockBody(t *testing.T, text string) map[string]any {
-	t.Helper()
-	var body map[string]any
-	if err := json.Unmarshal([]byte(text), &body); err != nil {
-		t.Fatal(err)
-	}
-	if other, found := body["additionalModelRequestFields"].(map[string]any); found && len(other) == 0 {
-		delete(body, "additionalModelRequestFields")
-	}
-	limits, _ := body["inferenceConfig"].(map[string]any)
-	if temperature, found := limits["temperature"].(float64); found {
-		limits["temperature"] = float32(temperature)
-	}
-	return body
 }

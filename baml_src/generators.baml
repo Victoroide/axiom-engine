@@ -1,6 +1,0 @@
-generator target {
-  output_type "go"
-  output_dir "../"
-  version "0.226.3"
-  client_package_name "github.com/Victoroide/axiom-engine"
-}

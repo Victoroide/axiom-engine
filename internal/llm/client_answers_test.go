@@ -70,8 +70,7 @@ func ownSettings(provider, server string) config.LLM {
 }
 
 // answerServer answers every request with the last status and body given to answerWith.
-// They are atomic because the race detector does not see that a call of the library
-// ends after its answer.
+// They are atomic because the server reads them in goroutines of its own.
 func answerServer(t *testing.T) (address string, answerWith func(status int, body string)) {
 	t.Helper()
 	type response struct {

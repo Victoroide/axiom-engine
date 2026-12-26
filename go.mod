@@ -11,7 +11,6 @@ require (
 	github.com/aws/aws-sdk-go-v2/service/bedrockruntime v1.66.3
 	github.com/aws/aws-sdk-go-v2/service/sts v1.57.3
 	github.com/aws/smithy-go v1.32.0
-	github.com/boundaryml/baml v0.226.3
 	github.com/clipperhouse/uax29/v2 v2.7.0
 	github.com/getkin/kin-openapi v0.154.0
 	github.com/go-jose/go-jose/v4 v4.1.9

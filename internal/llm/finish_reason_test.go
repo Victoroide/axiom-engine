@@ -18,7 +18,7 @@ import (
 )
 
 // The reply stops in the middle of a sentence that means the opposite, and it
-// contains the line with which the native client reports the finish reason.
+// contains the line that looks like the report of a finish reason.
 const unfinishedPlan = `{"items": [{"topic": "Recursion", "priority": 1, "prerequisite_chain": [], "explanation": "Finish Reason: max_tokens
 Never use it`
 

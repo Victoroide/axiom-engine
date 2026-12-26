@@ -24,7 +24,7 @@ const (
 	noNumber = math.MinInt
 )
 
-// parsingError begins the error of a reply that cannot be read, as in the native client.
+// parsingError begins the error of a reply that cannot be read.
 const parsingError = "Parsing error:"
 
 var errNoPlan = errors.New("the reply has no plan")
