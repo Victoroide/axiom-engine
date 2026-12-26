@@ -103,6 +103,7 @@ Replace `<type>`, `<scope>`, and `<subject>` according to these rules:
 - Complete the pull request template with a summary, motivation, implementation notes, and the local checks run.
 - Ensure all automated CI workflows pass.
 - Include unit tests for new functionality and regression tests for bug fixes.
+- A test for speed compares two input sizes or counts steps. Do not give it a limit in seconds: with race detection on a shared runner, code can take over 100 times as long.
 - Update relevant documentation and [CHANGELOG.md](CHANGELOG.md) when user-visible behavior changes.
 - Address the maintainer's review comments before merging.
 

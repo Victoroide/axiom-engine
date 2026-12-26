@@ -186,8 +186,12 @@ func TestSimilarNamesCapsTheList(t *testing.T) {
 	}
 }
 
+// A slow or busy machine must not fail this test, so it compares two sizes instead of reading
+// seconds: eight times the names take about ten times as long. If every random name is compared
+// with every other one, it is over 20 times. The dense names reach the limit of warnings early,
+// so they only time the preparation.
 func TestSimilarNamesAreFastForTheLimitOfTopics(t *testing.T) {
-	const limit = 10 * time.Second // generous: a slow machine must not fail
+	const factor, limit = 8, 16
 	rng := rand.New(rand.NewPCG(1, 2))
 	random := make([]string, 0, maxGraphNodes)
 	seen := map[string]bool{}
@@ -206,15 +210,26 @@ func TestSimilarNamesAreFastForTheLimitOfTopics(t *testing.T) {
 		dense = append(dense, fmt.Sprintf("Topic %c%c%c", 'a'+i%26, 'a'+i/26%26, 'a'+i/676))
 	}
 	for name, names := range map[string][]string{"random names": random, "names that all differ in one place": dense} {
-		g := namesGraph(t, names...)
-		start := time.Now()
-		got := g.SimilarNames()
-		elapsed := time.Since(start)
-		t.Logf("%s: %d topics, %d warnings in %v", name, len(names), len(got), elapsed)
-		if elapsed > limit {
-			t.Fatalf("%s took %v, limit %v", name, elapsed, limit)
+		small, large := namesGraph(t, names[:len(names)/factor]...), namesGraph(t, names...)
+		var growth float64
+		for range 3 { // another program can slow down one run, but hardly three
+			growth = float64(timeOfSimilarNames(large)) / float64(timeOfSimilarNames(small))
+			t.Logf("%s: %d times the names took %.1f times as long", name, factor, growth)
+			if growth <= limit {
+				break
+			}
+		}
+		if growth > limit {
+			t.Errorf("%s: %d times the names took %.1f times as long, limit %d", name, factor, growth, limit)
 		}
 	}
+}
+
+func timeOfSimilarNames(g *InMemoryGraph) time.Duration {
+	runtime.GC() // what came before must not be collected during the measurement
+	start := time.Now()
+	g.SimilarNames()
+	return time.Since(start)
 }
 
 func TestSimilarNamesNeedLittleMemoryForLongNames(t *testing.T) {
