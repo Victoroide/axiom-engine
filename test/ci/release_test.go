@@ -150,22 +150,28 @@ func TestReleaseDockerBuildArguments(t *testing.T) {
 	t.Setenv("BUILD_DATE", "2026-11-25T00:00:00Z")
 	t.Setenv("IMAGE", "axiom-engine:local")
 
-	for _, tc := range []struct {
-		name string
-		cmd  *exec.Cmd
-		args []string
-	}{
-		{"local", exec.CommandContext(t.Context(), "make", "docker-build"), []string{"build", "--target", "runtime"}},
-		{"release", exec.CommandContext(t.Context(), "make", "docker-build-release"), []string{
+	release := func(sbom string) []string {
+		return []string{
 			"buildx", "build", "--platform", "linux/amd64", "--load",
 			"--output", "type=oci,dest=" + filepath.Join(os.Getenv("RUNNER_TEMP"), "runtime-amd64.tar"),
 			"--build-arg", "VERSION=" + os.Getenv("VERSION"),
 			"--build-arg", "VCS_REF=" + os.Getenv("VCS_REF"),
 			"--build-arg", "BUILD_DATE=" + os.Getenv("BUILD_DATE"),
-			"--provenance=mode=max", "--sbom=true", "--target", "runtime",
-		}},
+			"--provenance=mode=max", "--sbom=" + sbom, "--target", "runtime",
+		}
+	}
+	for _, tc := range []struct {
+		name, generator string
+		cmd             *exec.Cmd
+		args            []string
+	}{
+		{"local", "", exec.CommandContext(t.Context(), "make", "docker-build"), []string{"build", "--target", "runtime"}},
+		{"release", "", exec.CommandContext(t.Context(), "make", "docker-build-release"), release("true")},
+		{"release with a generator", "scanner:1@sha256:0", exec.CommandContext(t.Context(), "make", "docker-build-release"), release("generator=scanner:1@sha256:0")},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			// The release workflow sets it for every step, also for this test.
+			t.Setenv("SBOM_GENERATOR", tc.generator)
 			if err := root.WriteFile("docker-args", nil, 0o600); err != nil {
 				t.Fatal(err)
 			}
