@@ -19,6 +19,8 @@ import (
 	"strings"
 	"time"
 
+	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 	"golang.org/x/net/http/httpproxy"
 
 	"github.com/Victoroide/axiom-engine/internal/config"
@@ -37,8 +39,6 @@ const (
 	// maxAnswerHeaderBytes limits the header of an answer in the same way.
 	maxAnswerHeaderBytes = 1 << 20
 	maxRedirects         = 10
-	// defaultEffort leaves the reasoning effort to the model.
-	defaultEffort = "default"
 )
 
 // The errors of a call say what happened in words of their own. Those of net/http
@@ -54,7 +54,6 @@ var (
 type client struct {
 	cfg     config.LLM
 	agent   string
-	effort  string
 	connect time.Duration
 	limit   time.Duration
 	roots   *x509.CertPool
@@ -80,7 +79,7 @@ type answer struct {
 
 // newClient reads the certificates and proxies of the environment once.
 func newClient(cfg config.LLM, version string) *client {
-	c := &client{cfg: cfg, agent: "axiom-engine", effort: defaultEffort, connect: connectTimeout, limit: callLimit, roots: extraRoots(os.Getenv("SSL_CERT_FILE")), proxy: environmentProxy()}
+	c := &client{cfg: cfg, agent: "axiom-engine", connect: connectTimeout, limit: callLimit, roots: extraRoots(os.Getenv("SSL_CERT_FILE")), proxy: environmentProxy()}
 	if cfg.Timeout > 0 {
 		c.limit = cfg.Timeout + limitMargin
 	}
@@ -117,6 +116,16 @@ func environmentProxy() func(*http.Request) (*url.URL, error) {
 	settings.HTTPProxy, settings.HTTPSProxy = cmp.Or(settings.HTTPProxy, all), cmp.Or(settings.HTTPSProxy, all)
 	choose := settings.ProxyFunc()
 	return func(r *http.Request) (*url.URL, error) { return choose(r.URL) }
+}
+
+// askForPlan sends the prompt for one topic and records its content and its tokens.
+func (c *client) askForPlan(ctx context.Context, span trace.Span, r service.TopicRequest) (string, error) {
+	prompt := writePrompt(r)
+	reply, err := c.ask(ctx, prompt)
+	captureContent(ctx, span, []promptMessage{{"user", prompt}}, reply.text)
+	span.SetAttributes(attribute.Int64("gen_ai.usage.input_tokens", reply.input), attribute.Int64("gen_ai.usage.output_tokens", reply.output))
+	service.RecordTokenUsage(ctx, reply.input, reply.output)
+	return reply.text, err
 }
 
 // ask returns the reply of the model to one prompt. A reply that was cut at the
@@ -160,14 +169,14 @@ func (c *client) post(ctx context.Context, f format) ([]byte, error) {
 	}})
 	request, err := http.NewRequestWithContext(traced, http.MethodPost, f.address, bytes.NewReader(body))
 	if err != nil {
-		return nil, unavailable()
+		return nil, unavailable(err)
 	}
 	request.Header = f.header
 	request.Header.Set("Content-Type", "application/json")
 	request.Header.Set("User-Agent", c.agent)
 	response, err := (&http.Client{Transport: c.transport(ctx), CheckRedirect: stayWithProvider}).Do(request)
 	if err != nil {
-		return nil, unavailable()
+		return nil, unavailable(err)
 	}
 	defer func() { _ = response.Body.Close() }()
 	if response.StatusCode < 200 || response.StatusCode > 299 {
@@ -178,7 +187,7 @@ func (c *client) post(ctx context.Context, f format) ([]byte, error) {
 	case len(data) > maxAnswerBytes:
 		return nil, &service.UpstreamError{Class: service.ErrInvalidOutput, Reason: service.ReasonUnreadableReply, Err: errAnswerTooLarge}
 	case err != nil:
-		return nil, unavailable()
+		return nil, unavailable(err)
 	}
 	return data, nil
 }
@@ -223,8 +232,15 @@ func port(u *url.URL) string {
 	return cmp.Or(u.Port(), "80")
 }
 
-func unavailable() error {
-	return &service.UpstreamError{Class: service.ErrUpstreamUnavailable, Reason: service.ReasonConnection, Err: errNoAnswer}
+// unavailable returns the error of a call without a complete answer. The text of err
+// stays out.
+func unavailable(err error) error {
+	reason := service.ReasonConnection
+	var certificate *tls.CertificateVerificationError
+	if errors.As(err, &certificate) {
+		reason = service.ReasonTLS
+	}
+	return &service.UpstreamError{Class: service.ErrUpstreamUnavailable, Reason: reason, Err: errNoAnswer}
 }
 
 // statusError returns the class of an HTTP status. The text of the provider stays out.

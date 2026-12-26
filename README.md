@@ -8,7 +8,7 @@
 [![Latest Release](https://img.shields.io/github/v/release/Victoroide/axiom-engine)](https://github.com/Victoroide/axiom-engine/releases)
 [![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 
-AxiomEngine is a Go microservice that generates personalized, prerequisite-ordered adaptive study plans from student assessment deficits. It combines an in-memory curriculum knowledge graph with model inference through a generated BAML client.
+AxiomEngine is a Go microservice that generates personalized, prerequisite-ordered adaptive study plans from student assessment deficits. It combines an in-memory curriculum knowledge graph with model inference.
 
 The model provider is configurable: Amazon Bedrock by default, or OpenAI, Anthropic, Google AI, Ollama or a generic OpenAI-compatible endpoint.
 
@@ -24,7 +24,7 @@ Where to start:
 ## Features
 
 - **Knowledge-graph reasoning**: prerequisite chains (depth-first search) and local subgraphs (breadth-first search) over an immutable in-memory graph.
-- **Configurable model providers**: `aws-bedrock` (default), `openai`, `anthropic`, `google-ai`, `ollama` or `openai-generic`, called through BAML. See [model provider settings](docs/configuration.md#model-provider-settings).
+- **Configurable model providers**: `aws-bedrock` (default), `openai`, `anthropic`, `google-ai`, `ollama` or `openai-generic`. See [model provider settings](docs/configuration.md#model-provider-settings).
 - **Links in the form a learner prefers**: optionally videos, audio, texts or exercises.
 - **Bounded fan-out**: parallel per-topic model calls, bounded per request and by a process-wide concurrency limit, behind a circuit breaker.
 - **Plan streaming**: concept progress and the completed plan over SSE. A failed write to the client cancels the request.

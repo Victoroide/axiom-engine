@@ -241,7 +241,14 @@ func TestCutReplyKeepsCompleteItems(t *testing.T) {
 				if !service.CutAtTokenLimit(err) || !errors.As(err, &failure) {
 					t.Fatalf("error = %.200v", err)
 				}
-				if got := cutReply(failure.Err.Error()); got != tc.text {
+				got := ""
+				if provider == "aws-bedrock" {
+					got = cutReply(failure.Err.Error())
+				} else {
+					reply, _ := newClient(f.settings, "").ask(t.Context(), "p")
+					got = reply.text
+				}
+				if got != tc.text {
 					t.Errorf("reply of %d bytes, want %d: %.300q", len(got), len(tc.text), got)
 				}
 				var topics []string

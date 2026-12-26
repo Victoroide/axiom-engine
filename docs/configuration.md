@@ -110,6 +110,17 @@ The key of the selected provider may contain only visible ASCII characters (`0x2
 - It prints one JSON line with the `outcome`, the seconds, the tokens and the limits, and ends with exit code 0 if the reply is complete and explains the topic, otherwise with 1. A reply that was cut at the limit counts as a failure, also if a plan could still use it. [Diagnostic and Mitigation Steps](operations.md#diagnostic-and-mitigation-steps) explains a failure. The `reason` `missing_topic` means that the reply left out the topic itself.
 - If every topic has an approved explanation, it prints `{"outcome":"not_needed"}` and makes no call.
 
+#### Connections to the provider
+
+For every provider except `aws-bedrock`:
+
+- **Certificates:** the service trusts the certificate authorities of the system. To trust an internal one too, name its PEM file in `SSL_CERT_FILE`. A file that cannot be read is ignored. The image has the public authorities. Another host needs its package of CA certificates. TLS 1.2 is the minimum.
+- **Proxies:** `HTTPS_PROXY` counts for `https://` addresses and `HTTP_PROXY` for `http://`. `ALL_PROXY` counts where the matching one is unset. `NO_PROXY` lists hosts without a proxy, and `localhost` and loopback addresses never use one. The names also work in lower case. The address of a proxy begins with `http://`, `https://` or `socks5://`.
+- **Redirects:** the service follows one only to the same host and port, or from `http://` to `https://` on the default ports, and only with status 307 or 308. The API key never goes to another server.
+- **Requests** use HTTP/1.1, open one connection each, and name the service as `User-Agent: axiom-engine/<version>`.
+
+The service reads these variables once at startup.
+
 ### Planner and request limit settings
 
 | Variable | Default | Meaning and bounds |

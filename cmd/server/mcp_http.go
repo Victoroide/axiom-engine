@@ -58,7 +58,7 @@ func runMCPHTTP(args []string, stdout io.Writer) (err error) {
 		return err
 	}
 	reload = startGraphReload(cfg, curriculum, logger)
-	deps := server.Dependencies{Curriculum: curriculum, Planner: llm.New(cfg.LLM), Logger: logger}
+	deps := server.Dependencies{Curriculum: curriculum, Planner: llm.NewForVersion(buildVersion(), cfg.LLM), Logger: logger}
 	if reload != nil {
 		deps.GraphReloadCounts = reload.counts
 	}

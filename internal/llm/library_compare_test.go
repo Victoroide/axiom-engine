@@ -15,6 +15,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -23,6 +24,7 @@ import (
 	baml "github.com/Victoroide/axiom-engine/baml_client"
 	"github.com/Victoroide/axiom-engine/baml_client/types"
 	"github.com/Victoroide/axiom-engine/internal/config"
+	"github.com/Victoroide/axiom-engine/internal/domain"
 	"github.com/Victoroide/axiom-engine/internal/service"
 )
 
@@ -32,9 +34,40 @@ var comparedRequests = flag.Int("compared-requests", 50, "random requests for ea
 var ownProviders = []string{"openai", "anthropic", "google-ai", "ollama", "openai-generic"}
 
 // libraryOptions are the options with which the adapter used the library before client.
-func libraryOptions(cfg config.LLM, effort string) map[string]any {
-	options := clientOptions(cfg)
-	if effort != defaultEffort {
+func libraryOptions(cfg config.LLM) map[string]any {
+	if cfg.Provider == "aws-bedrock" {
+		return clientOptions(cfg)
+	}
+	options := map[string]any{"model": cfg.Model}
+	if cfg.Timeout > 0 {
+		options["http"] = map[string]any{"request_timeout_ms": (cfg.Timeout + limitMargin).Milliseconds()}
+	}
+	switch cfg.Provider {
+	case "google-ai":
+		options["generationConfig"] = map[string]any{"maxOutputTokens": cfg.OutputTokens()}
+		options["finish_reason_allow_list"] = []string{"STOP"}
+	case "openai":
+		options["max_completion_tokens"] = cfg.OutputTokens()
+		options["default_role"] = "user"
+		options["finish_reason_allow_list"] = []string{"stop"}
+	case "anthropic":
+		options["max_tokens"] = cfg.OutputTokens()
+		options["finish_reason_allow_list"] = []string{"end_turn", "stop_sequence"}
+	default:
+		if cfg.Provider == "openai-generic" {
+			options["default_role"] = "user"
+		}
+		options["max_tokens"] = cfg.OutputTokens()
+		options["temperature"] = plannerTemperature
+		options["finish_reason_deny_list"] = []string{"length", "max_tokens", "content_filter", "model_length", "error", "insufficient_system_resource", "abort", "aborted", "repetition"}
+	}
+	if cfg.BaseURL != "" {
+		options["base_url"] = cfg.BaseURL
+	}
+	if cfg.APIKey != "" {
+		options["api_key"] = cfg.APIKey
+	}
+	if effort := cfg.Effort(); effort != config.ReasoningEffortDefault {
 		switch {
 		case cfg.Provider == "google-ai":
 			options["generationConfig"].(map[string]any)["thinkingConfig"] = map[string]any{"thinkingLevel": effort}
@@ -86,7 +119,7 @@ func (e errorOnly) Unwrap() error {
 }
 
 func libraryAsk(ctx context.Context, cfg config.LLM) (answer, error) {
-	return libraryCall(ctx, cfg.Provider, libraryOptions(cfg, defaultEffort), []types.GraphTuple{}, "Recursion", []string{}, "visual")
+	return libraryCall(ctx, cfg.Provider, libraryOptions(cfg), []types.GraphTuple{}, "Recursion", []string{}, "visual")
 }
 
 // verdict is everything that the service sees of a call.
@@ -121,20 +154,6 @@ type sentRequest struct {
 	target string
 	header http.Header
 	body   map[string]any
-}
-
-// promptOf returns the text of the one message in a request.
-func promptOf(t *testing.T, provider string, body map[string]any) string {
-	t.Helper()
-	data, err := json.Marshal(body)
-	if err != nil {
-		t.Fatal(err)
-	}
-	messages := promptMessages(provider, string(data))
-	if len(messages) != 1 {
-		t.Fatalf("request has %d messages: %s", len(messages), data)
-	}
-	return messages[0].content
 }
 
 func TestRequestsHaveTheContentOfTheLibrary(t *testing.T) {
@@ -177,25 +196,31 @@ func TestRequestsHaveTheContentOfTheLibrary(t *testing.T) {
 				if random.IntN(2) == 0 {
 					cfg.MaxOutputTokens = 256 + random.IntN(65_281)
 				}
-				effort := defaultEffort
+				cfg.ReasoningEffort = config.ReasoningEffortDefault
 				if random.IntN(2) == 0 {
-					effort = efforts[provider][random.IntN(len(efforts[provider]))]
+					cfg.ReasoningEffort = efforts[provider][random.IntN(len(efforts[provider]))]
 				}
-				graph, order := []types.GraphTuple{}, []string{}
-				for range random.IntN(6) {
-					graph = append(graph, types.GraphTuple{Subject: name(), Relation: "depends_on", Object: name()})
+				graph := make([]types.GraphTuple, random.IntN(6))
+				for j := range graph {
+					graph[j] = types.GraphTuple{Subject: name(), Relation: "depends_on", Object: name()}
 				}
-				for range random.IntN(5) {
-					order = append(order, name())
+				order := make([]string, random.IntN(5))
+				for j := range order {
+					order[j] = name()
 				}
 				vark := []string{"", "visual", "auditory", "read_write", "kinesthetic"}[random.IntN(5)]
-				if _, err := libraryCall(t.Context(), provider, libraryOptions(cfg, effort), graph, name(), order, vark); err != nil {
+				topic := name()
+				if _, err := libraryCall(t.Context(), provider, libraryOptions(cfg), graph, topic, order, vark); err != nil {
 					t.Fatalf("library: %v", err)
 				}
 				want := <-sent
 				c := newClient(cfg, "v9.9.9")
-				c.effort = effort
-				if _, err := c.ask(t.Context(), promptOf(t, provider, want.body)); err != nil {
+				request := service.TopicRequest{Topic: topic, PrerequisiteOrder: order, VARKProfile: vark}
+				for _, tuple := range graph {
+					request.GraphContext = append(request.GraphContext, domain.GraphTuple{Subject: tuple.Subject, Relation: tuple.Relation, Object: tuple.Object})
+				}
+				// The reply "ok" has no plan, but the request is complete.
+				if _, err := newPlanner(cfg, c.askForPlan).GenerateTopic(t.Context(), request); !errors.Is(err, service.ErrInvalidOutput) {
 					t.Fatal(err)
 				}
 				got := <-sent
@@ -225,19 +250,21 @@ func TestRequestsHaveTheContentOfTheLibrary(t *testing.T) {
 func TestStatusesHaveTheClassOfTheLibrary(t *testing.T) {
 	for _, provider := range ownProviders {
 		t.Run(provider, func(t *testing.T) {
-			status := 0
+			// The race detector does not see that a call of the library ends after its answer.
+			var status atomic.Int32
 			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
-				w.WriteHeader(status)
+				w.WriteHeader(int(status.Load()))
 				_, _ = io.WriteString(w, `{"error":{"type":"x","message":"`+providerText+` timed out: ThrottlingException"}}`)
 			}))
 			defer s.Close()
 			cfg := ownSettings(provider, s.URL)
 			c := newClient(cfg, "")
-			for status = 400; status < 600; status++ {
+			for code := range int32(200) {
+				status.Store(400 + code)
 				got, want := verdict(c.ask(t.Context(), "p")), verdict(libraryAsk(t.Context(), cfg))
 				if got != want {
-					t.Errorf("HTTP %d: %s, library: %s", status, got, want)
+					t.Errorf("HTTP %d: %s, library: %s", status.Load(), got, want)
 				}
 			}
 		})
@@ -403,9 +430,12 @@ func acceptedDifferences(provider string) map[string]string {
 	case "anthropic":
 		add(plan(0, 0), "no usage", "null usage")
 		add(plan(17, 23), "no id", "no model", "no role", "no type")
-		add(empty, "text without text")
-		add(ended("", service.ReasonTokenLimit), "text without text, token limit")
-		add(ended("", service.ReasonUnfinishedReply), "text without text, refusal")
+		// Claude writes no text if reasoning used up all tokens, or if it refuses.
+		for _, name := range []string{"no blocks", "reasoning only", "tool call", "text without text"} {
+			add(empty, name)
+			add(ended("", service.ReasonTokenLimit), name+", token limit")
+			add(ended("", service.ReasonUnfinishedReply), name+", refusal")
+		}
 		add(verdict(answer{text: "ab", input: 17, output: 23}, nil), "two texts")
 		add(ended("ab", service.ReasonTokenLimit), "two texts, token limit")
 	case "google-ai":
@@ -426,10 +456,10 @@ func acceptedDifferences(provider string) map[string]string {
 func TestAnswersMeanTheSameAsForTheLibrary(t *testing.T) {
 	for _, provider := range ownProviders {
 		t.Run(provider, func(t *testing.T) {
-			body := ""
+			var body atomic.Value // see TestStatusesHaveTheClassOfTheLibrary
 			s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
-				_, _ = io.WriteString(w, body)
+				_, _ = io.WriteString(w, body.Load().(string))
 			}))
 			defer s.Close()
 			cfg := ownSettings(provider, s.URL)
@@ -447,7 +477,7 @@ func TestAnswersMeanTheSameAsForTheLibrary(t *testing.T) {
 			}
 			slices.Sort(names)
 			for _, name := range names {
-				body = answers[name]
+				body.Store(answers[name])
 				got, want := verdict(c.ask(t.Context(), "p")), verdict(libraryAsk(t.Context(), cfg))
 				if other, ok := accepted[name]; ok {
 					if want == other {
@@ -528,7 +558,7 @@ func TestSlowAnswersHaveTheClassOfTheLibrary(t *testing.T) {
 				}))
 				defer s.Close()
 				cfg := ownSettings(provider, s.URL)
-				c, options := newClient(cfg, ""), libraryOptions(cfg, defaultEffort)
+				c, options := newClient(cfg, ""), libraryOptions(cfg)
 				c.limit, options["http"] = tc.limit, map[string]any{"request_timeout_ms": tc.limit.Milliseconds()}
 				got := verdict(c.ask(t.Context(), "p"))
 				want := verdict(libraryCall(t.Context(), provider, options, []types.GraphTuple{}, "Recursion", []string{}, "visual"))

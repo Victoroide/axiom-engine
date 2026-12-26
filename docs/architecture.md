@@ -34,7 +34,7 @@ Motion follows `cmd/server` through `internal/server`, `internal/api` and `inter
 | `internal/domain` | Data transfer objects (DTOs), API models, graph tuples, the rules for resource URLs and types, telemetry structures, and error envelopes. |
 | `internal/graph` | In-memory directed graph with forward and reverse adjacency indexes, seed loader, BFS subgraphs, DFS prerequisite chains, and cognitive shadow computation. |
 | `internal/idempotency` | Idempotency key reservation lifecycle, TTL expiration, bounded in-memory store, and distributed Redis storage. |
-| `internal/llm` | Adapter between domain structures and generated BAML types. Runs model calls through a dynamic client registry across supported providers. |
+| `internal/llm` | Asks models for plans and reads their replies. Sends the requests itself, except for Amazon Bedrock, where the generated BAML client sends them. |
 | `internal/mcpserver` | MCP tools and their stdio and remote transports. |
 | `internal/metrics` | Private Prometheus registry and collectors. |
 | `internal/server` | Fiber v3 application initialization, middleware chain, private Swagger spec registration, and graceful shutdown lifecycle. |
@@ -129,7 +129,7 @@ sequenceDiagram
 4. **Parallel topic fan-out**: An `errgroup.Group` starts one goroutine for each failed topic, at most `LLM_MAX_CONCURRENCY` at once (`internal/service/reasoning.go`). Until the [circuit breaker](#circuit-breaker-settings) is closed, the topics run one after the other instead. A topic without a model call skips this stage, so it takes no permit and does not depend on the breaker. Each other topic runs these steps in order:
    1. Acquire a permit from the process-wide weighted semaphore (`LLM_MAX_CONCURRENCY`) within `LLM_QUEUE_TIMEOUT`. If the wait expires, the topic fails. See [Queue Saturation](operations.md#queue-saturation).
    2. Check the shared circuit breaker before dispatch.
-   3. Invoke the configured model provider through the BAML adapter (`internal/llm/baml.go`) with a `TopicRequest` (see [Prompt Inputs](#prompt-inputs)). The generated BAML function returns study items. `LLM_TIMEOUT` bounds the wait for the planner result (see [Timeouts](#timeouts)).
+   3. Invoke the configured model provider through the BAML adapter (`internal/llm/baml.go`) with a `TopicRequest` (see [Prompt Inputs](#prompt-inputs)). The adapter reads the study items in the reply. `LLM_TIMEOUT` bounds the wait for the planner result (see [Timeouts](#timeouts)).
    4. If the model output has no usable item for the topic, the service logs a `stage.validation` warning and returns `ErrInvalidOutput`. The breaker does not count it as a failure.
    5. After an unusable reply, call the model once more if the [rules for a second try](#second-try-of-a-topic) allow it.
    6. Store the items in `plans[i]`, where `i` is the original request index, so the order does not depend on goroutine completion timing.
@@ -218,7 +218,7 @@ On Linux and macOS the opt-in HTTP/1 listener checks TCP shutdown without readin
 The reasoning service enforces these deadlines:
 
 - **Request deadline**: Handlers enforce `REQUEST_TIMEOUT` with context deadlines. Exceeding it returns HTTP 504 `gateway_timeout`.
-- **LLM deadline**: `LLM_TIMEOUT` bounds how long the service waits for an individual planner result. The service passes a deadline context to `planner.GenerateTopic` in a separate goroutine. If the deadline expires while the planner still runs, the service returns `context.DeadlineExceeded`, which maps to HTTP 504 `gateway_timeout`. The native client has its own limit for the whole call, except with `aws-bedrock`. It is set to 5 seconds after `LLM_TIMEOUT`, so it only ends a call that missed its cancellation.
+- **LLM deadline**: `LLM_TIMEOUT` bounds how long the service waits for an individual planner result. The service passes a deadline context to `planner.GenerateTopic` in a separate goroutine. If the deadline expires while the planner still runs, the service returns `context.DeadlineExceeded`, which maps to HTTP 504 `gateway_timeout`. The client has its own limit for the whole call, except with `aws-bedrock`. It is set to 5 seconds after `LLM_TIMEOUT`, so it only ends a call that missed its cancellation.
 - **Concurrency permit**: A dispatched planner call holds its permit (`LLM_MAX_CONCURRENCY`) until it returns or unwinds after a panic. This also applies after a deadline or cancellation ends the request's wait. If the breaker rejects a queued topic after it acquires a permit, the service releases the permit without dispatching the planner.
 
 ### Circuit Breaker Settings
@@ -240,7 +240,7 @@ Each process has one circuit breaker for its configured backend. The `"llm"` bre
 
 ### Upstream Retries
 
-BAML configures no application-level retry policy. With `LLM_PROVIDER=aws-bedrock`, the embedded AWS SDK owns retries exclusively. With the default `AWS_MAX_ATTEMPTS=3` and `AWS_RETRY_MODE=standard`, sustained upstream throttling (HTTP 429) results in three total attempts before the call returns `service.ErrThrottled`. Client-side rejections, such as HTTP 403 `AccessDeniedException`, and invalid model outputs fail on the first attempt without retries of the SDK.
+The adapter configures no retry policy of its own. With `LLM_PROVIDER=aws-bedrock`, the embedded AWS SDK owns retries exclusively. With the default `AWS_MAX_ATTEMPTS=3` and `AWS_RETRY_MODE=standard`, sustained upstream throttling (HTTP 429) results in three total attempts before the call returns `service.ErrThrottled`. Client-side rejections, such as HTTP 403 `AccessDeniedException`, and invalid model outputs fail on the first attempt without retries of the SDK.
 
 For other providers these settings are ignored, and the client configures no retries. For the settings, see [Configuration](configuration.md#aws-bedrock-settings).
 
@@ -267,7 +267,7 @@ Every other failure ends the plan as before: a reply without text or stopped by 
 
 ### Error Handling
 
-BAML Go returns runtime failures as unclassified string messages (`BamlError`). `internal/llm/classify.go` inspects them and classifies each upstream model failure into a typed sentinel error. `internal/service/errors.go` defines the sentinels, and each wraps `service.ErrUpstream`:
+The adapter classifies each upstream model failure into a typed sentinel error. `internal/llm/client.go` uses the HTTP status and the type of the error, and its errors never contain text of the provider or an address. For Amazon Bedrock, BAML Go returns failures as unclassified string messages (`BamlError`), which `internal/llm/classify.go` inspects. `internal/service/errors.go` defines the sentinels, and each wraps `service.ErrUpstream`:
 
 - `service.ErrThrottled`: upstream rate limiting or capacity exhaustion (HTTP status code 429, `ThrottlingException` or `ModelNotReadyException`).
 - `service.ErrUpstreamUnavailable`: server-side failures (HTTP 5xx status codes), dispatch or transport drop errors (`DispatchFailure`, connection reset, connection refused), native credential-resolution failures reported as code 2, or timeouts (`TimeoutError`, HTTP 408).
@@ -280,7 +280,7 @@ The adapter removes native trace export credentials from planner calls. Applicat
 
 #### HTTP Status Mapping
 
-The adapter checks the context on entry and again immediately before it invokes BAML. If a dispatched call fails after its context ends, the adapter returns the context error instead of the classified failure. An expired deadline then gives HTTP 504 `gateway_timeout`, a canceled request gives 408 `request_timeout`, and a cancellation by shutdown gives 503 `service_unavailable`.
+The adapter checks the context on entry and again immediately before it sends the request. If a dispatched call fails after its context ends, the adapter returns the context error instead of the classified failure. An expired deadline then gives HTTP 504 `gateway_timeout`, a canceled request gives 408 `request_timeout`, and a cancellation by shutdown gives 503 `service_unavailable`.
 
 `ErrThrottled` maps to HTTP 503 `service_unavailable`. `ErrUpstreamUnavailable`, `ErrUpstreamRejected`, `ErrInvalidOutput` and unclassified provider failures map to HTTP 502 `bad_gateway`. `PromptBudgetError` maps to HTTP 422 `curriculum_context_too_large` before any call is dispatched. The [error table](api.md#error-codes-and-http-statuses) in the API reference gives the details text and `Retry-After` value for each cause, including the open circuit breaker, deadlines and cancellation.
 
@@ -313,7 +313,7 @@ The service exposes these Prometheus metrics:
 - `axiom_llm_tokens_total{direction}`: Counter of the tokens that model providers report for dispatched calls. It does not need tracing. The fixed directions `input` and `output` both start at 0.
   - Each call adds its reported usage once, including a call whose output the service rejects. Attempts that the AWS SDK retries belong to one call and report no usage of their own. The tokens of a canceled call are not counted, although the provider can bill them.
   - A timeout or a cancellation cancels the provider call, which then adds nothing even if the provider bills it. Only a reply that had already arrived is still counted.
-  - A provider error, a reply without usage, and a reply that the native client cannot read, for example one without any choice or content block, add nothing. Servers behind `ollama` and `openai-generic` can omit usage.
+  - A provider error, a reply without usage, and a reply that the adapter cannot read, for example one without any choice, add nothing. Servers behind `ollama` and `openai-generic` can omit usage.
   - For `google-ai`, `output` leaves out thinking tokens, which the API reports in a separate field.
   - The counter is not a bill. See [Cost Controls](operations.md#cost-controls).
 - `axiom_llm_inflight`: Gauge of upstream calls currently executing, including calls that run past their response deadline. Concurrency semaphore permits stay occupied until execution finishes.
@@ -350,7 +350,7 @@ AxiomEngine instruments distributed tracing with OpenTelemetry (`internal/teleme
 - **Per-receiver views**: Each exporter sits behind a view processor (`internal/telemetry/view.go`). Before the exporter's queue, the processor hands it a detached snapshot of every ended span. The snapshot keeps the structural span data (identity, parent, timing, status, counts, service and scope names) and holds no reference to the source span, so a stalled queue retains only what its receiver may receive. A view never changes the source span or another receiver's copy.
   - The copy for a receiver without consent drops the content attributes from the span, its events and links, and its resource and instrumentation scope, and it drops GenAI message events. [Content Capture](configuration.md#content-capture) lists the content attributes.
   - The copy for an approved receiver applies the value caps that [Content Capture](configuration.md#content-capture) describes.
-- **Per-call collector lifecycle**: When the call's span is recording, each model invocation allocates a temporary BAML collector to extract token counts (`gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`) and, when enabled, prompt and completion payloads. The service clears and releases the collector right after it records usage, so no memory is retained across requests.
+- **Per-call collector lifecycle**: With `aws-bedrock`, when the call's span is recording, each model invocation allocates a temporary BAML collector to extract token counts (`gen_ai.usage.input_tokens`, `gen_ai.usage.output_tokens`) and, when enabled, prompt and completion payloads. The service clears and releases the collector right after it records usage, so no memory is retained across requests.
 - **Bounded shutdown**: Exporter shutdown runs during graceful termination within the remaining post-drain shutdown window (budgeted at signal time + `SHUTDOWN_DRAIN_DELAY` + `SHUTDOWN_TIMEOUT`). The shutdown sequence runs the readiness drain delay, closes the listener, shuts down Fiber connections, and then flushes in-flight spans before the process exits.
   - Every enabled exporter starts shutting down at once with the same deadline, so a generic collector that uses the whole window cannot keep LangSmith running.
   - When shutdown starts, LangSmith stops accepting groups and discards groups that have not finished. It keeps exporting the groups already queued, and cancels that export if the deadline passes first.
@@ -360,8 +360,9 @@ AxiomEngine instruments distributed tracing with OpenTelemetry (`internal/teleme
 - **In-memory graph storage**: The curriculum loader enforces [byte, tuple, and concept limits](knowledge-graph.md#curriculum-limits) while it builds the forward and reverse adjacency maps. Graph queries use breadth-first search for local subgraphs and iterative depth-first search for full prerequisite chains.
 - **Fiber v3 web framework**: Fiber provides routing, built-in security middlewares (helmet, limiter, cors, recover, requestid), and standard context propagation.
 - **Decoupled Planner interface**: `service.ReasoningService` depends on the `service.Planner` interface, not on generated BAML functions. Unit and race tests run deterministically with mock planners and need no AWS credentials or network access.
-- **Dynamic BAML client registry**: At startup, `internal/llm/baml.go` builds one immutable primary `baml.ClientRegistry` with the Boundary ML language client registry API. It uses the chosen provider (`LLM_PROVIDER`), the model (`LLM_MODEL`), generation options, and endpoint credentials. All topic planning invocations reuse this registry through `baml.WithClientRegistry`, so provider and model selection happen at runtime without changes to BAML schema files or regenerated code.
-  - The generation options are the output cap `LLM_MAX_OUTPUT_TOKENS`, the [reasoning effort](configuration.md#reasoning-effort) unless it is `default`, a `temperature` for the [providers and models in this table](configuration.md#model-provider-settings), and a list of finish reasons. For `aws-bedrock`, `anthropic`, `google-ai` and `openai` it names the normal ends, and any other is refused. For `ollama` and `openai-generic`, whose servers use many names, it names the ends that are refused. A reply without a finish reason is accepted, except with `aws-bedrock`.
+- **Requests to the providers**: `internal/llm/client.go` sends the requests to every provider except Amazon Bedrock, with one small file for each request format: `openai.go`, `anthropic.go` and `google.go`. Each call is one request on a connection of its own, without a second try. [Connections to the provider](configuration.md#connections-to-the-provider) has the rules for certificates, proxies and redirects. An answer of more than 8 MB is refused.
+- **Dynamic BAML client registry**: For Amazon Bedrock, `internal/llm/baml.go` builds one immutable primary `baml.ClientRegistry` at startup, with the model (`LLM_MODEL`), the region and the generation options. All calls reuse it through `baml.WithClientRegistry`, so the model is chosen at runtime without changes to BAML schema files or regenerated code. BAML also writes the prompt for Bedrock from `baml_src`. For the other providers, `internal/llm/prompt.go` writes the same text, and a test compares both.
+  - The generation options are the output cap `LLM_MAX_OUTPUT_TOKENS`, the [reasoning effort](configuration.md#reasoning-effort) unless it is `default`, a `temperature` for the [providers and models in this table](configuration.md#model-provider-settings), and a check of the finish reason. For `aws-bedrock`, `anthropic`, `google-ai` and `openai` it knows the normal ends, and any other is refused. For `ollama` and `openai-generic`, whose servers use many names, it knows the ends that are refused. A reply without a finish reason is accepted, except with `aws-bedrock`.
 - **Indexed slot assignment during fan-out**: Parallel goroutines write directly to pre-allocated slice indices (`plans[i] = items`). This prevents race conditions, and curriculum item priorities depend only on the request topic order, not on goroutine completion speed.
 - **Planner panic recovery**: The reasoning service recovers a planner panic inside the goroutine that invokes the planner. The process keeps serving, and only that plan fails. [Planner Panics](operations.md#planner-panics) has the answers, the records and the order of errors.
   - The rest of a topic's work and its link checks recover separately and log `panic.recovered`. A panic there releases the permit and the breaker's probe slot, and the breaker does not count it.

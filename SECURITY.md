@@ -65,7 +65,7 @@ The rules for each parameter are in the [API reference](docs/api.md#validation-r
 - The optional `vark_profile` is restricted to `visual`, `auditory`, `read_write` and `kinesthetic`. Other values return HTTP 400 `validation_error`.
 - Request bodies are limited to 64 KiB. Larger payloads return HTTP 413 `payload_too_large`. Invalid JSON returns HTTP 400 `invalid_request_body`.
 
-BAML structured generation parses model output into typed data. Validated plan items receive graph-derived prerequisite chains and follow the requested topics in request order, each after its prerequisites. Hallucinated or unknown topics returned by the planner are dropped and logged as a warning (`stage.validation`) with `items_dropped` and `request_id`. For error formats and status mappings, see the [API reference](docs/api.md#error-codes-and-http-statuses).
+The service reads model output into typed data itself. Validated plan items receive graph-derived prerequisite chains and follow the requested topics in request order, each after its prerequisites. Hallucinated or unknown topics returned by the planner are dropped and logged as a warning (`stage.validation`) with `items_dropped` and `request_id`. For error formats and status mappings, see the [API reference](docs/api.md#error-codes-and-http-statuses).
 
 ### LLM output handling
 
@@ -84,7 +84,7 @@ Client rendering duty: The service filters unsafe URL schemes and removes contro
 ### Data handling
 
 - Learner identifiers (`student_id` and `course_id`) remain within the service boundary and are never transmitted to upstream model providers. When supplied, they are validated against format constraints and echoed in the HTTP response directly from the incoming request payload.
-- Learner identifiers are excluded from BAML per-topic arguments, Bedrock prompt instructions and upstream output schemas. Upstream model requests receive only the graph context, target topic, topological prerequisite order and, if the request has one, the VARK profile (see [Prompt Inputs](docs/architecture.md#prompt-inputs)).
+- Learner identifiers are excluded from the inputs, the text and the schema of the prompt. Upstream model requests receive only the graph context, target topic, topological prerequisite order and, if the request has one, the VARK profile (see [Prompt Inputs](docs/architecture.md#prompt-inputs)).
 - Verified HTTP identities and bearer tokens stay within the authorization boundary. Verified replay uses a versioned SHA-256 digest over the length-framed issuer, tenant and caller. New replay records omit echoed learner and course identifiers. Access logs use route templates in every authentication mode.
 
 ### Rate limiting and network boundaries

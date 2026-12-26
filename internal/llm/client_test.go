@@ -210,7 +210,7 @@ func TestClientChecksCertificates(t *testing.T) {
 		s, _ := tlsServer(t, 0)
 		t.Setenv("SSL_CERT_FILE", "")
 		_, err := newClient(ownSettings("openai", s.URL), "").ask(t.Context(), "p")
-		wantFailure(t, err, service.ErrUpstreamUnavailable, service.ReasonConnection, 0, s.URL)
+		wantFailure(t, err, service.ErrUpstreamUnavailable, service.ReasonTLS, 0, s.URL)
 	})
 	t.Run("authority of the operator", func(t *testing.T) {
 		s, file := tlsServer(t, 0)
@@ -223,7 +223,7 @@ func TestClientChecksCertificates(t *testing.T) {
 		s, file := tlsServer(t, 0)
 		t.Setenv("SSL_CERT_FILE", file)
 		_, err := newClient(ownSettings("openai", strings.Replace(s.URL, "127.0.0.1", "localhost", 1)), "").ask(t.Context(), "p")
-		wantFailure(t, err, service.ErrUpstreamUnavailable, service.ReasonConnection, 0)
+		wantFailure(t, err, service.ErrUpstreamUnavailable, service.ReasonTLS, 0)
 	})
 	t.Run("TLS 1.1", func(t *testing.T) {
 		s, file := tlsServer(t, tls.VersionTLS11)

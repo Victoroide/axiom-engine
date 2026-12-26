@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"net/http"
 	"strings"
+
+	"github.com/Victoroide/axiom-engine/internal/config"
 )
 
 type anthropicRequest struct {
@@ -25,12 +27,12 @@ type anthropicOutput struct {
 
 func (c *client) anthropicFormat(prompt string) format {
 	body := anthropicRequest{Model: c.cfg.Model, MaxTokens: c.cfg.OutputTokens(), Messages: []chatMessage{{Role: "user", Content: []textPart{{Type: "text", Text: prompt}}}}}
-	switch c.effort {
-	case defaultEffort:
+	switch effort := c.cfg.Effort(); effort {
+	case config.ReasoningEffortDefault:
 	case "none":
 		body.Thinking = &anthropicThinking{Type: "disabled"}
 	default:
-		body.OutputConfig = &anthropicOutput{Effort: c.effort}
+		body.OutputConfig = &anthropicOutput{Effort: effort}
 	}
 	header := http.Header{}
 	header.Set("X-Api-Key", c.cfg.APIKey)
@@ -51,17 +53,15 @@ func readAnthropic(data []byte) (answer, error) {
 	if json.Unmarshal(data, &body) != nil {
 		return answer{}, errAnswerFormat
 	}
+	if body.Content == nil {
+		return answer{}, errNoText
+	}
 	reply := answer{finish: body.StopReason, input: int64(body.Usage.Input), output: int64(body.Usage.Output)}
-	found := false
 	for _, part := range body.Content {
 		// The other types are reasoning and tool calls.
 		if part.Type == "text" {
 			reply.text += part.Text
-			found = true
 		}
-	}
-	if !found {
-		return answer{}, errNoText
 	}
 	return reply, nil
 }

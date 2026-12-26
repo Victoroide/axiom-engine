@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+
+	"github.com/Victoroide/axiom-engine/internal/config"
 )
 
 type googleRequest struct {
@@ -35,8 +37,8 @@ type googleThinking struct {
 
 func (c *client) googleFormat(prompt string) format {
 	body := googleRequest{Contents: []googleContent{{Role: "user", Parts: []googlePart{{Text: prompt}}}}, GenerationConfig: googleGeneration{MaxOutputTokens: c.cfg.OutputTokens()}}
-	if c.effort != defaultEffort {
-		body.GenerationConfig.ThinkingConfig = &googleThinking{ThinkingLevel: c.effort}
+	if effort := c.cfg.Effort(); effort != config.ReasoningEffortDefault {
+		body.GenerationConfig.ThinkingConfig = &googleThinking{ThinkingLevel: effort}
 	}
 	header := http.Header{}
 	header.Set("X-Goog-Api-Key", c.cfg.APIKey)

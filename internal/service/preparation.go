@@ -213,7 +213,7 @@ func namesPrerequisites(request TopicRequest) bool {
 func contextBytes(tuples []domain.GraphTuple, profile string) int {
 	size := config.PromptScaffoldingBytes + escapedPromptBytes(profile)
 	for _, tuple := range tuples {
-		// GenerateTopicReply renders one line per tuple as subject -[relation]-> object.
+		// The prompt has one line per tuple, as subject -[relation]-> object.
 		size += escapedPromptBytes(tuple.Subject) + escapedPromptBytes(tuple.Relation) + escapedPromptBytes(tuple.Object) + len(` -[]-> \n`)
 	}
 	return size

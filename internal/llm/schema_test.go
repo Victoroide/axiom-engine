@@ -51,7 +51,7 @@ func TestReplyRequestHasGeneratedSchema(t *testing.T) {
 					settings.BaseURL, settings.APIKey = "http://127.0.0.1:1/v1", fixtureKey
 				}
 				registry := &runtime.ClientRegistry{}
-				registry.AddLlmClient("Planner", provider, clientOptions(settings))
+				registry.AddLlmClient("Planner", provider, libraryOptions(settings))
 				registry.SetPrimaryClient("Planner")
 				reply, err := baml.Request.GenerateTopicReply(graph, "Recursion", []string{"Functions"}, style, baml.WithClientRegistry(registry))
 				got := read(t, reply, err)

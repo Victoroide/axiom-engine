@@ -73,7 +73,7 @@ func storedPrompts() map[string]service.TopicRequest {
 		}
 		return tuples
 	}
-	var units []string
+	units := make([]string, 0, mostPrerequisites)
 	for i := range mostPrerequisites {
 		units = append(units, "Unit "+strconv.Itoa(i+1))
 	}
@@ -91,7 +91,7 @@ func storedPrompts() map[string]service.TopicRequest {
 func TestPromptKeepsItsText(t *testing.T) {
 	for name, request := range storedPrompts() {
 		t.Run(name, func(t *testing.T) {
-			want, err := os.ReadFile("testdata/prompts/" + name + ".txt")
+			want, err := os.ReadFile("testdata/prompts/" + name + ".txt") //nolint:gosec // The names are those of storedPrompts.
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -181,7 +181,7 @@ func (p *promptRecorder) GenerateTopic(_ context.Context, r service.TopicRequest
 // as for the models of Anthropic, and then a second try.
 func TestPromptsOfTheServiceAreThoseOfTheLibrary(t *testing.T) {
 	names := []string{"Recursion", "الدوال", "फलन", "変数", "数据类型", `"Values" {{ x }}`, "Numbers"}
-	var edges []domain.GraphTuple
+	edges := make([]domain.GraphTuple, 0, len(names)-1)
 	for i := range len(names) - 1 {
 		edges = append(edges, domain.GraphTuple{Subject: names[i], Relation: "depends_on", Object: names[i+1]})
 	}
