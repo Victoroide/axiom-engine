@@ -49,7 +49,7 @@ func NewForVersion(version string, cfg config.LLM) *BAML {
 	if cfg.Provider == "aws-bedrock" {
 		return newBAML(cfg, baml.GenerateTopicReply, baml.NewCollector)
 	}
-	return newPlanner(cfg, newClient(cfg, version).askForPlan)
+	return newPlanner(cfg, askForPlan(newClient(cfg, version).ask))
 }
 
 // newPlanner wraps ask in the span of a provider call and reads the plan in its reply.

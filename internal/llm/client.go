@@ -119,13 +119,15 @@ func environmentProxy() func(*http.Request) (*url.URL, error) {
 }
 
 // askForPlan sends the prompt for one topic and records its content and its tokens.
-func (c *client) askForPlan(ctx context.Context, span trace.Span, r service.TopicRequest) (string, error) {
-	prompt := writePrompt(r)
-	reply, err := c.ask(ctx, prompt)
-	captureContent(ctx, span, []promptMessage{{"user", prompt}}, reply.text)
-	span.SetAttributes(attribute.Int64("gen_ai.usage.input_tokens", reply.input), attribute.Int64("gen_ai.usage.output_tokens", reply.output))
-	service.RecordTokenUsage(ctx, reply.input, reply.output)
-	return reply.text, err
+func askForPlan(ask func(context.Context, string) (answer, error)) askFunc {
+	return func(ctx context.Context, span trace.Span, r service.TopicRequest) (string, error) {
+		prompt := writePrompt(r)
+		reply, err := ask(ctx, prompt)
+		captureContent(ctx, span, []promptMessage{{"user", prompt}}, reply.text)
+		span.SetAttributes(attribute.Int64("gen_ai.usage.input_tokens", reply.input), attribute.Int64("gen_ai.usage.output_tokens", reply.output))
+		service.RecordTokenUsage(ctx, reply.input, reply.output)
+		return reply.text, err
+	}
 }
 
 // ask returns the reply of the model to one prompt. A reply that was cut at the
@@ -148,7 +150,12 @@ func (c *client) ask(ctx context.Context, prompt string) (answer, error) {
 	if err != nil {
 		return reply, &service.UpstreamError{Class: service.ErrInvalidOutput, Reason: service.ReasonUnreadableReply, Err: err}
 	}
-	if reason := unfinished(c.cfg.Provider, reply.finish); reason != "" {
+	return finished(c.cfg.Provider, reply)
+}
+
+// finished returns the reply with an error if the model did not end it normally.
+func finished(provider string, reply answer) (answer, error) {
+	if reason := unfinished(provider, reply.finish); reason != "" {
 		// An empty reply can be a refusal or used up by reasoning.
 		repeatable := reason == service.ReasonTokenLimit && strings.TrimSpace(reply.text) != ""
 		return reply, &service.UpstreamError{Class: service.ErrInvalidOutput, Reason: reason, Repeatable: repeatable, Err: errors.New("the model did not finish its reply")}
@@ -274,7 +281,7 @@ func unfinished(provider string, reason *string) string {
 	switch provider {
 	case "openai", "google-ai":
 		complete = finish == "stop"
-	case "anthropic":
+	case "anthropic", "aws-bedrock":
 		complete = finish == "end_turn" || finish == "stop_sequence"
 	default:
 		complete = !slices.Contains([]string{"length", "max_tokens", "content_filter", "model_length", "error", "insufficient_system_resource", "abort", "aborted", "repetition"}, finish)

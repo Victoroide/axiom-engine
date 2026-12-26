@@ -108,14 +108,17 @@ func (f *providerFixture) capturedRequests() []providerRequest {
 
 func (f *providerFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Request) {
 	t.Helper()
-	path, header, headerValue := "/v1/chat/completions", "Authorization", "Bearer "+f.settings.APIKey
-	switch f.settings.Provider {
+	f.mu.Lock()
+	settings := f.settings
+	f.mu.Unlock()
+	path, header, headerValue := "/v1/chat/completions", "Authorization", "Bearer "+settings.APIKey
+	switch settings.Provider {
 	case "aws-bedrock":
-		path, headerValue = "/model/"+f.settings.Model+"/converse", ""
+		path, headerValue = "/model/"+settings.Model+"/converse", ""
 	case "anthropic":
-		path, header, headerValue = "/v1/messages", "X-API-Key", f.settings.APIKey
+		path, header, headerValue = "/v1/messages", "X-API-Key", settings.APIKey
 	case "google-ai":
-		path, header, headerValue = "/v1beta/models/"+f.settings.Model+":generateContent", "X-Goog-Api-Key", f.settings.APIKey
+		path, header, headerValue = "/v1beta/models/"+settings.Model+":generateContent", "X-Goog-Api-Key", settings.APIKey
 	case "ollama":
 		headerValue = ""
 	}
@@ -127,7 +130,7 @@ func (f *providerFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Req
 	if headerValue != "" && r.Header.Get(header) != headerValue {
 		t.Errorf("request missing dummy credential in %s", header)
 	}
-	if f.settings.Provider == "aws-bedrock" && !strings.Contains(r.Header.Get(header), "Credential=dummy/") {
+	if settings.Provider == "aws-bedrock" && !strings.Contains(r.Header.Get(header), "Credential=dummy/") {
 		t.Error("Converse request was not signed with the dummy credential")
 	}
 	body, err := io.ReadAll(r.Body)
@@ -143,7 +146,7 @@ func (f *providerFixture) serve(t *testing.T, w http.ResponseWriter, r *http.Req
 	f.requests = append(f.requests, providerRequest{body: string(body), headers: headers.String(), target: r.URL.RequestURI()})
 	mode, beforeStartNotification, editReply := f.mode, f.beforeStartNotification, f.editReply
 	f.mu.Unlock()
-	if f.refuseOptions && refusedOption(f.settings.Provider, body) {
+	if f.refuseOptions && refusedOption(settings.Provider, body) {
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = io.WriteString(w, `{"error":{"type":"invalid_request_error","message":"Unsupported parameter"}}`)

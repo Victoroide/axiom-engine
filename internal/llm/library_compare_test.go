@@ -220,7 +220,7 @@ func TestRequestsHaveTheContentOfTheLibrary(t *testing.T) {
 					request.GraphContext = append(request.GraphContext, domain.GraphTuple{Subject: tuple.Subject, Relation: tuple.Relation, Object: tuple.Object})
 				}
 				// The reply "ok" has no plan, but the request is complete.
-				if _, err := newPlanner(cfg, c.askForPlan).GenerateTopic(t.Context(), request); !errors.Is(err, service.ErrInvalidOutput) {
+				if _, err := newPlanner(cfg, askForPlan(c.ask)).GenerateTopic(t.Context(), request); !errors.Is(err, service.ErrInvalidOutput) {
 					t.Fatal(err)
 				}
 				got := <-sent
