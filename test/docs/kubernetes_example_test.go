@@ -24,6 +24,7 @@ var deploymentManifestRe = regexp.MustCompile("(?s)```yaml\n(apiVersion: apps/v1
 var (
 	secretCommandRe = regexp.MustCompile(`kubectl create secret generic (\S+) \\\n  --from-literal=AXIOM_INTERNAL_TOKEN=`)
 	drainDelayRe    = regexp.MustCompile("\\*\\*`SHUTDOWN_DRAIN_DELAY`, (\\d+) seconds:")
+	memoryRe        = regexp.MustCompile(`\*\*Memory, (\d+) MiB:\*\*`)
 	gracePeriodRe   = regexp.MustCompile("\\*\\*`terminationGracePeriodSeconds`, (\\d+) seconds:")
 )
 
@@ -58,7 +59,8 @@ type deploymentManifest struct {
 					LivenessProbe  probe `yaml:"livenessProbe"`
 					ReadinessProbe probe `yaml:"readinessProbe"`
 					Resources      struct {
-						Limits map[string]string `yaml:"limits"`
+						Limits   map[string]string `yaml:"limits"`
+						Requests map[string]string `yaml:"requests"`
 					} `yaml:"resources"`
 				} `yaml:"containers"`
 			} `yaml:"spec"`
@@ -132,6 +134,13 @@ func TestKubernetesExampleFitsDefaults(t *testing.T) {
 		t.Errorf("GOMEMLIMIT is %d MiB, want three quarters of the memory limit of %d MiB", memory, limit)
 	}
 
+	if text := memoryRe.FindSubmatch(guide); text == nil || string(text[1]) != strconv.Itoa(limit) {
+		t.Errorf("the text explains %q, but the example has a limit of %d MiB", text, limit)
+	}
+	if request := mebibytes(t, container.Resources.Requests["memory"]); limit < 512 || request > limit {
+		t.Errorf("the example requests %d MiB with a limit of %d MiB, want a limit of at least 512", request, limit)
+	}
+
 	port, err := strconv.Atoi(cfg.Port)
 	if err != nil {
 		t.Fatal(err)
@@ -156,7 +165,7 @@ func TestKubernetesExampleFitsDefaults(t *testing.T) {
 	}
 }
 
-// mebibytes reads the two spellings of the same unit: 128Mi and 96MiB.
+// mebibytes reads the two spellings of the same unit: 512Mi and 384MiB.
 func mebibytes(t *testing.T, value string) int {
 	t.Helper()
 	number := strings.TrimSuffix(strings.TrimSuffix(value, "B"), "Mi")

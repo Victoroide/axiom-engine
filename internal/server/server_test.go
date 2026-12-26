@@ -172,7 +172,7 @@ func TestUnknownMethodReturnsEnvelope(t *testing.T) {
 				app := newTestApp(t, metricsConfig(t), nil, &logs)
 				resp, body := call(t, app, tc.method, tc.path, "", map[string]string{"X-Request-ID": clientID})
 				id := assertResponse(t, resp, body, clientID)
-				assertLogs(t, &logs, tc.method, id)
+				assertLogs(t, &logs, "_OTHER", id)
 				_, body = call(t, app, "GET", "/metrics", "", nil)
 				if !strings.Contains(body, `http_server_requests_total{method="unmatched",route="unmatched",status="501"} 1`+"\n") || !strings.Contains(body, `http_server_request_duration_seconds_count{route="unmatched"} 1`+"\n") {
 					t.Errorf("missing unmatched 501 counter or duration")
@@ -196,7 +196,7 @@ func TestUnknownMethodReturnsEnvelope(t *testing.T) {
 			if err := <-done; err != nil {
 				t.Error(err)
 			}
-			assertLogs(t, &logs, "PROPFIND", "unknown-42")
+			assertLogs(t, &logs, "_OTHER", "unknown-42")
 		})
 		req := httptest.NewRequestWithContext(context.Background(), "PROPFIND", "http://"+ln.Addr().String()+"/health", nil)
 		req.RequestURI = ""

@@ -9,18 +9,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 **Upgrade considerations:**
 
 - If you have your own curriculum, run `axiom-server validate-graph <file>` of the new version on it before you upgrade. This version refuses more invisible characters, and a file that has one does not load. The message names the entry, the line, the character and its place. Delete the character.
+- If you use Redis, give it at least 512 MB. The stored plans can take up to 256 MiB of it, and the rate limits and quotas need room beside them.
+- If you copied the Kubernetes example, set the memory limit to `512Mi`, `GOMEMLIMIT` to `384MiB` and the request to `128Mi`.
 
 ### Changed
 
-- A curriculum may no longer contain characters that nobody can see, such as U+3164, or a variation selector where it changes nothing. In names, U+2028 and U+2029 are refused too, as they already are in explanations. Emoji, Chinese characters with variants, and Mongolian, Myanmar, Persian and Indic text stay allowed. See [Node naming](docs/knowledge-graph.md#node-naming).
-- An answer of a model server may have up to 2 MiB instead of 8 MB, and a reply up to 10,000 items. The longest reply that `LLM_MAX_OUTPUT_TOKENS` allows stays below both. A plan whose reply exceeds one of them gets HTTP 502 `bad_gateway`, as for any reply that cannot be used.
-- The prerequisite chains of the approved items of one plan can have at most 4 MiB together. Until now, nothing limited them. A plan above that gets HTTP 422 `curriculum_context_too_large` before any call. With names of 20 characters, that is a chain of about 600 approved topics. See [Response contract](docs/api.md#response-contract).
+- A curriculum may no longer contain characters that nobody can see, such as U+3164, or a variation selector or a second joiner where it changes nothing. In names, U+2028 and U+2029 are refused too, as they already are in explanations. Emoji, Chinese characters with variants, and Mongolian, Myanmar, Persian and Indic text stay allowed. See [Node naming](docs/knowledge-graph.md#node-naming).
+- An answer of a model server may have up to 2 MiB instead of 8 MB, with up to 100,000 parts and 10,000 items. The longest reply that `LLM_MAX_OUTPUT_TOKENS` allows stays below all three. A plan whose reply exceeds one of them gets HTTP 502 `bad_gateway`, as for any reply that cannot be used.
+- The prerequisite chains of all items of one plan can have at most 4 MiB together. A plan above that gets HTTP 422 `curriculum_context_too_large` before any call. With names of 20 characters, that is a chain of about 600 topics. See [Response contract](docs/api.md#response-contract).
 - The plans stored for an `Idempotency-Key` have a limit for their size, not only for their number: 48 MiB of compressed plans in memory, or 256 MiB in Redis for all replicas together. 10,000 plans with ten topics and explanations of one sentence need less. Above the limit the oldest plans are dropped first, and a retry with such a key is a new request. The records in Redis have the same format as before. See [Rate limit, replay and storage settings](docs/configuration.md#rate-limit-replay-and-storage-settings).
+- A new plan of at least 256 KiB for which no model was called now counts toward the limit for open [large answers](docs/api.md#large-answers), over HTTP and MCP. Above the limit it gets HTTP 503 `service_unavailable`, and a plan in a stream the `error` event with this status.
+- The Kubernetes example has a memory limit of 512 MiB instead of 128, which leaves room for many connections and large plans at the same time. See [Kubernetes](docs/deployment.md#kubernetes).
+- The access record writes `_OTHER` for a method that is no standard one, as the metrics and `mcp-http` do.
+- An error about `CORS_ALLOWED_ORIGINS` or `TRUSTED_PROXIES` names the place of the wrong entry instead of repeating it.
+- The release builds the image with fixed versions of BuildKit and of the SBOM generator.
 
 ### Fixed
 
 - With `google-ai` and `aws-bedrock`, a long reply in many parts is now read in one pass, so it needs much less processor time and memory.
-- An approved explanation can have the flags of England, Scotland and Wales.
+- An approved explanation can have the flags of England, Scotland and Wales. Earlier versions refuse them.
 
 ## [0.16.0] - 2026-12-26
 

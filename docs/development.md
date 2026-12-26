@@ -665,11 +665,12 @@ Runs daily (`17 6 * * *` / 06:17 UTC) and on `workflow_dispatch` with top-level 
 | `FuzzEarlierRequest` | `./internal/mcpserver` | `fuzz-crashers-FuzzEarlierRequest` |
 | `FuzzLoad` | `./internal/config` | `fuzz-crashers-FuzzLoad` |
 | `FuzzOutputPolicy` | `./internal/service` | `fuzz-crashers-FuzzOutputPolicy` |
+| `FuzzReadPlan` | `./internal/llm` | `fuzz-crashers-FuzzReadPlan` |
 | `FuzzStrictJSON` | `./internal/api` | `fuzz-crashers-FuzzStrictJSON` |
 
 A failing fuzz target does not cancel the others, and the workflow fails if any target fails. On failure, the job uploads `<package>/testdata/fuzz/<target>/` (including checked-in seeds) under the artifact name above for 30 days; copy a reproducer back into that directory to rerun it with `go test`.
 
-The matrix must list the same commands as `make -n fuzz`; `go test ./test/workflows` fails on drift and checks job permissions, checkout and action pins, and that a failing fuzz command leaves its reproducer under the uploaded path. Local `make fuzz` still runs sequentially; this job runs only on scheduled and manual dispatches and is not a required PR check.
+The matrix must list every fuzz test of the repository, which `go test ./test/ci` checks, and the same commands as `make -n fuzz`; `go test ./test/workflows` fails on drift and checks job permissions, checkout and action pins, and that a failing fuzz command leaves its reproducer under the uploaded path. Local `make fuzz` still runs sequentially; this job runs only on scheduled and manual dispatches and is not a required PR check.
 
 Vulnerability scanning jobs (the first three add `security-events: write` for SARIF uploads):
 

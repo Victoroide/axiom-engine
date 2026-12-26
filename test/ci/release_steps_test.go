@@ -27,7 +27,7 @@ func TestReleaseStepsUseTheVerifiedArtifacts(t *testing.T) {
 		env, with map[string]string
 	}{
 		{"build", "Build native runtime image", nil, map[string]string{
-			"push": "false", "load": "true", "provenance": "mode=max", "sbom": "true", "platforms": "linux/${{ matrix.arch }}",
+			"push": "false", "load": "true", "provenance": "mode=max", "sbom": "generator=${{ env.SBOM_GENERATOR }}", "platforms": "linux/${{ matrix.arch }}",
 			"tags": "${{ env.REGISTRY_IMAGE }}:${{ github.sha }}-${{ matrix.arch }}",
 			"build-args": "VERSION=${{ github.ref_name }}\n" +
 				"VCS_REF=${{ github.sha }}\nBUILD_DATE=${{ needs.verify.outputs.created }}\n",

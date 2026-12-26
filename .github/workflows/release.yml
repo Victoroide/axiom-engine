@@ -16,6 +16,9 @@ permissions:
 
 env:
   REGISTRY_IMAGE: ghcr.io/victoroide/axiom-engine
+  # The two images that take part in the build. Dependabot does not update them.
+  BUILDKIT_IMAGE: moby/buildkit:v0.35.2@sha256:806a47f64ca083ba5729962932a9a5221cce2caf09948e20e671161835091f0c
+  SBOM_GENERATOR: docker/buildkit-syft-scanner:1.13.0@sha256:a190379321cf51fba8c284a1834555b55e7bf58d577d574db23370461defc430
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -253,6 +256,8 @@ jobs:
           daemon-config: |
             {"features":{"containerd-snapshotter":true}}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=${{ env.BUILDKIT_IMAGE }}
       - name: Build the default amd64 runtime with Make
         if: matrix.arch == 'amd64'
         env:
@@ -276,7 +281,7 @@ jobs:
             VCS_REF=${{ github.sha }}
             BUILD_DATE=${{ needs.verify.outputs.created }}
           provenance: mode=max
-          sbom: true
+          sbom: generator=${{ env.SBOM_GENERATOR }}
       - name: Exercise native runtime image
         run: make container-smoke
       - name: Check the version in the image SBOM
@@ -325,6 +330,8 @@ jobs:
           daemon-config: |
             {"features":{"containerd-snapshotter":true}}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=${{ env.BUILDKIT_IMAGE }}
       - name: Build native runtime image
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
@@ -340,7 +347,7 @@ jobs:
             VCS_REF=${{ github.sha }}
             BUILD_DATE=${{ needs.verify.outputs.created }}
           provenance: mode=max
-          sbom: true
+          sbom: generator=${{ env.SBOM_GENERATOR }}
       - name: Exercise native runtime image
         run: make container-smoke IMAGE=${{ env.REGISTRY_IMAGE }}:${{ github.sha }}-${{ matrix.arch }}
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -395,6 +402,8 @@ jobs:
           pattern: digests-*
           merge-multiple: true
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=${{ env.BUILDKIT_IMAGE }}
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
@@ -634,6 +643,8 @@ jobs:
         with:
           persist-credentials: false
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: image=${{ env.BUILDKIT_IMAGE }}
       - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io

@@ -217,8 +217,8 @@ func TestWireBrokenBodyLimitsRecordedValues(t *testing.T) {
 						t.Errorf("missing security headers: %v", resp.Header)
 					}
 					id := resp.Header.Get("X-Request-ID")
-					if record := accessRecord(t, logs.String()[start:], id); record.Method != request.method || record.Path != request.route || record.Status != body.status || record.Disconnected != (body.closes && listener == config.HTTPListenerNetHTTP) {
-						t.Errorf("record=%+v, want %s %s %d and whether the client left", record, request.method, request.route, body.status)
+					if record := accessRecord(t, logs.String()[start:], id); record.Method != traceMethod(request.method) || record.Path != request.route || record.Status != body.status || record.Disconnected != (body.closes && listener == config.HTTPListenerNetHTTP) {
+						t.Errorf("record=%+v, want %s %s %d and whether the client left", record, traceMethod(request.method), request.route, body.status)
 					}
 					if request.id == "" {
 						if status, _ := spanOutcome(t, spans, id); status != int64(body.status) {

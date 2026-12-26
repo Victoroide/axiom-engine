@@ -79,6 +79,7 @@ fuzz: ## Fuzz parsers and output policy
 	go test ./internal/api -run='^$$' -fuzz='^FuzzStrictJSON$$' -fuzztime=$(FUZZTIME)
 	go test ./internal/service -run='^$$' -fuzz='^FuzzOutputPolicy$$' -fuzztime=$(FUZZTIME)
 	go test ./internal/mcpserver -run='^$$' -fuzz='^FuzzEarlierRequest$$' -fuzztime=$(FUZZTIME)
+	go test ./internal/llm -run='^$$' -fuzz='^FuzzReadPlan$$' -fuzztime=$(FUZZTIME)
 
 lint: ## Vet build variants and check Go code and workflow files
 	@command -v shellcheck >/dev/null || { echo "shellcheck is required for workflow linting; install it and add it to PATH" >&2; exit 1; }
@@ -120,7 +121,7 @@ generate-check: swagger ## Fail if committed generated code is stale
 docker-build-release: DOCKER_BUILD_COMMAND := docker buildx build --platform linux/amd64 --load \
 	--output "type=oci,dest=$$RUNNER_TEMP/runtime-amd64.tar" \
 	--build-arg "VERSION=$$VERSION" --build-arg "VCS_REF=$$VCS_REF" --build-arg "BUILD_DATE=$$BUILD_DATE" \
-	--provenance=mode=max --sbom=true
+	--provenance=mode=max --sbom=$(if $(SBOM_GENERATOR),generator=$(SBOM_GENERATOR),true)
 docker-build-release: docker-build
 
 docker-build: ## Build the non-root runtime image

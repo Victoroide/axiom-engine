@@ -265,6 +265,7 @@ export OTEL_SERVICE_NAME="axiom-engine"
 
 W3C `traceparent` and `tracestate` headers are extracted and injected only when at least one exporter (`TRACING_ENABLED=true` or `LANGSMITH_TRACING=true`) is configured:
 - With an exporter configured, an incoming remote span becomes the parent of the server request span. Outgoing responses include matching `traceparent` and `tracestate` headers to preserve distributed context.
+- By default, the `traceparent` of a caller also decides whether its request is recorded. If you do not trust your callers with that, set `OTEL_TRACES_SAMPLER` to `always_on` or `traceidratio`, or remove the header in the proxy.
 - With both exporters disabled, caller headers are not extracted or echoed, and access logs omit caller trace and span IDs.
 
 ### Trace Structure and Spans
