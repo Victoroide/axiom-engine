@@ -441,6 +441,107 @@ curl --retry 5 --retry-connrefused http://127.0.0.1:8080/livez
 - **Checks and logs:** use `curl` on `/livez` at the address in `HTTP_BIND_ADDR` (`127.0.0.1` when it is unset) as the probe, because `healthcheck` needs the settings of the service. `journalctl -u axiom-engine` shows the [log records](#log-format).
 - **New version:** stop the service and move `/opt/axiom-engine` aside before you copy the new directory there. `cp -r` into an existing directory puts the new one inside it, and the service keeps running the old version.
 
+## Kubernetes
+
+This example runs two replicas behind a service inside the cluster. Create the secret first. It holds the token for your callers:
+
+```sh
+kubectl create secret generic axiom-engine \
+  --from-literal=AXIOM_INTERNAL_TOKEN="$(openssl rand -hex 32)"
+```
+
+Save this as `axiom-engine.yaml`. Replace the three `LLM_` settings with those of your [provider](configuration.md#model-provider-settings), and put its API key into the same secret, with one more `--from-literal` in the command above. The name depends on the provider: `LLM_API_KEY` for `openai-generic` as in this example, `OPENAI_API_KEY` for `openai`. The service does not read the key of another provider.
+
+```yaml
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: axiom-engine
+spec:
+  replicas: 2
+  selector:
+    matchLabels:
+      app: axiom-engine
+  template:
+    metadata:
+      labels:
+        app: axiom-engine
+    spec:
+      terminationGracePeriodSeconds: 70
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: axiom-engine
+          image: ghcr.io/victoroide/axiom-engine:v0.15.1
+          ports:
+            - containerPort: 8080
+          envFrom:
+            - secretRef:
+                name: axiom-engine
+          env:
+            - name: SHUTDOWN_DRAIN_DELAY
+              value: 5s
+            - name: GOMEMLIMIT
+              value: 96MiB
+            - name: LLM_PROVIDER
+              value: openai-generic
+            - name: LLM_MODEL
+              value: my-model
+            - name: LLM_BASE_URL
+              value: http://model:8000/v1
+          livenessProbe:
+            httpGet:
+              path: /livez
+              port: 8080
+          readinessProbe:
+            httpGet:
+              path: /readyz
+              port: 8080
+          resources:
+            requests:
+              cpu: 100m
+              memory: 64Mi
+            limits:
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: axiom-engine
+spec:
+  selector:
+    app: axiom-engine
+  ports:
+    - port: 80
+      targetPort: 8080
+```
+
+```sh
+kubectl apply -f axiom-engine.yaml
+kubectl rollout status deployment/axiom-engine
+```
+
+Two numbers matter most for the requests that arrive or run during an update:
+
+- **`SHUTDOWN_DRAIN_DELAY`, 5 seconds:** Kubernetes sends the stop signal and takes the pod out of the service at the same time, so new connections still reach the pod for a moment. With the default of `0s` it no longer listens by then: in three restarts under 150 requests per second, 88 of 3,674 requests failed. From 1 second on none failed, but the last new connection came up to 0.96 seconds after the signal. 5 seconds leave room for a slower cluster.
+- **`terminationGracePeriodSeconds`, 70 seconds:** after this time Kubernetes kills the process. It is the drain delay of 5 seconds, the default `SHUTDOWN_TIMEOUT` of 60 and a reserve of 5, as in [Graceful shutdown](#graceful-shutdown). With the 30 seconds that Kubernetes allows by default, a plan that took 40 seconds was cut off, and its client got a closed connection instead of an answer. If you raise the drain delay, `SHUTDOWN_TIMEOUT` or `REQUEST_TIMEOUT`, raise this number by the same amount.
+
+This was measured with version 0.15.0 on Kubernetes 1.37, with one node and clients inside the cluster. A load balancer outside the cluster can take longer to notice that a pod stops. Then raise both numbers.
+
+- **Wrong setting:** a new pod that refuses its settings never becomes ready, and the old pods keep answering. `kubectl rollout status` then waits, by default for 10 minutes, and ends with an error. `server.failed` in the log of the new pod names the setting.
+- **Memory:** a pod used about 14 MB at rest and 46 MB with 10,000 stored plans of one topic. Longer plans need more: see [Production settings](#production-settings).
+- **Callers:** they reach port 80 of the service `axiom-engine` inside the cluster and send the token of the secret as `Authorization: Bearer <token>`. This way has no TLS, and without a network policy every pod of the cluster can open it. Let only your callers in, and put an ingress with TLS in front for callers outside the cluster.
+- **Two replicas:** without `REDIS_URL`, each pod counts rate limits and stores plans for itself. See [Replicas and shared storage](#replicas-and-shared-storage).
+
 ## Upgrade
 
 1. See which version runs: `version` in the record [`server.started`](#log-format), or `axiom-server version`. Versions up to 0.6.0 have neither, so look at the image tag or the name of the archive. An image that Compose built shows `dev`: run `git describe --tags` in the clone.
@@ -628,7 +729,7 @@ Both probes check local process state only. They call no upstream dependency, by
 
 The CLI subcommand `axiom-server healthcheck` queries `http://<address>:<PORT>/livez`, where `<address>` is `HTTP_BIND_ADDR`, or `127.0.0.1` when that is unset, `0.0.0.0` or `::`, with a 3-second timeout. It reads and checks the same settings as the server first, so a missing token or another `PORT` than the server's makes it fail too. It exits with code 0 on status 200, and with code 1 if the request fails or returns another status. The Docker image uses this command for container health checks, so the container stays healthy while draining.
 
-In Kubernetes, point `livenessProbe` at `/livez` and `readinessProbe` at `/readyz`. Set `SHUTDOWN_DRAIN_DELAY` (see [configuration](configuration.md)) so ingress controllers and endpoint slices can propagate pod removal before the listener closes.
+In Kubernetes, point `livenessProbe` at `/livez` and `readinessProbe` at `/readyz`, and set `SHUTDOWN_DRAIN_DELAY`, so that the pod still answers until the cluster sends it no new connections. [Kubernetes](#kubernetes) has a complete example with values.
 
 If the platform needs an additional pre-stop delay, use native `preStop.sleep`. Do not use an exec hook, because the distroless image contains no shell or `sleep` binary.
 
@@ -656,7 +757,7 @@ A second `SIGINT` or `SIGTERM` after shutdown begins terminates the process imme
 
 When two different signals are pending at the same time, either one can count as the first, and the process can terminate immediately. The process can then end before the `server.shutdown_started` record is written.
 
-Set container stop timeouts or Kubernetes `terminationGracePeriodSeconds` to satisfy the shutdown budget formula: `terminationGracePeriodSeconds >= SHUTDOWN_DRAIN_DELAY + SHUTDOWN_TIMEOUT + 5` seconds, plus any additional `preStop` delay. The 30 seconds that Kubernetes allows by default are too short for the default settings, which need 65.
+Set container stop timeouts or Kubernetes `terminationGracePeriodSeconds` to satisfy the shutdown budget formula: `terminationGracePeriodSeconds >= SHUTDOWN_DRAIN_DELAY + SHUTDOWN_TIMEOUT + 5` seconds, plus any additional `preStop` delay. The 30 seconds that Kubernetes allows by default are too short for the default settings, which need 65. The [example](#kubernetes) adds a drain delay.
 
 Docker Compose sets `stop_grace_period: 65s`. With `docker run` or `docker stop`, pass `--stop-timeout 65` or `-t 65`; Docker's default of 10 seconds kills the process before the default budget of 60 seconds ends (with the default `REQUEST_TIMEOUT`). Raise these values when `SHUTDOWN_DRAIN_DELAY + SHUTDOWN_TIMEOUT + 5` exceeds 65 seconds.
 
