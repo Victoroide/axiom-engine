@@ -24,9 +24,8 @@ func TestEnvExampleKeepsCommentsOutOfValues(t *testing.T) {
 	}
 }
 
-// settingsOfLibraries are read by the AWS SDK and the OpenTelemetry SDK.
+// settingsOfLibraries are read by the OpenTelemetry SDK.
 var settingsOfLibraries = []string{
-	"AWS_ACCESS_KEY_ID", "AWS_SECRET_ACCESS_KEY", "AWS_SESSION_TOKEN",
 	"OTEL_EXPORTER_OTLP_HEADERS", "OTEL_RESOURCE_ATTRIBUTES", "OTEL_SERVICE_NAME",
 }
 
@@ -34,7 +33,7 @@ var settingsOfLibraries = []string{
 // rarely used settings of the two SDKs, the library path that the image sets, and
 // the variables that the server clears for the BAML library.
 var settingsOutsideTheExample = []string{
-	"AWS_CONFIG_FILE", "AWS_DEFAULT_REGION", "AWS_EC2_METADATA_DISABLED", "BAML_LIBRARY_PATH",
+	"AWS_CONFIG_FILE", "AWS_DEFAULT_REGION", "AWS_EC2_METADATA_DISABLED", "AWS_WEB_IDENTITY_TOKEN_FILE", "BAML_LIBRARY_PATH",
 	"BOUNDARY_API_KEY", "BOUNDARY_PROJECT_ID", "BOUNDARY_SECRET",
 	"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "OTEL_TRACES_SAMPLER_ARG",
 }
