@@ -71,7 +71,13 @@ func LoadMCPHTTP(getenv func(string) string) (Config, MCPHTTP, error) {
 	if getenv("AXIOM_AUTH_MODE") != "verified" {
 		return Config{}, MCPHTTP{}, errors.New("mcp-http requires AXIOM_AUTH_MODE=verified")
 	}
-	c, err := Load(getenv)
+	// HTTP_BIND_ADDR belongs to the HTTP API; mcp-http has MCP_BIND_ADDR.
+	c, err := Load(func(key string) string {
+		if key == "HTTP_BIND_ADDR" {
+			return ""
+		}
+		return getenv(key)
+	})
 	if err != nil {
 		return Config{}, MCPHTTP{}, err
 	}
@@ -211,8 +217,13 @@ func concreteBindAddr(value string) bool {
 	if err != nil || address.Port() == 0 {
 		return false
 	}
-	ip := address.Addr().WithZone("").Unmap()
-	return !ip.IsUnspecified() && !ip.IsMulticast()
+	return !address.Addr().WithZone("").Unmap().IsUnspecified() && !isMulticast(address.Addr())
+}
+
+// isMulticast is the rule both bind settings share: a listener never binds a
+// multicast address, whatever its form.
+func isMulticast(address netip.Addr) bool {
+	return address.WithZone("").Unmap().IsMulticast()
 }
 
 // sameBindAddr compares two addresses that concreteBindAddr accepted. An

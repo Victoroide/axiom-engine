@@ -37,6 +37,7 @@ type Config struct {
 	Idempotency           Idempotency
 	HTTPListener          HTTPListener
 	Port                  string
+	BindAddr              netip.Addr
 	AuthDisabled          bool
 	VerifiedAuth          *auth.Verifier
 	verifiedSettings      auth.Config
@@ -122,6 +123,13 @@ func Load(getenv func(string) string) (Config, error) {
 	}
 	if err := loadHTTPAuth(getenv, &c); err != nil {
 		return Config{}, err
+	}
+	if v := getenv("HTTP_BIND_ADDR"); v != "" {
+		address, err := parseHTTPBindAddr(v)
+		if err != nil {
+			return Config{}, err
+		}
+		c.BindAddr = address
 	}
 	if v := getenv("PORT"); v != "" {
 		n, err := strconv.Atoi(v)

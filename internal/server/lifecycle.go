@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"net/netip"
 	"sync/atomic"
 	"time"
 
@@ -69,11 +70,20 @@ func Run(ctx context.Context, app *fiber.App, address string, shutdownTimeout ti
 	if err := ctx.Err(); err != nil {
 		return err
 	}
-	ln, err := (&net.ListenConfig{}).Listen(ctx, "tcp", address)
+	ln, err := (&net.ListenConfig{}).Listen(ctx, listenNetwork(address), address)
 	if err != nil {
 		return fmt.Errorf("listen: %w", err)
 	}
 	return serveListener(ctx, app, ln, shutdownTimeout)
+}
+
+// listenNetwork keeps an IPv4 address on IPv4. With the network "tcp", Go opens
+// every IPv6 address too when it listens on 0.0.0.0.
+func listenNetwork(address string) string {
+	if parsed, err := netip.ParseAddrPort(address); err == nil && parsed.Addr().Is4() {
+		return "tcp4"
+	}
+	return "tcp"
 }
 
 func serveListener(ctx context.Context, app *fiber.App, ln net.Listener, shutdownTimeout time.Duration) error {
@@ -150,15 +160,16 @@ func serveListener(ctx context.Context, app *fiber.App, ln net.Listener, shutdow
 	}
 }
 
-// Healthcheck probes the local liveness endpoint with a bounded deadline.
-func Healthcheck(ctx context.Context, port string) error {
+// Healthcheck probes the liveness endpoint at address (host:port) with a bounded
+// deadline. It never uses a proxy: the address belongs to this computer.
+func Healthcheck(ctx context.Context, address string) error {
 	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
 	defer cancel()
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1:"+port+"/livez", nil)
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://"+address+"/livez", nil)
 	if err != nil {
 		return err
 	}
-	client := &http.Client{Timeout: 3 * time.Second, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
+	client := &http.Client{Timeout: 3 * time.Second, Transport: &http.Transport{DisableKeepAlives: true}, CheckRedirect: func(_ *http.Request, _ []*http.Request) error { return http.ErrUseLastResponse }}
 	resp, err := client.Do(req)
 	if err != nil {
 		return fmt.Errorf("healthcheck: %w", err)
