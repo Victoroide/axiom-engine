@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.16.0] - 2026-12-26
+
 ### Added
 
 - `HTTP_BIND_ADDR` sets the address on which the HTTP API listens: one IPv4 or IPv6 address without a port, such as `127.0.0.1`, `::1` or `10.0.0.5`. Empty or unset listens on every address, as before. `0.0.0.0` listens on every IPv4 address and on no IPv6 address. Any other form stops the start with a message. `axiom-server healthcheck` asks at the same address. `mcp-http`, `mcp` and Compose ignore the setting; leave it empty in the image. See [Address of the HTTP API](docs/deployment.md#address-of-the-http-api).
@@ -760,7 +762,8 @@ The next points correct or complete the notes of 0.7.1 and 0.9.0.
 - Require `golang.org/x/crypto v0.58.1-0.20261009181718-2f1f834330b2`, removing the module-version finding for GO-2026-5932; the affected OpenPGP package is not imported by the service.
 - Pin the distroless runtime base to a digest that ships zlib1g 1:1.3.dfsg+really1.3.1-1+deb13u1, fixing CVE-2026-76844, CVE-2026-85091 and CVE-2026-27171.
 
-[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.15.1...HEAD
+[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.16.0...HEAD
+[0.16.0]: https://github.com/Victoroide/axiom-engine/compare/v0.15.1...v0.16.0
 [0.15.1]: https://github.com/Victoroide/axiom-engine/compare/v0.15.0...v0.15.1
 [0.15.0]: https://github.com/Victoroide/axiom-engine/compare/v0.14.0...v0.15.0
 [0.14.0]: https://github.com/Victoroide/axiom-engine/compare/v0.13.1...v0.14.0
