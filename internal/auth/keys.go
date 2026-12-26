@@ -13,6 +13,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"net/url"
 	"slices"
 	"sync"
 	"time"
@@ -182,12 +183,43 @@ func (c *keyCache) fetch(ctx context.Context) (map[string]verificationKey, *Refr
 	return nil, &RefreshFailure{Class: "key_set"}
 }
 
+// proxyRefusal is the status with which a proxy refuses to open a tunnel to the key
+// endpoint. net/http alone returns only a text, which can name the proxy.
+type proxyRefusal int
+
+func (proxyRefusal) Error() string { return "auth: a proxy refused the connection" }
+
+func keepProxyStatus(_ context.Context, _ *url.URL, _ *http.Request, response *http.Response) error {
+	if response.StatusCode == http.StatusOK {
+		return nil
+	}
+	return proxyRefusal(response.StatusCode)
+}
+
+// keyTransport returns a copy of transport that names a refusing proxy. A transport
+// of another type stays as it is.
+func keyTransport(transport http.RoundTripper) http.RoundTripper {
+	if transport == nil {
+		transport = http.DefaultTransport
+	}
+	known, ok := transport.(*http.Transport)
+	if !ok {
+		return transport
+	}
+	known = known.Clone()
+	known.OnProxyConnectResponse = keepProxyStatus
+	return known
+}
+
 // requestFailure keeps only the class of err, because its text can name the
 // key endpoint. A timeout is a timeout even if it happened during the TLS
 // handshake.
 func requestFailure(err error) *RefreshFailure {
 	var timeout net.Error
+	var refusal proxyRefusal
 	switch {
+	case errors.As(err, &refusal):
+		return &RefreshFailure{Class: "proxy", Status: int(refusal)}
 	case errors.As(err, &timeout) && timeout.Timeout():
 		return &RefreshFailure{Class: "timeout"}
 	case handshakeFailed(err):

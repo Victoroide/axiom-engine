@@ -26,6 +26,7 @@ var ErrInvalidOutput = fmt.Errorf("invalid upstream output: %w", ErrUpstream)
 const (
 	ReasonConnection      = "connection"
 	ReasonCredentials     = "credentials"
+	ReasonProxy           = "proxy"
 	ReasonTLS             = "tls"
 	ReasonTokenLimit      = "token_limit"
 	ReasonUnfinishedReply = "unfinished_reply"

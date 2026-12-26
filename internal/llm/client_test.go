@@ -381,6 +381,11 @@ func TestClientTunnelsThroughProxies(t *testing.T) {
 				}
 				return
 			}
+			if tc.name == "refused" {
+				// The proxy answers 407, and its status says so.
+				wantFailure(t, err, service.ErrUpstreamRejected, service.ReasonProxy, http.StatusProxyAuthRequired, "secret", "operator", "example.com")
+				return
+			}
 			wantFailure(t, err, service.ErrUpstreamUnavailable, service.ReasonConnection, 0, "secret", "operator", "example.com")
 		})
 	}

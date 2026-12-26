@@ -81,6 +81,25 @@ func TestPlannerFailureLogAcceptance(t *testing.T) {
 			return config.LLM{Provider: "aws-bedrock", Model: fixtureModel}
 		}
 	}
+	// An https address whose proxy does not open the tunnel. The proxy writes the markers
+	// in its header and its body, and in its user and password.
+	refusedProxy := func(status int, provider string) func(*testing.T) config.LLM {
+		return func(t *testing.T) config.LLM {
+			p := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+				w.Header().Set("Proxy-Authenticate", "Basic realm="+headerMarker)
+				w.WriteHeader(status)
+				_, _ = io.WriteString(w, bodyMarker+" "+replyMarker)
+			}))
+			t.Cleanup(p.Close)
+			proxy := strings.Replace(p.URL, "http://", "http://"+headerMarker+":"+replyMarker+"@", 1)
+			if provider == "aws-bedrock" {
+				setBedrockEndpoint(t, "https://bedrock.example", "1")
+			}
+			clearProxies(t)
+			t.Setenv("HTTPS_PROXY", proxy)
+			return config.LLM{Provider: provider, Model: fixtureModel, BaseURL: "https://" + bodyMarker + ".example/v1", APIKey: fixtureKey}
+		}
+	}
 	errBody := `{"error":{"message":"` + bodyMarker + ` ` + replyMarker + `"}}`
 	filtered := strings.Replace(completionResponse("openai-generic", "", "content_filter", false), `"completion"`, `"`+bodyMarker+`-`+replyMarker+`"`, 1)
 
@@ -111,6 +130,11 @@ func TestPlannerFailureLogAcceptance(t *testing.T) {
 		{name: "bedrock denied", setup: bedrock("denied"), outcome: "rejected", exception: "AccessDeniedException", httpStatus: 502, errCode: "bad_gateway"},
 		{name: "bedrock validation", setup: bedrock("validation"), outcome: "rejected", exception: "ValidationException", httpStatus: 502, errCode: "bad_gateway"},
 		{name: "bedrock throttle", setup: bedrock("throttle"), outcome: "throttled", exception: "ThrottlingException", httpStatus: 503, errCode: "service_unavailable", retryAfter: "5"},
+		{name: "openai proxy 407", setup: refusedProxy(407, "openai-generic"), outcome: "rejected", reason: "proxy", status: 407, httpStatus: 502, errCode: "bad_gateway"},
+		{name: "openai proxy 429", setup: refusedProxy(429, "openai-generic"), outcome: "throttled", reason: "proxy", status: 429, httpStatus: 503, errCode: "service_unavailable", retryAfter: "5"},
+		{name: "openai proxy 503", setup: refusedProxy(503, "openai-generic"), outcome: "unavailable", reason: "proxy", status: 503, httpStatus: 502, errCode: "bad_gateway"},
+		{name: "bedrock proxy 403", setup: refusedProxy(403, "aws-bedrock"), outcome: "rejected", reason: "proxy", status: 403, httpStatus: 502, errCode: "bad_gateway"},
+		{name: "bedrock proxy 504", setup: refusedProxy(504, "aws-bedrock"), outcome: "unavailable", reason: "proxy", status: 504, httpStatus: 502, errCode: "bad_gateway"},
 	}
 
 	for _, tc := range rows {

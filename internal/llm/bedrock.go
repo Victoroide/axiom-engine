@@ -142,6 +142,12 @@ func newRetryer(attempts int, mode aws.RetryMode) aws.Retryer {
 func repeats(err error) aws.Ternary {
 	status := answerStatus(err)
 	if status == 0 {
+		// A proxy that refuses with a 4xx status, for example for a wrong password, would
+		// refuse again.
+		var refusal proxyRefusal
+		if errors.As(err, &refusal) && errors.Is(proxyFailure(int(refusal)), service.ErrUpstreamRejected) {
+			return aws.FalseTernary
+		}
 		return aws.BoolTernary(errors.Is(err, errNotConnected))
 	}
 	var named smithy.APIError
@@ -250,6 +256,7 @@ func newBedrockTransport(base *http.Transport, connect time.Duration) *bedrockTr
 	base.Protocols = &http.Protocols{}
 	base.Protocols.SetHTTP1(true)
 	base.TLSClientConfig.NextProtos = nil
+	base.OnProxyConnectResponse = refusedByProxy
 	return &bedrockTransport{base, connect}
 }
 
