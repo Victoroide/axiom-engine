@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"io"
@@ -189,6 +190,8 @@ func bedrockFailure(err error) error {
 		return withoutCredentials()
 	case errors.Is(err, errAnswerTooLarge):
 		return unreadable(errAnswerTooLarge)
+	case errors.Is(err, errAnswerParts):
+		return unreadable(errAnswerParts)
 	case status == 0, status <= 299 && errors.Is(err, errBrokenAnswer):
 		return unavailable(err)
 	case status <= 299:
@@ -218,14 +221,16 @@ func readConverse(output *bedrockruntime.ConverseOutput) (answer, error) {
 	}
 	// An answer without a reason has an empty one, which does not count as a normal end.
 	reply := answer{finish: aws.String(string(output.StopReason))}
+	var parts strings.Builder
 	var last *types.ContentBlockMemberText
 	for _, block := range message.Value.Content {
 		// In place of a block that it does not know, the SDK repeats the one before it.
 		if text, ok := block.(*types.ContentBlockMemberText); ok && text != last {
-			reply.text += text.Value
+			parts.WriteString(text.Value)
 			last = text
 		}
 	}
+	reply.text = parts.String()
 	if usage := output.Usage; usage != nil {
 		reply.input, reply.output = int64(max(aws.ToInt32(usage.InputTokens), 0)), int64(max(aws.ToInt32(usage.OutputTokens), 0))
 	}
@@ -278,7 +283,7 @@ func (t *bedrockTransport) Do(request *http.Request) (*http.Response, error) {
 	case err != nil:
 		return nil, errNoAnswer
 	}
-	response.Body = &answerBody{ReadCloser: response.Body, left: maxAnswerBytes}
+	response.Body = &answerBody{ReadCloser: response.Body, left: maxAnswerBytes, parts: maxAnswerParts}
 	return response, nil
 }
 
@@ -286,16 +291,19 @@ func (t *bedrockTransport) Do(request *http.Request) (*http.Response, error) {
 // decoder reports a complete answer with half a JSON value in the same way as a break.
 type answerBody struct {
 	io.ReadCloser
-	left int
+	left, parts int
 }
 
 // Read returns errors without the text of the connection.
 func (b *answerBody) Read(p []byte) (int, error) {
 	n, err := b.ReadCloser.Read(p)
 	b.left -= n
+	b.parts -= bytes.Count(p[:n], []byte(","))
 	switch {
 	case b.left < 0:
 		return 0, errAnswerTooLarge
+	case b.parts < 0:
+		return 0, errAnswerParts
 	case err != nil && !errors.Is(err, io.EOF):
 		return n, errBrokenAnswer
 	}

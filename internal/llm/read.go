@@ -39,7 +39,11 @@ var errNoPlan = errors.New("the reply has no plan")
 // missing end. For that it knows the fields of a plan. It never adds text.
 func readPlan(reply string) ([]domain.PlanItem, error) {
 	r := reader{text: reply}
-	if r.read(); !r.found {
+	r.read()
+	if r.values > maxAnswerParts {
+		return nil, unreadable(errTooManyItems)
+	}
+	if !r.found {
 		return nil, &service.UpstreamError{Class: service.ErrInvalidOutput, Reason: service.ReasonUnreadableReply, Repeatable: strings.TrimSpace(reply) != "", Err: fmt.Errorf("%s %w", parsingError, errNoPlan)}
 	}
 	items, others := []domain.PlanItem{}, []domain.PlanItem{}
@@ -66,6 +70,7 @@ type reader struct {
 	at    int
 	steps int
 
+	values  int               // how many were read
 	plans   []planItems       // the first one is for items without a list
 	plan    int               // the one that gets the next item
 	numbers int               // how many items with a number as priority were read
@@ -152,6 +157,10 @@ func (r *reader) newPlan() {
 // adds its names and links to it, so nothing is copied again for each level.
 func (r *reader) value(level int, list *part) part {
 	r.apart, r.open = false, true
+	if r.values++; r.values > maxAnswerParts {
+		r.at = len(r.text)
+		return part{}
+	}
 	switch c := r.char(r.at); c {
 	case '{', '[':
 		if level > maxLevels {

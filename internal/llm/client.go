@@ -35,7 +35,10 @@ const (
 	// limitMargin is how long after LLM_TIMEOUT the client itself ends a call.
 	limitMargin = 5 * time.Second
 	// maxAnswerBytes is far above a reply with the most tokens that the settings allow.
-	maxAnswerBytes = 8 << 20
+	maxAnswerBytes = 2 << 20
+	// maxAnswerParts limits the parts of an answer, and the values in the plan of a reply.
+	// Each one takes much more memory than its text. A reply has fewer than its tokens.
+	maxAnswerParts = 100_000
 	// maxAnswerHeaderBytes limits the header of an answer in the same way.
 	maxAnswerHeaderBytes = 1 << 20
 	maxRedirects         = 10
@@ -46,6 +49,7 @@ const (
 var (
 	errNoAnswer       = errors.New("no complete answer from the model server")
 	errAnswerTooLarge = fmt.Errorf("the answer of the model server is longer than %d bytes", maxAnswerBytes)
+	errAnswerParts    = fmt.Errorf("the answer of the model server has more than %d parts", maxAnswerParts)
 	errAnswerFormat   = errors.New("the answer of the model server has another format")
 	errNoText         = errors.New("the answer of the model server has no text")
 )
@@ -192,9 +196,11 @@ func (c *client) post(ctx context.Context, f format) ([]byte, error) {
 	data, err := io.ReadAll(io.LimitReader(response.Body, maxAnswerBytes+1))
 	switch {
 	case len(data) > maxAnswerBytes:
-		return nil, &service.UpstreamError{Class: service.ErrInvalidOutput, Reason: service.ReasonUnreadableReply, Err: errAnswerTooLarge}
+		return nil, unreadable(errAnswerTooLarge)
 	case err != nil:
 		return nil, unavailable(err)
+	case bytes.Count(data, []byte(",")) > maxAnswerParts:
+		return nil, unreadable(errAnswerParts)
 	}
 	return data, nil
 }

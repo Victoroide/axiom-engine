@@ -4,6 +4,7 @@ package llm
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"regexp"
 	"strings"
 
@@ -57,6 +58,9 @@ func newPlanner(cfg config.LLM, ask askFunc) *Planner {
 		case service.CutAtTokenLimit(err):
 			items = itemsBeforeCut(reply)
 		}
+		if len(items) > maxItems {
+			items, err = nil, unreadable(errTooManyItems)
+		}
 		if err != nil && ctx.Err() != nil {
 			items, err = nil, ctx.Err()
 		}
@@ -68,6 +72,12 @@ func newPlanner(cfg config.LLM, ask askFunc) *Planner {
 }
 
 const plannerTemperature = 0.1
+
+// maxItems is far above the topics that a prompt can name. The service compares every
+// item with the curriculum, so a reply with more of them is not used.
+const maxItems = 10_000
+
+var errTooManyItems = errors.New("the reply has too many items")
 
 // sendsTemperature reports whether requests carry plannerTemperature. OpenAI
 // reasoning models and Claude 4.7 and later refuse it, and later Gemini models can.
