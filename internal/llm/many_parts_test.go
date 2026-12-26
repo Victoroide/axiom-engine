@@ -91,7 +91,9 @@ func TestAnswersWithTooManyParts(t *testing.T) {
 		{"google-ai", `{"candidates":[{"content":{"parts":[` + list("{}", many) + `]},"finishReason":"STOP"}]}`},
 		{"aws-bedrock", `{"output":{"message":{"role":"assistant","content":[` + list(`{"text":"a"}`, many) + `]}},"stopReason":"end_turn"}`},
 	} {
-		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			// Linux cuts off a long answer if the server closes with an unread request.
+			_, _ = io.Copy(io.Discard, r.Body)
 			w.Header().Set("Content-Type", "application/json")
 			_, _ = io.WriteString(w, tc.body)
 		}))
