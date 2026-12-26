@@ -51,16 +51,16 @@ func Idempotency(store idempotency.Store, scope func(fiber.Ctx) string, logger *
 			if reservation.Token != "" {
 				// Redis may have applied Begin before the transport failed.
 				if err := abort(); err != nil {
-					logger.ErrorContext(ctx, "storage.failed", "operation", "idempotency.abort")
+					storageFailed(ctx, logger, "idempotency.abort", err)
 				}
 			}
-			return storageUnavailable(c, logger, "idempotency.begin")
+			return storageUnavailable(c, logger, "idempotency.begin", err)
 		}
 		switch state {
 		case idempotency.Replay:
 			body, err := restoreReplayBody(reservation.Response, requestBody)
 			if err != nil {
-				return storageUnavailable(c, logger, "idempotency.begin")
+				return storageUnavailable(c, logger, "idempotency.begin", err)
 			}
 			c.Set("Content-Type", reservation.Response.ContentType)
 			c.Set("Idempotent-Replayed", "true")
@@ -75,7 +75,7 @@ func Idempotency(store idempotency.Store, scope func(fiber.Ctx) string, logger *
 		defer func() {
 			if !settled {
 				if err := abort(); err != nil {
-					logger.ErrorContext(ctx, "storage.failed", "operation", "idempotency.abort")
+					storageFailed(ctx, logger, "idempotency.abort", err)
 				}
 			}
 		}()
@@ -88,10 +88,10 @@ func Idempotency(store idempotency.Store, scope func(fiber.Ctx) string, logger *
 			settled = true
 			if abortErr != nil {
 				if ctx.Err() != nil {
-					logger.ErrorContext(ctx, "storage.failed", "operation", "idempotency.abort")
+					storageFailed(ctx, logger, "idempotency.abort", abortErr)
 					return nextErr
 				}
-				return storageUnavailable(c, logger, "idempotency.abort")
+				return storageUnavailable(c, logger, "idempotency.abort", abortErr)
 			}
 			return nextErr
 		}
@@ -99,14 +99,14 @@ func Idempotency(store idempotency.Store, scope func(fiber.Ctx) string, logger *
 		// A later disconnect does not interrupt publication.
 		body, err := storeReplayBody(c.Response().Body())
 		if err != nil {
-			return storageUnavailable(c, logger, "idempotency.complete")
+			return storageUnavailable(c, logger, "idempotency.complete", err)
 		}
 		response := idempotency.Response{Status: 200, Body: body, ContentType: strings.Clone(c.GetRespHeader("Content-Type")), Format: replayPlanFormat}
 		commitCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), reservationTimeout)
 		err = store.Complete(commitCtx, key, reservation.Token, response)
 		cancel()
 		if err != nil {
-			return storageUnavailable(c, logger, "idempotency.complete")
+			return storageUnavailable(c, logger, "idempotency.complete", err)
 		}
 		settled = true
 		return nil
@@ -176,8 +176,12 @@ func WriteRequestCancellation(c fiber.Ctx, ctx context.Context) error {
 	return c.Status(failure.Status).JSON(failure.Response)
 }
 
-func storageUnavailable(c fiber.Ctx, logger *slog.Logger, operation string) error {
-	logger.ErrorContext(c.Context(), "storage.failed", "operation", operation)
+func storageFailed(ctx context.Context, logger *slog.Logger, operation string, err error) {
+	logger.ErrorContext(ctx, "storage.failed", "operation", operation, "error_class", idempotency.FailureClass(err))
+}
+
+func storageUnavailable(c fiber.Ctx, logger *slog.Logger, operation string, err error) error {
+	storageFailed(c.Context(), logger, operation, err)
 	c.Set("Retry-After", "1")
 	return c.Status(503).JSON(domain.ErrorResponse{Error: "service_unavailable", Details: "request storage temporarily unavailable"})
 }

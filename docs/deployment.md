@@ -705,6 +705,14 @@ While the Redis client cannot open a connection, it reports each failed attempt,
 {"level":"WARN","msg":"redis.client_failed","error_class":"connection","suppressed":41}
 ```
 
+Each request that Redis could not decide or store emits a `storage.failed` record at `ERROR`. It omits the text of the error, the keys and the user, and contains:
+- `operation`: what the service wanted from Redis, for example `rate_limit.consume`.
+- `error_class`: `permission` (the user of `REDIS_URL` may not run a command or use a key), `auth` (the password is missing or wrong), `memory` (Redis is full), `read_only` (the server is a replica), `refused` (any other error that Redis answered), `timeout`, `tls`, `connection` (no connection opened, or it was closed) or `other`, for example for a stored plan that cannot be read.
+
+```json
+{"level":"ERROR","msg":"storage.failed","operation":"rate_limit.consume","error_class":"permission"}
+```
+
 When a termination signal initiates graceful shutdown, the server emits an `INFO` record `server.shutdown_started` containing:
 - `signal`: signal name string (`terminated`, `interrupt` or `hangup`).
 - `timeout`: configured shutdown budget as a Go duration string (for example, `"1m0s"`).
@@ -885,7 +893,7 @@ In deployments running multiple service replicas behind a load balancer, configu
 
 - **Shared quotas**: Replicas share the sliding-window IP rate limit budget (`RATE_LIMIT_MAX` per `RATE_LIMIT_WINDOW`) using an atomic Redis Lua script under key prefix `axiom:rate:`. Quota evaluation uses Redis server time for consistent whole-second window rotation.
 - **Shared idempotency records**: Replicas share plan reservations and responses under key prefix `axiom:idempotency:`. Successful responses are cached for `IDEMPOTENCY_TTL`, up to [256 MiB in total](configuration.md#rate-limit-replay-and-storage-settings). A pending reservation is leased for `REQUEST_TIMEOUT + 3s`, so the response TTL does not time out an active reasoning execution, and abandoned reservations expire after a replica fails.
-- **Fail-closed availability**: If Redis is unreachable at startup, the process exits 1 after the startup check fails. At runtime, storage errors return HTTP 503 `service_unavailable` with `Retry-After: 1`. The `storage.failed` log names the operation, such as `rate_limit.consume`, `tenant_quota.consume`, `idempotency.begin`, `idempotency.complete` or `idempotency.abort`. Admission resumes when Redis recovers.
+- **Fail-closed availability**: If Redis is unreachable at startup, the process exits 1 after the startup check fails. At runtime, storage errors return HTTP 503 `service_unavailable` with `Retry-After: 1`. The [`storage.failed`](#log-format) log names the operation, such as `rate_limit.consume`, `tenant_quota.consume`, `idempotency.begin`, `idempotency.complete` or `idempotency.abort`, and the reason. Admission resumes when Redis recovers.
 - **Local health endpoints**: Health probes (`/health`, `/livez`, `/readyz`) stay process-local and do not query Redis.
 - **Tenant quotas**: Shared tenant quotas are off by default. [Tenant quota settings](configuration.md#shared-tenant-quotas)
   - With verified HTTP authentication, set `AXIOM_TENANT_QUOTA_ENABLED=true` on all replicas. Keep policy settings and the Redis database consistent across the rollout.

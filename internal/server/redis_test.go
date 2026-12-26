@@ -33,6 +33,7 @@ import (
 	"github.com/Victoroide/axiom-engine/internal/config"
 	"github.com/Victoroide/axiom-engine/internal/domain"
 	"github.com/Victoroide/axiom-engine/internal/graph"
+	"github.com/Victoroide/axiom-engine/internal/idempotency"
 	"github.com/Victoroide/axiom-engine/internal/service"
 )
 
@@ -707,6 +708,56 @@ func TestRedisStartupFailureCauses(t *testing.T) {
 			t.Fatalf("error leaked credentials or address: %q", err.Error())
 		}
 	})
+
+	// With TLS 1.3 the refusal comes after the handshake, with TLS 1.2 during it.
+	for name, version := range map[string]uint16{"TLS 1.2": tls.VersionTLS12, "TLS 1.3": tls.VersionTLS13} {
+		t.Run("client certificate required with "+name, func(t *testing.T) {
+			raw, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
+			if err != nil {
+				t.Fatal(err)
+			}
+			certificate := selfSignedLoopbackCert(t)
+			ln := tls.NewListener(raw, &tls.Config{
+				MinVersion:   version,
+				MaxVersion:   version,
+				Certificates: []tls.Certificate{certificate},
+				ClientAuth:   tls.RequireAnyClientCert,
+			})
+			go func() {
+				for {
+					conn, err := ln.Accept()
+					if err != nil {
+						return
+					}
+					go func(c net.Conn) {
+						defer func() { _ = c.Close() }()
+						_, _ = io.Copy(io.Discard, c)
+					}(conn)
+				}
+			}()
+			t.Cleanup(func() { _ = ln.Close() })
+			options, err := redisclient.ParseURL("rediss://" + ln.Addr().String())
+			if err != nil {
+				t.Fatal(err)
+			}
+			leaf, err := x509.ParseCertificate(certificate.Certificate[0])
+			if err != nil {
+				t.Fatal(err)
+			}
+			options.TLSConfig.RootCAs = x509.NewCertPool()
+			options.TLSConfig.RootCAs.AddCert(leaf)
+			client := redisclient.NewClient(options)
+			t.Cleanup(func() { _ = client.Close() })
+			err = client.Ping(t.Context()).Err()
+			const want = "redis startup ping failed: Redis refused the TLS connection, for example because it requires a client certificate"
+			if got := redisFailure(err); got != want {
+				t.Fatalf("%v is reported as %q, want %q", err, got, want)
+			}
+			if got := idempotency.FailureClass(err); got != "tls" {
+				t.Fatalf("class = %q, want tls", got)
+			}
+		})
+	}
 
 	t.Run("refused connection", func(t *testing.T) {
 		addr := freeAddr(t)

@@ -89,6 +89,27 @@ func TestStoppedRedisDoesNotFloodTheLog(t *testing.T) {
 	}
 }
 
+func TestRefusalOfRedisIsNamedInTheLog(t *testing.T) {
+	redis := miniredis.RunT(t)
+	var logs syncBuffer
+	admission, err := NewRedisAdmission(redisConfig(t, "redis://"+redis.Addr()), slog.New(slog.NewJSONHandler(&logs, nil)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = admission.Close() })
+	redis.SetError("NOPERM User axiom has no permissions to run the 'evalsha' command")
+	if decision := admission.AdmitIP(t.Context(), "192.0.2.1"); decision.Status != 503 {
+		t.Fatalf("status = %d, want 503", decision.Status)
+	}
+	found := recordsNamed(logRecords(t, logs.String()), "storage.failed")
+	if len(found) != 1 || found[0]["operation"] != "rate_limit.consume" || found[0]["error_class"] != "permission" {
+		t.Errorf("records = %v, want one of rate_limit.consume with the class permission", found)
+	}
+	if strings.Contains(logs.String(), "axiom has") {
+		t.Errorf("the log has the text of Redis: %s", logs.String())
+	}
+}
+
 func TestRedisLogLimitsAndCountsRecords(t *testing.T) {
 	var logs syncBuffer
 	now := time.Unix(1000, 0)
