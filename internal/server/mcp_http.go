@@ -207,6 +207,11 @@ func (m *MCPHTTP) serveHTTP(rw http.ResponseWriter, r *http.Request) {
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Cache-Control", "no-store")
 	h.Set("Strict-Transport-Security", "max-age=31536000")
+	if r.ProtoMajor == 1 && r.Body != http.NoBody {
+		// Otherwise net/http sends an answer only after the rest of the body has
+		// arrived. Authenticate removes the header, because then the body is read.
+		h.Set("Connection", "close")
+	}
 	if !m.hostAllowed(r.Host) {
 		writeMCPJSON(w, http.StatusForbidden, domain.ErrorResponse{Error: "forbidden", Details: "unexpected host"})
 		return

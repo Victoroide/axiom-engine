@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - Over HTTP/1.1, the service checks the token before it reads a body that is longer than 4 KiB or chunked, as it already does over HTTP/2. A caller without a valid token gets the answer sooner, and the connection is closed. A chunked body over 64 KiB then gets 401 instead of 413; a `Content-Length` over 64 KiB still gets 413. See [Responses written by the application](docs/configuration.md#responses-written-by-the-application).
+- `mcp-http` answers a request that it refuses before the body, for example with 401, at once over HTTP/1.1 and then closes the connection. Until now it waited for the rest of the body. See [Limits](docs/mcp.md#limits).
 
 ## [0.16.1] - 2026-12-26
 
