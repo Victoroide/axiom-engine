@@ -60,7 +60,7 @@ func testRunLogsErrorAsJSON(t *testing.T, key, value, want string) {
 		return
 	}
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^"+t.Name()+"$") //nolint:gosec // Reexecute this test binary to exercise process startup.
-	cmd.Env = append(httpFixtureEnv(), "AXIOM_ERROR_TEST=1", "PORT=8080", "AWS_MAX_ATTEMPTS=3", "AWS_RETRY_MODE=standard", "BEDROCK_REQUIRE_EXPLICIT_REGION=false", key+"="+value, "BAML_LOG=off")
+	cmd.Env = append(httpFixtureEnv(), "AXIOM_ERROR_TEST=1", "PORT=8080", "AWS_MAX_ATTEMPTS=3", "AWS_RETRY_MODE=standard", "BEDROCK_REQUIRE_EXPLICIT_REGION=false", key+"="+value)
 	output, err := cmd.CombinedOutput()
 	var exitErr *exec.ExitError
 	if !errors.As(err, &exitErr) || exitErr.ExitCode() != 1 {
@@ -387,7 +387,7 @@ func TestStartupRecordOmitsSecrets(t *testing.T) {
 			}, func(string) ([]byte, error) {
 				t.Fatal("region environment should avoid reading configuration files")
 				return nil, os.ErrNotExist
-			}, startupHTTP)
+			}, nil, startupHTTP)
 			var record map[string]any
 			if err := json.Unmarshal(bytes.TrimSpace(output.Bytes()), &record); err != nil {
 				t.Fatal(err)
@@ -406,8 +406,8 @@ func TestStartupRecordOmitsSecrets(t *testing.T) {
 					t.Errorf("%s = %v, want %v", key, got, want)
 				}
 			}
-			if version, ok := record["baml_version"].(string); !ok || version == "" {
-				t.Errorf("missing BAML version: %v", record["baml_version"])
+			if _, found := record["baml_version"]; found {
+				t.Error("the record names the version of a library that is gone")
 			}
 			for _, secret := range []string{cfg.InternalToken, cfg.InternalTokenPrevious, issuer, "https://verified-api.example", "https://private.example", "10.0.0.1", "/private/graph.json"} {
 				if secret != "" && strings.Contains(output.String(), secret) {
@@ -427,7 +427,7 @@ func TestStartupWarnsWithoutRegion(t *testing.T) {
 					return metadata
 				}
 				return ""
-			}, func(string) ([]byte, error) { return nil, os.ErrNotExist }, startupHTTP)
+			}, func(string) ([]byte, error) { return nil, os.ErrNotExist }, nil, startupHTTP)
 			decoder := json.NewDecoder(&output)
 			var started, warning map[string]any
 			if err := decoder.Decode(&started); err != nil {
@@ -456,30 +456,6 @@ func TestStartupWarnsWithoutRegion(t *testing.T) {
 	}
 }
 
-func TestRunRejectsInvalidBAMLLog(t *testing.T) {
-	for _, value := range []string{"", " off", "none", "bogus"} {
-		t.Run("BAML_LOG="+value, func(t *testing.T) {
-			setHTTPFixtureAuth(t)
-			t.Setenv("AWS_MAX_ATTEMPTS", "3")
-			t.Setenv("AWS_RETRY_MODE", "standard")
-			t.Setenv("BAML_LOG", value)
-			var output bytes.Buffer
-			err := run([]string{"healthcheck"}, &output)
-			const want = "BAML_LOG must be off, error, warn, warning, info, debug or trace"
-			if err == nil || err.Error() != want {
-				t.Fatalf("expected logging configuration error before startup, got %v", err)
-			}
-			var record map[string]any
-			if err := json.Unmarshal(bytes.TrimSpace(output.Bytes()), &record); err != nil {
-				t.Fatal(err)
-			}
-			if record["msg"] != "server.failed" || record["level"] != "ERROR" || record["error"] != want {
-				t.Fatalf("unexpected failure record: %v", record)
-			}
-		})
-	}
-}
-
 func TestOtherProvidersIgnoreAWSSettings(t *testing.T) {
 	t.Setenv("BEDROCK_REQUIRE_EXPLICIT_REGION", "true")
 	t.Setenv("AWS_REGION", "")
@@ -496,7 +472,7 @@ func TestOtherProvidersIgnoreAWSSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	var output bytes.Buffer
-	logStartup(slog.New(slog.NewJSONHandler(&output, nil)), cfg, graph.NewInMemoryGraph(), os.Getenv, os.ReadFile, startupHTTP)
+	logStartup(slog.New(slog.NewJSONHandler(&output, nil)), cfg, graph.NewInMemoryGraph(), os.Getenv, os.ReadFile, nil, startupHTTP)
 	if strings.Contains(output.String(), "region.unresolved") || !strings.Contains(output.String(), `"llm_provider":"ollama"`) || !strings.Contains(output.String(), `"llm_model":"local-planner"`) {
 		t.Fatalf("startup=%s", output.String())
 	}
@@ -534,7 +510,7 @@ func TestTracingFlushAfterDrain(t *testing.T) {
 	defer receiver.Close()
 	port := freePort(t)
 	cmd := exec.CommandContext(t.Context(), os.Args[0], "-test.run=^TestTracingFlushAfterDrain$") //nolint:gosec // Reexecute this test binary to exercise shutdown.
-	cmd.Env = append(httpFixtureEnv(), "AXIOM_TRACE_DRAIN_CHILD=1", "PORT="+port, "SHUTDOWN_TIMEOUT=11s", "SHUTDOWN_DRAIN_DELAY=12s", "GRAPH_FILE=", "BAML_LOG=off", "AWS_MAX_ATTEMPTS=3", "AWS_RETRY_MODE=standard", "BEDROCK_REQUIRE_EXPLICIT_REGION=false", "TRACING_ENABLED=true", "LANGSMITH_TRACING=false", "OTEL_EXPORTER_OTLP_ENDPOINT="+receiver.URL, "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=", "OTEL_BSP_SCHEDULE_DELAY=60000")
+	cmd.Env = append(httpFixtureEnv(), "AXIOM_TRACE_DRAIN_CHILD=1", "PORT="+port, "SHUTDOWN_TIMEOUT=11s", "SHUTDOWN_DRAIN_DELAY=12s", "GRAPH_FILE=", "AWS_MAX_ATTEMPTS=3", "AWS_RETRY_MODE=standard", "BEDROCK_REQUIRE_EXPLICIT_REGION=false", "TRACING_ENABLED=true", "LANGSMITH_TRACING=false", "OTEL_EXPORTER_OTLP_ENDPOINT="+receiver.URL, "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT=", "OTEL_BSP_SCHEDULE_DELAY=60000")
 	output, err := cmd.StdoutPipe()
 	if err != nil {
 		t.Fatal(err)

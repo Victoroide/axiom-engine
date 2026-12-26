@@ -170,7 +170,7 @@ func TestValidateGraphProcess(t *testing.T) {
 		{filepath.Join(dir, "absent.json"), "open graph:", 1},
 	} {
 		t.Run(tc.file, func(t *testing.T) {
-			env := append(os.Environ(), "AXIOM_INTERNAL_TOKEN=", "AXIOM_AUTH_DISABLED=invalid", "AWS_RETRY_MODE=invalid", "BAML_LOG=off", "PORT=invalid")
+			env := append(os.Environ(), "AXIOM_INTERNAL_TOKEN=", "AXIOM_AUTH_DISABLED=invalid", "AWS_RETRY_MODE=invalid", "PORT=invalid")
 			cmd := serverCommand(t.Context(), env, "validate-graph", tc.file)
 			var stdout, stderr bytes.Buffer
 			cmd.Stdout = &stdout
@@ -228,14 +228,14 @@ func testGraphLoadParity(t *testing.T) {
 			}
 			ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 			defer cancel()
-			cli := serverCommand(ctx, graphProcessEnv(), "validate-graph", path)
+			cli := serverCommand(ctx, []string{}, "validate-graph", path)
 			var stdout, stderr bytes.Buffer
 			cli.Stdout, cli.Stderr = &stdout, &stderr
 			cliErr := cli.Run()
-			startupEnv := append(graphProcessEnv(),
-				"GRAPH_FILE="+path, "LOG_LEVEL=info",
+			startupEnv := []string{
+				"GRAPH_FILE=" + path, "LOG_LEVEL=info",
 				"LLM_PROVIDER=aws-bedrock", "AWS_REGION=us-east-1", "AWS_MAX_ATTEMPTS=3", "AWS_RETRY_MODE=standard",
-			)
+			}
 			startup := serverCommand(ctx, startupEnv, "mcp")
 			logs, startupErr := startup.CombinedOutput()
 			if tc.suffix == "" {
@@ -264,16 +264,6 @@ func testGraphLoadParity(t *testing.T) {
 			}
 		})
 	}
-}
-
-func graphProcessEnv() []string {
-	env := []string{"BAML_LOG=off"}
-	for _, name := range []string{"BAML_LIBRARY_PATH", "BAML_LIBRARY_DISABLE_DOWNLOAD", "HOME", "XDG_CACHE_HOME", "TMPDIR"} {
-		if value, ok := os.LookupEnv(name); ok {
-			env = append(env, name+"="+value)
-		}
-	}
-	return env
 }
 
 func checkStartupGraph(logs []byte, tuples int) error {

@@ -23,7 +23,7 @@ func TestPlaintextAPIKeyWarning(t *testing.T) {
 	_, httpPort, _ := net.SplitHostPort(lnHTTP.Addr().String())
 	baseMCP := mcpHTTPSettings(miniredis.RunT(t).Addr(), lnMCP.Addr().String(), writeMCPHTTPFiles(t))
 	baseHTTP := map[string]string{
-		"AXIOM_AUTH_DISABLED": "true", "PORT": httpPort, "BAML_LOG": "off", "AWS_MAX_ATTEMPTS": "3", "AWS_RETRY_MODE": "standard",
+		"AXIOM_AUTH_DISABLED": "true", "PORT": httpPort, "AWS_MAX_ATTEMPTS": "3", "AWS_RETRY_MODE": "standard",
 		"LLM_PROVIDER": "", "LLM_MODEL": "", "LLM_BASE_URL": "", "LLM_API_KEY": "", "OPENAI_API_KEY": "", "ANTHROPIC_API_KEY": "", "GOOGLE_API_KEY": "",
 		"LOG_LEVEL": "", "GRAPH_FILE": "", "GRAPH_RELOAD_ENABLED": "", "TRACING_ENABLED": "", "LANGSMITH_TRACING": "",
 	}

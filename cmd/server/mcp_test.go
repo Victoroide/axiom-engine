@@ -38,7 +38,7 @@ func TestMCPProcess(t *testing.T) {
 	defer backend.Close()
 	ctx, cancel := context.WithTimeout(t.Context(), 15*time.Second)
 	defer cancel()
-	env := append(mcpFixtureEnv(t), "AXIOM_INTERNAL_TOKEN=", "AXIOM_INTERNAL_TOKEN_PREVIOUS=", "AXIOM_AUTH_DISABLED=invalid", "PORT=invalid", "RATE_LIMIT_MAX=invalid", "BAML_LOG=off",
+	env := append(mcpFixtureEnv(t), "AXIOM_INTERNAL_TOKEN=", "AXIOM_INTERNAL_TOKEN_PREVIOUS=", "AXIOM_AUTH_DISABLED=invalid", "PORT=invalid", "RATE_LIMIT_MAX=invalid",
 		"GRAPH_FILE="+graphFile, "AWS_ENDPOINT_URL="+backend.URL, "AWS_ENDPOINT_URL_BEDROCK_RUNTIME="+backend.URL,
 		"AWS_ACCESS_KEY_ID=dummy", "AWS_SECRET_ACCESS_KEY=dummy", "AWS_SESSION_TOKEN=", "AWS_REGION=us-east-1", "AWS_DEFAULT_REGION=us-east-1", "AWS_EC2_METADATA_DISABLED=true", "AWS_IGNORE_CONFIGURED_ENDPOINT_URLS=false", "AWS_RETRY_MODE=standard", "AWS_MAX_ATTEMPTS=1")
 	cmd := serverCommand(ctx, env, "mcp")

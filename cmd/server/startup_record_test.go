@@ -53,7 +53,7 @@ func TestStdioStartupRecordHasOnlyStdioSettings(t *testing.T) {
 	want := []string{
 		"time", "level", "msg", "version", "llm_provider", "llm_model", "request_timeout", "llm_timeout",
 		"llm_queue_timeout", "shutdown_timeout", "llm_max_concurrency", "llm_max_output_tokens", "llm_reasoning_effort", "max_failed_topics",
-		"graph_source", "graph_tuples", "approved_links", "approved_explanations", "baml_version", "aws_region_source",
+		"graph_source", "graph_tuples", "approved_links", "approved_explanations", "aws_region_source",
 	}
 	if got := recordKeys(t, line); !slices.Equal(got, want) {
 		t.Fatalf("startup record fields\n got %v\nwant %v", got, want)
@@ -63,12 +63,12 @@ func TestStdioStartupRecordHasOnlyStdioSettings(t *testing.T) {
 func TestHTTPStartupRecordKeepsItsFields(t *testing.T) {
 	cfg := config.Config{LLM: config.LLM{Provider: "ollama", Model: "local"}, Port: "8081", RateLimitWindow: time.Second}
 	var output bytes.Buffer
-	logStartup(slog.New(slog.NewJSONHandler(&output, nil)), cfg, graph.NewInMemoryGraph(), os.Getenv, os.ReadFile, startupHTTP)
+	logStartup(slog.New(slog.NewJSONHandler(&output, nil)), cfg, graph.NewInMemoryGraph(), os.Getenv, os.ReadFile, nil, startupHTTP)
 	want := []string{
 		"time", "level", "msg", "version", "port", "auth", "llm_provider", "llm_model", "swagger_enabled", "metrics_enabled",
 		"rate_limit_max", "rate_limit_window", "request_timeout", "llm_timeout", "llm_queue_timeout",
 		"shutdown_timeout", "shutdown_drain_delay", "llm_max_concurrency", "llm_max_output_tokens", "llm_reasoning_effort", "max_failed_topics",
-		"cors_origins_count", "trusted_proxies_count", "graph_source", "graph_tuples", "approved_links", "approved_explanations", "baml_version", "aws_region_source",
+		"cors_origins_count", "trusted_proxies_count", "graph_source", "graph_tuples", "approved_links", "approved_explanations", "aws_region_source",
 	}
 	if got := recordKeys(t, strings.TrimSpace(output.String())); !slices.Equal(got, want) {
 		t.Fatalf("startup record fields\n got %v\nwant %v", got, want)
@@ -83,7 +83,7 @@ func TestStartupRecordCountsWhatIsApproved(t *testing.T) {
 	for want, g := range map[[2]float64]*graph.InMemoryGraph{{0, 0}: graph.NewInMemoryGraph(), {2, 1}: approved} {
 		for name, command := range map[string]startupCommand{"http": startupHTTP, "mcp": startupStdio, "mcp-http": startupRemote} {
 			var output bytes.Buffer
-			logStartup(slog.New(slog.NewJSONHandler(&output, nil)), config.Config{}, g, os.Getenv, os.ReadFile, command)
+			logStartup(slog.New(slog.NewJSONHandler(&output, nil)), config.Config{}, g, os.Getenv, os.ReadFile, nil, command)
 			var record map[string]any
 			if err := json.Unmarshal(output.Bytes(), &record); err != nil {
 				t.Fatal(err)
@@ -106,7 +106,7 @@ func TestStartupRecordsNameTheVersion(t *testing.T) {
 		for name, command := range map[string]startupCommand{"http": startupHTTP, "mcp": startupStdio, "mcp-http": startupRemote} {
 			var output bytes.Buffer
 			cfg := config.Config{LLM: config.LLM{Provider: "ollama", Model: "local"}, RateLimitWindow: time.Second}
-			logStartup(slog.New(slog.NewJSONHandler(&output, nil)), cfg, graph.NewInMemoryGraph(), os.Getenv, os.ReadFile, command)
+			logStartup(slog.New(slog.NewJSONHandler(&output, nil)), cfg, graph.NewInMemoryGraph(), os.Getenv, os.ReadFile, nil, command)
 			var record map[string]any
 			if err := json.Unmarshal(bytes.TrimSpace(output.Bytes()), &record); err != nil {
 				t.Fatal(err)
@@ -167,7 +167,7 @@ func TestMCPHTTPStartupRecordHasOnlyItsSettings(t *testing.T) {
 	}
 	got := slices.Sorted(maps.Keys(started))
 	want := []string{
-		"approved_explanations", "approved_links", "auth", "aws_region_source", "baml_version", "graph_source", "graph_tuples", "level", "llm_max_concurrency", "llm_max_output_tokens", "llm_model",
+		"approved_explanations", "approved_links", "auth", "aws_region_source", "graph_source", "graph_tuples", "level", "llm_max_concurrency", "llm_max_output_tokens", "llm_model",
 		"llm_provider", "llm_queue_timeout", "llm_reasoning_effort", "llm_timeout", "max_failed_topics", "metrics_enabled", "msg", "rate_limit_max",
 		"rate_limit_window", "request_timeout", "shutdown_timeout", "time", "trusted_proxies_count", "version",
 	}
@@ -205,5 +205,85 @@ func TestMCPHTTPStartupRecordSaysMetricsAreOffWithoutTheirAddress(t *testing.T) 
 	records, raw := remoteStartupRecords(t, map[string]string{"METRICS_ENABLED": "true"})
 	if started := findRecord(records, "server.started"); started == nil || started["metrics_enabled"] != false {
 		t.Fatalf("record = %v in %s", started, raw)
+	}
+}
+
+// The variables of the library that earlier versions had are named, never their values.
+func TestStartupNamesUnusedSettings(t *testing.T) {
+	old := []string{"BAML_LOG=private value", "HOME=/private", "BAML_LIBRARY_PATH=/private/library", "BOUNDARY_API_KEY=private key", "MY_BAML_LOG=off", "BAML_EMPTY="}
+	for name, command := range map[string]startupCommand{"http": startupHTTP, "mcp": startupStdio, "mcp-http": startupRemote} {
+		for _, tc := range []struct{ environ, want []string }{
+			{old, []string{"BAML_EMPTY", "BAML_LIBRARY_PATH", "BAML_LOG"}},
+			{[]string{"HOME=/private", "BOUNDARY_API_KEY=private key"}, nil},
+		} {
+			var output bytes.Buffer
+			cfg := config.Config{LLM: config.LLM{Provider: "ollama", Model: "local"}}
+			logStartup(slog.New(slog.NewJSONHandler(&output, nil)), cfg, graph.NewInMemoryGraph(), os.Getenv, os.ReadFile, tc.environ, command)
+			if strings.Contains(output.String(), "rivate") {
+				t.Errorf("%s: the records have a value: %s", name, output.String())
+			}
+			_, line, _ := strings.Cut(strings.TrimSpace(output.String()), "\n")
+			var record struct {
+				Level, Msg string
+				Names      []string
+			}
+			if tc.want != nil {
+				if err := json.Unmarshal([]byte(line), &record); err != nil {
+					t.Fatalf("%s: %q: %v", name, line, err)
+				}
+				if record.Level != "WARN" || record.Msg != "settings.unused" || !slices.Equal(record.Names, tc.want) {
+					t.Errorf("%s: record = %s, want the names %q", name, line, tc.want)
+				}
+			} else if line != "" {
+				t.Errorf("%s: unexpected record %s", name, line)
+			}
+		}
+	}
+}
+
+// The servers for a network pass on their environment too. Both end at a port in use.
+func TestNetworkServersNameUnusedSettings(t *testing.T) {
+	check := func(t *testing.T, logs string) {
+		t.Helper()
+		if strings.Count(logs, `"msg":"settings.unused","names":["BAML_LOG"]`) != 1 || strings.Contains(logs, "bogus") {
+			t.Errorf("logs = %s", logs)
+		}
+	}
+	t.Run("mcp-http", func(t *testing.T) {
+		_, logs := remoteStartupRecords(t, map[string]string{"BAML_LOG": "bogus"})
+		check(t, logs)
+	})
+	t.Run("http", func(t *testing.T) {
+		held, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", ":0")
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = held.Close() })
+		_, port, err := net.SplitHostPort(held.Addr().String())
+		if err != nil {
+			t.Fatal(err)
+		}
+		setHTTPFixtureAuth(t)
+		for name, value := range map[string]string{"PORT": port, "BAML_LOG": "bogus", "LLM_PROVIDER": "ollama", "LLM_MODEL": "m", "LLM_BASE_URL": "", "LOG_LEVEL": "", "GRAPH_FILE": ""} {
+			t.Setenv(name, value)
+		}
+		var logs bytes.Buffer
+		if err := run(nil, &logs); err == nil || !strings.Contains(err.Error(), "listen") {
+			t.Fatalf("error = %v, want a bind failure", err)
+		}
+		check(t, logs.String())
+	})
+}
+
+// Earlier versions refused this value of BAML_LOG. Only a server names the setting.
+func TestOldLogSettingStopsNoCommand(t *testing.T) {
+	t.Setenv("AWS_REGION", "us-east-1")
+	t.Setenv("BEDROCK_REQUIRE_EXPLICIT_REGION", "false")
+	t.Setenv("BAML_LOG", "bogus")
+	for command, want := range map[string]int{"mcp": 1, "version": 0} {
+		stdout, stderr, code := runEntryPoint(t, command)
+		if code != 0 || strings.Count(stdout+stderr, `"msg":"settings.unused","names":["BAML_LOG"]`) != want || strings.Contains(stdout+stderr, "bogus") {
+			t.Errorf("%s: exit code %d, output %s%s", command, code, stdout, stderr)
+		}
 	}
 }

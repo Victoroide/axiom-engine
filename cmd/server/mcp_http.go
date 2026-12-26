@@ -30,9 +30,6 @@ func runMCPHTTP(args []string, stdout io.Writer) (err error) {
 	if len(args) != 0 {
 		return fmt.Errorf("usage: axiom-server mcp-http")
 	}
-	if err := config.ValidateBAMLLog(os.LookupEnv); err != nil {
-		return err
-	}
 	cfg, remote, err := config.LoadMCPHTTP(os.Getenv)
 	if err != nil {
 		return err
@@ -69,7 +66,7 @@ func runMCPHTTP(args []string, stdout io.Writer) (err error) {
 	defer func() { _ = app.Close() }()
 	// The setting only turns metrics on together with their own address.
 	cfg.MetricsEnabled = remote.MetricsAddr != ""
-	logStartup(logger, cfg, curriculum.Current().Graph(), os.Getenv, os.ReadFile, startupRemote)
+	logStartup(logger, cfg, curriculum.Current().Graph(), os.Getenv, os.ReadFile, os.Environ(), startupRemote)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	signals := notifyShutdown(cfg)

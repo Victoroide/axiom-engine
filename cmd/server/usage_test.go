@@ -22,7 +22,7 @@ func runEntryPoint(t *testing.T, args ...string) (stdout, stderr string, code in
 			env = append(env, entry)
 		}
 	}
-	cmd := serverCommand(t.Context(), append(env, "BAML_LOG=off"), args...)
+	cmd := serverCommand(t.Context(), env, args...)
 	cmd.Stdout, cmd.Stderr = &out, &errOut
 	err := cmd.Run()
 	var exit *exec.ExitError
