@@ -58,7 +58,7 @@ func readOpenAI(data []byte) (answer, error) {
 		Choices []struct {
 			FinishReason *string `json:"finish_reason"`
 			Message      struct {
-				Content string `json:"content"`
+				Content chatContent `json:"content"`
 			} `json:"message"`
 		} `json:"choices"`
 		Usage struct {
@@ -73,5 +73,18 @@ func readOpenAI(data []byte) (answer, error) {
 		return answer{}, errNoText
 	}
 	first := body.Choices[0]
-	return answer{text: first.Message.Content, finish: first.FinishReason, input: int64(body.Usage.Input), output: int64(body.Usage.Output)}, nil
+	return answer{text: string(first.Message.Content), finish: first.FinishReason, input: int64(body.Usage.Input), output: int64(body.Usage.Output)}, nil
+}
+
+// chatContent is the text of a message. When models of Mistral reason, they write a
+// list of parts instead.
+type chatContent string
+
+func (c *chatContent) UnmarshalJSON(data []byte) error {
+	var parts []textPart
+	if json.Unmarshal(data, &parts) == nil {
+		*c = chatContent(joinText(parts))
+		return nil
+	}
+	return json.Unmarshal(data, (*string)(c))
 }

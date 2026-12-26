@@ -56,12 +56,5 @@ func readAnthropic(data []byte) (answer, error) {
 	if body.Content == nil {
 		return answer{}, errNoText
 	}
-	reply := answer{finish: body.StopReason, input: int64(body.Usage.Input), output: int64(body.Usage.Output)}
-	for _, part := range body.Content {
-		// The other types are reasoning and tool calls.
-		if part.Type == "text" {
-			reply.text += part.Text
-		}
-	}
-	return reply, nil
+	return answer{text: joinText(body.Content), finish: body.StopReason, input: int64(body.Usage.Input), output: int64(body.Usage.Output)}, nil
 }

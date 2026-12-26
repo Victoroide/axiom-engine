@@ -218,6 +218,9 @@ func differentAnswers(provider string) []string {
 			"no content, token limit", "null parts, token limit", "function call, token limit", "no content, safety")
 	default:
 		names = append(names, "no model", "no index", "no message role", "no message role, token limit", "two choices", "no message")
+		for _, name := range []string{"list of parts", "reasoning first in a list", "several parts", "list of reasoning", "refusal in a list", "empty list", "empty text in a list"} {
+			names = append(names, name, name+", token limit")
+		}
 	}
 	return names
 }
