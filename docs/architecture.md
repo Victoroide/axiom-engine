@@ -259,7 +259,7 @@ For a second try, all of these must be true:
 If the first reply has items that can be used, the service keeps them and asks only for what is missing: the topic and the prerequisites without an item. There are two such cases:
 
 - **No item for the topic:** All items of the reply count.
-- **Cut at `LLM_MAX_OUTPUT_TOKENS`:** All items of its last `items` list count except the last one that began, because nothing shows whether it is complete. Text that is not valid JSON ends the list earlier. If nothing is missing, there is no second call and the plan goes on, but not with `LLM_MAX_RETRIES_PER_PLAN=0`. The log and `axiom_llm_calls_total` still show the first call as failed.
+- **Cut at `LLM_MAX_OUTPUT_TOKENS`:** All items of its last `items` list count except the last one that began. A list inside an item is part of that item. The last item does not count, because nothing shows whether it is complete. Text that is not valid JSON ends the list earlier. If nothing is missing, there is no second call and the plan goes on, but not with `LLM_MAX_RETRIES_PER_PLAN=0`. The log and `axiom_llm_calls_total` still show the first call as failed.
 
 Of a [divided topic](configuration.md#long-topics), only the call with the nearest prerequisites must explain the topic; each other call needs an item for at least one of its prerequisites. The same holds for every call of a topic with an [approved explanation](knowledge-graph.md#approved-explanations). All checks run on both replies together, so the second one need not repeat what the first one had. If no item of the first reply counts, the service sends the same request again.
 

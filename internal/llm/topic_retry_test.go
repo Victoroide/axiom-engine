@@ -202,6 +202,8 @@ func TestCutReplyKeepsCompleteItems(t *testing.T) {
 	item := func(topic string) string {
 		return `{"topic":"` + topic + `","priority":1,"prerequisite_chain":["A","B"],"explanation":"Why {` + topic + `}: \"İ\", 界.","resources":[{"title":"T","url":"https://example.com/a","resource_type":"video"}]}`
 	}
+	with := func(topic, field string) string { return strings.TrimSuffix(item(topic), "}") + "," + field + "}" }
+	const words, links = `"checklist":{"items":["x"]}`, `"more":{"items":[{"title":"T"}, {"title":"U"}]}`
 	whole := `{"items": [` + item("A") + ",\n" + item("B") + ",\n" + item("C") + `]}`
 	upTo := func(text, end string) string { return text[:strings.Index(text, end)+len(end)] }
 	for _, tc := range []struct{ name, text, want string }{
@@ -216,6 +218,10 @@ func TestCutReplyKeepsCompleteItems(t *testing.T) {
 		{"the same topic twice", `{"items": [` + item("A") + "," + item("A") + "," + upTo(item("B"), `"explanation":"Why`), "A,A"},
 		{"with the line of the client", upTo(whole, item("B")) + `,{"topic":"C","priority":1,"prerequisite_chain":[],"resources":[],"explanation":"x` + "\nRaw Response: y", "A,B"},
 		{"a draft before the plan", `{"items": [` + item("C") + "]}\nBetter:\n" + upTo(whole, `"explanation":"Why {C`), "A,B"},
+		{"lists in items", `{"items": [` + with("A", words) + "," + with("B", links) + "," + upTo(item("C"), `"explanation":"Why`), "A,B"},
+		{"in a list of an item", `{"items": [` + item("A") + "," + item("B") + "," + upTo(with("C", links), `{"items":[{"title"`), "A,B"},
+		{"a list of words after text that is not strict JSON", `{"items": [` + item("A") + "," + strings.Replace(item("B"), `"priority":1,`, `"priority":1,,`, 1) + "," + with("C", words) + "," + item("D"), "A"},
+		{"a draft with lists before the plan", `{"items": [` + with("C", words) + "," + with("D", links) + "]}\nBetter:\n" + upTo(whole, `"explanation":"Why {C`), "A,B"},
 		{"a note before the items", `{"notes":"None","items":[` + item("A") + "," + item("B") + "," + item("C")[:80], "A,B"},
 		{"an item that is not strict JSON", `{"items": [` + item("A") + ",\n" + strings.TrimSuffix(item("B"), "}") + ",},\n" + item("C") + ",\n" + item("D"), "A"},
 		{"keys without quotes", regexp.MustCompile(`"(\w+)":`).ReplaceAllString(strings.ReplaceAll(upTo(whole, `"explanation":"Why {C`), ",", ",\n"), "$1:"), ""},
@@ -255,7 +261,7 @@ func TestCutReplyKeepsCompleteItems(t *testing.T) {
 
 // Wherever a reply ends, the reader gets a whole plan or nothing.
 func TestCloseItemsAtEveryByte(t *testing.T) {
-	first := `{"topic":"A [1]","prerequisite_chain":["\"{"],"resources":[{"title":"]}"}]}`
+	first := `{"topic":"A [1]","prerequisite_chain":["\"{"],"next":{"items":[{"topic":"X"}]},"resources":[{"title":"]}"}]}`
 	reply := "Plan [draft]:\n{\"items\" : [ " + first + " ,\n{\"topic\":\"B\"}, {\"topic\":\"C\"} ]}\nDone {all}."
 	second, third := strings.Index(reply, `{"topic":"B`), strings.Index(reply, `{"topic":"C`)
 	for end := range len(reply) + 1 {
