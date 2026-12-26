@@ -354,13 +354,23 @@ By default both exporters send structure only. [Content Capture](configuration.m
 
 ### Exporter Error Handling and Shutdown Flushing
 
-During runtime, exporter failures invoke an internal error handler that emits a fixed `WARN` log record with `error_class="trace_export_failed"` at most once per minute, omitting collector response bodies and upstream messages:
+During runtime, a failed export writes a fixed `WARN` log record at most once per minute for each receiver, also if the reason changes, omitting addresses, response bodies and upstream messages:
 
 ```json
-{"level":"WARN","msg":"tracing.export_failed","error_class":"trace_export_failed"}
+{"level":"WARN","msg":"tracing.export_failed","error_class":"trace_export_failed","destination":"otlp","reason":"connection"}
 ```
 
-The warning has no number and does not name the receiver. With `METRICS_ENABLED=true`, `axiom_trace_export_failed_spans_total{destination}` counts the spans of every export call that returned an error. `destination` is `otlp` for the generic OTLP receiver or `langsmith`; both series exist from the start at 0, also when that exporter is off. A call that an exporter retries counts once, after its last attempt. Status, address and error text are not labels.
+`destination` is `otlp` or `langsmith`. `reason` says why the export failed:
+
+| `reason` | Meaning |
+|---|---|
+| `connection` | No connection, or one that broke off: the receiver is stopped, the name is unknown, the port is wrong, the answer is no HTTP, or a proxy refused to open the connection to an `https://` address. |
+| `tls` | The TLS handshake failed: an unknown authority, a wrong name, or `https://` to a port without TLS. |
+| `timeout` | The receiver did not answer completely in time, by default 10 seconds, or before the service stopped. A firewall that drops the packets looks the same. |
+| `refused` | The receiver answered with an error status such as 401, 404 or 503, or with something that is no OTLP. The status is not reported. With an `http://` address, it can also come from a proxy. |
+| `partial` | The receiver took the call but refused some spans, or only sent a warning. |
+
+A record of an error of the SDK itself, such as a bad `OTEL_RESOURCE_ATTRIBUTES`, has no `destination` and no `reason`, and the limit of one a minute covers all of them together. The warning has no number. With `METRICS_ENABLED=true`, `axiom_trace_export_failed_spans_total{destination}` counts the spans of every export call that returned an error. `destination` is `otlp` for the generic OTLP receiver or `langsmith`; both series exist from the start at 0, also when that exporter is off. A call that an exporter retries counts once, after its last attempt. Status, address and error text are not labels.
 
 It differs from `axiom_langsmith_dropped_spans_total`, which counts LangSmith spans that were discarded before an export, for the reasons listed under **Drop metrics**.
 

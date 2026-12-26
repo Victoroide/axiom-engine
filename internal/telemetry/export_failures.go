@@ -40,3 +40,13 @@ func (e countingExporter) ExportSpans(ctx context.Context, spans []sdktrace.Read
 	}
 	return err
 }
+
+// namingExporter puts the receiver and the reason in place of every error, for the record.
+type namingExporter struct{ countingExporter }
+
+func (e namingExporter) ExportSpans(ctx context.Context, spans []sdktrace.ReadOnlySpan) error {
+	if err := e.countingExporter.ExportSpans(ctx, spans); err != nil {
+		return exportFailure{e.destination, exportReason(ctx, err)}
+	}
+	return nil
+}
