@@ -176,7 +176,7 @@ func spanTokens(recorder *tracetest.SpanRecorder) (input, output int64, spans in
 }
 
 func TestTokenUsageByProviderAndOutcome(t *testing.T) {
-	for _, provider := range nativeProviders {
+	for _, provider := range providers {
 		reported := [2]int64{17, 23}
 		if provider == "aws-bedrock" {
 			reported = [2]int64{100, 50}
@@ -230,7 +230,7 @@ func TestTokenUsageByProviderAndOutcome(t *testing.T) {
 
 // A refusal, for example, has null content and is still billed.
 func TestTokenUsageOfReplyWithoutText(t *testing.T) {
-	for _, provider := range nativeProviders {
+	for _, provider := range providers {
 		t.Run(provider, func(t *testing.T) {
 			f := newProviderFixture(t, provider, "ok")
 			want := [2]int64{17, 23}
@@ -271,7 +271,7 @@ func TestTokenUsageOfReplyWithoutText(t *testing.T) {
 }
 
 func TestTokenUsageMissingFromReply(t *testing.T) {
-	for _, provider := range nativeProviders {
+	for _, provider := range providers {
 		t.Run(provider, func(t *testing.T) {
 			f := newProviderFixture(t, provider, "ok")
 			f.setEditReply(func(reply map[string]any) {
@@ -520,7 +520,7 @@ func (f plannerFunc) GenerateTopic(ctx context.Context, req service.TopicRequest
 }
 
 func TestCollectorIsClearedWhenCanceledDuringCall(t *testing.T) {
-	for _, provider := range nativeProviders {
+	for _, provider := range providers {
 		for _, tracing := range []bool{false, true} {
 			t.Run(fmt.Sprintf("%s/tracing=%t", provider, tracing), func(t *testing.T) {
 				f := newProviderFixture(t, provider, "hang")

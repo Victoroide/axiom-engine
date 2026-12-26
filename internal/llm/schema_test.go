@@ -43,7 +43,7 @@ func TestReplyRequestHasGeneratedSchema(t *testing.T) {
 		return got
 	}
 	graph := []types.GraphTuple{{Subject: "Recursion", Relation: "depends_on", Object: "Functions"}}
-	for _, provider := range nativeProviders {
+	for _, provider := range providers {
 		for _, style := range []string{"", "visual"} {
 			t.Run(provider+"/"+style, func(t *testing.T) {
 				settings := config.LLM{Provider: provider, Model: fixtureModel, BedrockRegion: "us-east-1"}

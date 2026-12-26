@@ -292,7 +292,7 @@ func TestSlowAnswersHaveTheClassOfTheLibrary(t *testing.T) {
 func TestTableHasTheRequestsOfTheLibrary(t *testing.T) {
 	var expected map[string]map[string]sentRequest
 	readTable(t, "testdata/requests.json", &expected)
-	for _, provider := range ownProviders {
+	for _, provider := range providers {
 		t.Run(provider, func(t *testing.T) {
 			server, sent := recordingServer(t, provider)
 			for name, tc := range requestCases(provider, server) {
@@ -302,6 +302,18 @@ func TestTableHasTheRequestsOfTheLibrary(t *testing.T) {
 				}
 				got := <-sent
 				got.Body = withoutPrompt(got.Body, writePrompt(request))
+				if provider == "aws-bedrock" {
+					// The library adds an empty object and writes 0.1 with the digits of single precision.
+					body := got.Body.(map[string]any)
+					if other, _ := body["additionalModelRequestFields"].(map[string]any); other == nil || len(other) > 0 {
+						t.Errorf("other fields = %v", body["additionalModelRequestFields"])
+					}
+					delete(body, "additionalModelRequestFields")
+					limits := body["inferenceConfig"].(map[string]any)
+					if limits["temperature"] == float64(float32(plannerTemperature)) {
+						limits["temperature"] = plannerTemperature
+					}
+				}
 				if want := expected[provider][name]; !reflect.DeepEqual(got, want) {
 					t.Errorf("%s:\nlibrary %v\n  table %v", name, got, want)
 				}

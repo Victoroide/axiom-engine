@@ -34,6 +34,7 @@ func storedPrompts() map[string]service.TopicRequest {
 		"visual":             {Topic: "Recursion", GraphContext: dependsOn("Recursion", "Functions", "Variables"), PrerequisiteOrder: []string{"Variables", "Functions"}, VARKProfile: "visual"},
 		"scripts":            {Topic: "الاستدعاء الذاتي", GraphContext: append(dependsOn("الاستدعاء الذاتي", "फलन", "変数"), domain.GraphTuple{Subject: "फलन", Relation: "is_a", Object: "数据类型"}), PrerequisiteOrder: []string{"変数", "फलन"}, VARKProfile: "auditory"},
 		"odd_names":          {Topic: `{{ topic }} "quoted" \n`, GraphContext: dependsOn(`{{ topic }} "quoted" \n`, "{% endfor %}", "two\nlines", `<b>&amp;</b> 100%s`), PrerequisiteOrder: []string{`<b>&amp;</b> 100%s`, "two\nlines", "{% endfor %}"}, VARKProfile: "read_write"},
+		"unusual_characters": {Topic: "é e\u0301 \u200d👩‍💻\u2028", GraphContext: dependsOn("é e\u0301 \u200d👩‍💻\u2028", "\x7f\u00a0", "tab\tand \\ back", "递归 と 再帰"), PrerequisiteOrder: []string{"递归 と 再帰", "tab\tand \\ back", "\x7f\u00a0"}},
 		"most_prerequisites": {Topic: "Final exam", GraphContext: dependsOn(last...), PrerequisiteOrder: units, VARKProfile: "kinesthetic"},
 	}
 }

@@ -89,7 +89,7 @@ func TestPromptBudgetProviderRequests(t *testing.T) {
 // The bytes that a topic is charged for cover the body that is sent, whether the
 // request has a learning style or not.
 func TestAccountedBytesCoverTheRequestBody(t *testing.T) {
-	for _, provider := range nativeProviders {
+	for _, provider := range providers {
 		for _, profile := range []string{"", "visual", "auditory", "read_write", "kinesthetic"} {
 			t.Run(provider+"/"+profile, func(t *testing.T) {
 				f := newProviderFixture(t, provider, "ok")

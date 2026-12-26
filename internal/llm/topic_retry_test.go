@@ -123,7 +123,7 @@ func TestSecondTryOfTopic(t *testing.T) {
 func TestSecondTryByProvider(t *testing.T) {
 	complete := strings.TrimSuffix(validPlan, "}]}") + `},{"topic":"Functions","priority":1,"prerequisite_chain":[],"explanation":"First.","resources":[]}]}`
 	names := map[string][3]string{"aws-bedrock": {"end_turn", "max_tokens", "guardrail_intervened"}, "anthropic": {"end_turn", "max_tokens", "refusal"}, "google-ai": {"STOP", "MAX_TOKENS", "SAFETY"}}
-	for _, provider := range nativeProviders {
+	for _, provider := range providers {
 		ends, known := names[provider]
 		if !known {
 			ends = [3]string{"stop", "length", "content_filter"}
@@ -163,7 +163,7 @@ func TestSecondTryByProvider(t *testing.T) {
 func TestSecondTryWithoutLearningStyle(t *testing.T) {
 	const functions = `{"topic":"Functions","priority":1,"prerequisite_chain":[],"explanation":"First.","resources":[]}`
 	podcast := strings.Replace(validPlan, `"video"`, `"podcast"`, 1)
-	for _, provider := range nativeProviders {
+	for _, provider := range providers {
 		t.Run(provider, func(t *testing.T) {
 			stop := map[string]string{"aws-bedrock": "end_turn", "anthropic": "end_turn", "google-ai": "STOP"}[provider]
 			if stop == "" {
@@ -227,7 +227,7 @@ func TestCutReplyKeepsCompleteItems(t *testing.T) {
 		{"an item with too many levels", `{"items":[` + item("A") + "," + strings.Replace(item("B"), `["A","B"]`, strings.Repeat("[", 40)+strings.Repeat("]", 40), 1) + "," + item("C"), "A"},
 		{"prose", "I will now write a plan that", ""},
 	} {
-		for _, provider := range nativeProviders {
+		for _, provider := range providers {
 			t.Run(tc.name+"/"+provider, func(t *testing.T) {
 				limit := map[string]string{"aws-bedrock": "max_tokens", "anthropic": "max_tokens", "google-ai": "MAX_TOKENS"}[provider]
 				if limit == "" {

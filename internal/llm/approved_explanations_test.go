@@ -29,7 +29,7 @@ func TestApprovedExplanationsStayOutOfTheProviderCall(t *testing.T) {
 		t.Fatal(err)
 	}
 	cfg.Tracing.Enabled, cfg.Tracing.Content.OTLP = true, true
-	f := newProviderFixture(t, nativeProviders[0], "ok")
+	f := newProviderFixture(t, providers[0], "ok")
 	recorder := recordProviderSpans(t)
 	app := server.New(cfg, server.Dependencies{Graph: g, Planner: New(f.settings), Logger: slog.New(slog.NewTextHandler(io.Discard, nil))})
 

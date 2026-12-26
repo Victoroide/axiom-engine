@@ -24,7 +24,7 @@ const (
 	validPlan    = `{"items":[{"topic":"Recursion","priority":1,"prerequisite_chain":["Functions"],"explanation":"Practice recursion.","resources":[{"title":"Guide","url":"https://example.com/recursion","resource_type":"video"}]}]}`
 )
 
-var nativeProviders = []string{"aws-bedrock", "openai", "anthropic", "google-ai", "ollama", "openai-generic"}
+var providers = []string{"aws-bedrock", "openai", "anthropic", "google-ai", "ollama", "openai-generic"}
 
 type providerFixture struct {
 	settings                config.LLM

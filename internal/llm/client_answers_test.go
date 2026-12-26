@@ -55,13 +55,15 @@ func verdict(reply answer, err error) string {
 func ownSettings(provider, server string) config.LLM {
 	cfg := config.LLM{Provider: provider, Model: fixtureModel, BaseURL: server, Timeout: 30 * time.Second}
 	switch provider {
+	case "aws-bedrock":
+		cfg.BaseURL = "" // The address is in AWS_ENDPOINT_URL.
 	case "anthropic":
 	case "google-ai":
 		cfg.BaseURL += "/v1beta"
 	default:
 		cfg.BaseURL += "/v1"
 	}
-	if provider != "ollama" {
+	if provider != "ollama" && provider != "aws-bedrock" {
 		cfg.APIKey = fixtureKey
 	}
 	return cfg
