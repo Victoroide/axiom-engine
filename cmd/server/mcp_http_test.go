@@ -104,7 +104,7 @@ func mcpHTTPSettings(redisAddr, bindAddr string, files mcpHTTPFiles) map[string]
 		"AXIOM_TENANT_QUOTA_ENABLED": "true", "REDIS_URL": "redis://" + redisAddr,
 		"MCP_PUBLIC_URL": "https://mcp.example.test/mcp", "MCP_BIND_ADDR": bindAddr,
 		"MCP_TLS_CERT_FILE": files.cert, "MCP_TLS_KEY_FILE": files.key,
-		"AWS_MAX_ATTEMPTS": "3", "AWS_RETRY_MODE": "standard", "BAML_LOG": "off", "GRAPH_FILE": "", "METRICS_ENABLED": "",
+		"AWS_MAX_ATTEMPTS": "3", "AWS_RETRY_MODE": "standard", "GRAPH_FILE": "", "METRICS_ENABLED": "",
 	}
 }
 

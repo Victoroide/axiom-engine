@@ -21,7 +21,6 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
-	"runtime/debug"
 	"slices"
 	"strings"
 	"time"
@@ -93,9 +92,6 @@ func runHTTP(args []string, stdout io.Writer) (err error) {
 			logger.Error("server.failed", "error", err)
 		}
 	}()
-	if err := config.ValidateBAMLLog(os.LookupEnv); err != nil {
-		return err
-	}
 	cfg, err := config.Load(os.Getenv)
 	if err != nil {
 		return err
@@ -124,7 +120,7 @@ func runHTTP(args []string, stdout io.Writer) (err error) {
 		return err
 	}
 	reload = startGraphReload(cfg, curriculum, logger)
-	logStartup(logger, cfg, curriculum.Current().Graph(), os.Getenv, os.ReadFile, startupHTTP)
+	logStartup(logger, cfg, curriculum.Current().Graph(), os.Getenv, os.ReadFile, os.Environ(), startupHTTP)
 	deps := server.Dependencies{Curriculum: curriculum, Planner: llm.NewForVersion(buildVersion(), cfg.LLM), Logger: logger}
 	if reload != nil {
 		deps.GraphReloadCounts = reload.counts
@@ -164,7 +160,7 @@ const (
 // logStartup writes the startup record with the settings that the command
 // uses. The stdio command ignores those of callers over a network. The remote
 // MCP command ignores the ones that only the HTTP API reads.
-func logStartup(logger *slog.Logger, cfg config.Config, g *graph.InMemoryGraph, getenv func(string) string, readFile func(string) ([]byte, error), command startupCommand) {
+func logStartup(logger *slog.Logger, cfg config.Config, g *graph.InMemoryGraph, getenv func(string) string, readFile func(string) ([]byte, error), environ []string, command startupCommand) {
 	only := func(show bool, attrs []any) []any {
 		if show {
 			return attrs
@@ -186,15 +182,6 @@ func logStartup(logger *slog.Logger, cfg config.Config, g *graph.InMemoryGraph, 
 	if cfg.GraphFile != "" {
 		source = "file"
 	}
-	version := "unknown"
-	if info, ok := debug.ReadBuildInfo(); ok {
-		for _, dep := range info.Deps {
-			if dep.Path == "github.com/boundaryml/baml" {
-				version = dep.Version
-				break
-			}
-		}
-	}
 	regionSource := ""
 	if cfg.LLM.Provider == "aws-bedrock" {
 		if cfg.LLM.BedrockRegion != "" {
@@ -214,7 +201,7 @@ func logStartup(logger *slog.Logger, cfg config.Config, g *graph.InMemoryGraph, 
 		httpOnly("shutdown_drain_delay", cfg.ShutdownDrainDelay.String()),
 		[]any{"llm_max_concurrency", cfg.LLMMaxConcurrency, "llm_max_output_tokens", cfg.LLM.OutputTokens(), "llm_reasoning_effort", cfg.LLM.Effort(), "max_failed_topics", cfg.MaxFailedTopics},
 		httpOnly("cors_origins_count", len(cfg.CORSAllowedOrigins)), network("trusted_proxies_count", len(cfg.TrustedProxies)),
-		[]any{"graph_source", source, "graph_tuples", len(g.All()), "approved_links", g.ApprovedLinkCount(), "approved_explanations", g.ApprovedExplanationCount(), "baml_version", version,
+		[]any{"graph_source", source, "graph_tuples", len(g.All()), "approved_links", g.ApprovedLinkCount(), "approved_explanations", g.ApprovedExplanationCount(),
 			"aws_region_source", regionSource})...)
 	if cfg.LLM.Provider == "aws-bedrock" && regionSource == "" {
 		metadata := "enabled"
@@ -227,4 +214,20 @@ func logStartup(logger *slog.Logger, cfg config.Config, g *graph.InMemoryGraph, 
 	if cfg.LLM.PlaintextAPIKey() {
 		logger.Warn("llm.api_key.plaintext", "setting", "LLM_BASE_URL")
 	}
+	if names := unusedSettings(environ); len(names) > 0 {
+		logger.Warn("settings.unused", "names", names)
+	}
+}
+
+// unusedSettings returns the sorted names of the variables that belonged to the model
+// library of earlier versions.
+func unusedSettings(environ []string) []string {
+	var names []string
+	for _, entry := range environ {
+		if name, _, _ := strings.Cut(entry, "="); strings.HasPrefix(name, "BAML_") {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
 }

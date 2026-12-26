@@ -46,7 +46,7 @@ func runMCP(args []string) (err error) {
 		return err
 	}
 	reload = startGraphReload(cfg, curriculum, logger)
-	logStartup(logger, cfg, curriculum.Current().Graph(), os.Getenv, os.ReadFile, startupStdio)
+	logStartup(logger, cfg, curriculum.Current().Graph(), os.Getenv, os.ReadFile, os.Environ(), startupStdio)
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	lifecycle := mcpserver.NewLifecycle(ctx)
@@ -107,9 +107,6 @@ func startStdio(command string, args []string) (cfg config.Config, logger *slog.
 	slog.SetDefault(logger)
 	if len(args) != 0 {
 		return cfg, logger, fmt.Errorf("usage: axiom-server %s", command)
-	}
-	if err := config.ValidateBAMLLog(os.LookupEnv); err != nil {
-		return cfg, logger, err
 	}
 	cfg, err = config.LoadMCP(os.Getenv)
 	if err == nil && cfg.LLM.Provider == "aws-bedrock" {

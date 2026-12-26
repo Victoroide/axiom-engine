@@ -183,7 +183,7 @@ func TestCheckModelDescribesOneCall(t *testing.T) {
 // Without its line, the command must still say why it ends with exit code 1.
 func TestCheckModelReportsALineThatIsLost(t *testing.T) {
 	settings, calls := checkedModel(t, func([]string) (int, string, string) { return 400, "", "" })
-	env := append(os.Environ(), "BAML_LOG=off")
+	env := os.Environ()
 	for key, value := range settings {
 		env = append(env, key+"="+value)
 	}

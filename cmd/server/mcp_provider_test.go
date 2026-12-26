@@ -29,7 +29,7 @@ func mcpFixtureEnv(t *testing.T) []string {
 	t.Helper()
 	env := slices.DeleteFunc(os.Environ(), func(entry string) bool {
 		key, _, _ := strings.Cut(entry, "=")
-		for _, prefix := range []string{"AWS_", "BOUNDARY_", "LLM_", "LANGSMITH_", "OTEL_", "TRACING_"} {
+		for _, prefix := range []string{"AWS_", "LLM_", "LANGSMITH_", "OTEL_", "TRACING_"} {
 			if strings.HasPrefix(key, prefix) {
 				return true
 			}
@@ -46,7 +46,7 @@ func mcpFixtureEnv(t *testing.T) []string {
 
 func startConfiguredMCP(t *testing.T, settings map[string]string) *configuredMCP {
 	t.Helper()
-	defaults := map[string]string{"BAML_LOG": "off", "GRAPH_FILE": "", "AXIOM_AUTH_DISABLED": "invalid", "PORT": "invalid", "AWS_MAX_ATTEMPTS": "3", "AWS_RETRY_MODE": "standard", "TRACING_ENABLED": "false", "LANGSMITH_TRACING": "false", "RESOURCE_LINK_CHECK": "false"}
+	defaults := map[string]string{"GRAPH_FILE": "", "AXIOM_AUTH_DISABLED": "invalid", "PORT": "invalid", "AWS_MAX_ATTEMPTS": "3", "AWS_RETRY_MODE": "standard", "TRACING_ENABLED": "false", "LANGSMITH_TRACING": "false", "RESOURCE_LINK_CHECK": "false"}
 	for k, v := range settings {
 		defaults[k] = v
 	}

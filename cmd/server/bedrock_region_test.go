@@ -41,11 +41,12 @@ func TestBedrockRegionRejectedBeforeStartup(t *testing.T) {
 		t.Run(mode.name, func(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 			defer cancel()
-			env := append(graphProcessEnv(),
+			env := []string{
 				"AXIOM_AUTH_DISABLED=true", "BEDROCK_REQUIRE_EXPLICIT_REGION=true",
-				"GRAPH_FILE="+filepath.Join(dir, "missing-graph"),
-				"AWS_CONFIG_FILE="+awsConfig, "AWS_SHARED_CREDENTIALS_FILE="+filepath.Join(dir, "missing-credentials"),
-				"AWS_EC2_METADATA_SERVICE_ENDPOINT="+endpoint.URL, "AWS_ENDPOINT_URL_BEDROCK_RUNTIME="+endpoint.URL)
+				"GRAPH_FILE=" + filepath.Join(dir, "missing-graph"),
+				"AWS_CONFIG_FILE=" + awsConfig, "AWS_SHARED_CREDENTIALS_FILE=" + filepath.Join(dir, "missing-credentials"),
+				"AWS_EC2_METADATA_SERVICE_ENDPOINT=" + endpoint.URL, "AWS_ENDPOINT_URL_BEDROCK_RUNTIME=" + endpoint.URL,
+			}
 			cmd := serverCommand(ctx, env, mode.args...)
 			output, err := cmd.CombinedOutput()
 			var exitErr *exec.ExitError
@@ -87,11 +88,11 @@ func TestBedrockStartupAndGraphTrafficStayOffline(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			for _, mode := range []string{"http", "mcp"} {
 				t.Run(mode, func(t *testing.T) {
-					env := graphProcessEnv()
+					env := []string{}
 					if mode == "mcp" {
 						env = mcpFixtureEnv(t)
 					}
-					env = append(env, "AXIOM_INTERNAL_TOKEN="+token, "BAML_LOG=off", "GRAPH_FILE=", "LOG_LEVEL=info",
+					env = append(env, "AXIOM_INTERNAL_TOKEN="+token, "GRAPH_FILE=", "LOG_LEVEL=info",
 						"AWS_CONFIG_FILE="+settings, "AWS_SHARED_CREDENTIALS_FILE="+settings,
 						"AWS_EC2_METADATA_SERVICE_ENDPOINT="+endpoint.URL, "AWS_ENDPOINT_URL_BEDROCK_RUNTIME="+endpoint.URL,
 						"AWS_EC2_METADATA_DISABLED="+tc.disabled)
@@ -190,7 +191,7 @@ func TestStrictBedrockStartupReportsValidatedSource(t *testing.T) {
 	}, func(path string) ([]byte, error) {
 		t.Fatalf("unexpected startup diagnostic file read: %s", path)
 		return nil, os.ErrNotExist
-	}, startupHTTP)
+	}, nil, startupHTTP)
 	var record struct {
 		Message string `json:"msg"`
 		Source  string `json:"aws_region_source"`
