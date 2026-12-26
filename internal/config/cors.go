@@ -13,7 +13,7 @@ func parseCORSOrigins(list string) ([]string, error) {
 		return []string{"*"}, nil
 	}
 	var origins []string
-	for raw := range strings.SplitSeq(list, ",") {
+	for i, raw := range strings.Split(list, ",") {
 		raw = strings.TrimSpace(raw)
 		u, err := url.Parse(raw)
 		if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.User != nil || u.Path != "" || u.RawQuery != "" || u.Fragment != "" || !validOriginHost(u.Hostname()) {
@@ -21,7 +21,8 @@ func parseCORSOrigins(list string) ([]string, error) {
 			if strings.Contains(raw, "*") {
 				hint = "; a * is allowed only alone or as the whole first label, as in https://*.example.com"
 			}
-			return nil, fmt.Errorf("CORS_ALLOWED_ORIGINS contains an invalid origin: %q%s", raw, hint)
+			// The value can hold a password, so the error names only its place.
+			return nil, fmt.Errorf("CORS_ALLOWED_ORIGINS contains an invalid origin: entry %d%s", i+1, hint)
 		}
 		defaultPort := ":443"
 		if u.Scheme == "http" {

@@ -39,7 +39,7 @@ The service reads its settings once at startup in `internal/config`. The AWS SDK
 
 | Variable | Default | Meaning and bounds |
 |---|---|---|
-| `AXIOM_AUTH_DISABLED` | `false` | `true` accepts requests without authentication and logs `auth.disabled` at startup. Leave the mode, both shared tokens and all verified-mode settings unset. |
+| `AXIOM_AUTH_DISABLED` | `false` | `true` accepts requests without authentication and logs `auth.disabled` at startup. Use it only for a trial on your own computer and stop the service afterwards: a web page that is open in a browser on the same computer can reach it too. Leave the mode, both shared tokens and all verified-mode settings unset. |
 | `AXIOM_AUTH_MODE` | unset | `shared` or `verified`. `verified` selects [verified access-token authentication](#verified-http-authentication). Unset means shared unless `AXIOM_AUTH_DISABLED=true`. |
 | `AXIOM_INTERNAL_TOKEN` | unset | At least 32 visible ASCII characters (`0x21`–`0x7E`). Required verbatim in shared mode, in `X-Internal-Token` or `Authorization: Bearer`. |
 | `AXIOM_INTERNAL_TOKEN_PREVIOUS` | unset | Same format as the current token, with a different value. Optional second credential for [shared-token rotation](deployment.md#token-rotation). |

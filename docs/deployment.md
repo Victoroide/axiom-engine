@@ -485,7 +485,7 @@ spec:
             - name: SHUTDOWN_DRAIN_DELAY
               value: 5s
             - name: GOMEMLIMIT
-              value: 96MiB
+              value: 384MiB
             - name: LLM_PROVIDER
               value: openai-generic
             - name: LLM_MODEL
@@ -503,9 +503,9 @@ spec:
           resources:
             requests:
               cpu: 100m
-              memory: 64Mi
-            limits:
               memory: 128Mi
+            limits:
+              memory: 512Mi
           securityContext:
             allowPrivilegeEscalation: false
             readOnlyRootFilesystem: true
@@ -535,7 +535,9 @@ Two numbers matter most for the requests that arrive or run during an update:
 - **`SHUTDOWN_DRAIN_DELAY`, 5 seconds:** Kubernetes sends the stop signal and takes the pod out of the service at the same time, so new connections still reach the pod for a moment. With the default of `0s` it no longer listens by then: in three restarts under 150 requests per second, 88 of 3,674 requests failed. From 1 second on none failed, but the last new connection came up to 0.96 seconds after the signal. 5 seconds leave room for a slower cluster.
 - **`terminationGracePeriodSeconds`, 70 seconds:** after this time Kubernetes kills the process. It is the drain delay of 5 seconds, the default `SHUTDOWN_TIMEOUT` of 60 and a reserve of 5, as in [Graceful shutdown](#graceful-shutdown). With the 30 seconds that Kubernetes allows by default, a plan that took 40 seconds was cut off, and its client got a closed connection instead of an answer. If you raise the drain delay, `SHUTDOWN_TIMEOUT` or `REQUEST_TIMEOUT`, raise this number by the same amount.
 
-This was measured with version 0.15.0 on Kubernetes 1.37, with one node and clients inside the cluster. A load balancer outside the cluster can take longer to notice that a pod stops. Then raise both numbers.
+- **Memory, 512 MiB:** one replica needs far less for a few callers, so the request is 128 MiB. The limit leaves room for many open connections and several large plans at the same time, and for the plans that are stored for a retry. Kubernetes ends a pod that goes above its limit, and the plans that run in it are lost. `GOMEMLIMIT` is three quarters of the limit. If you change one, change the other.
+
+The times were measured with version 0.15.0 on Kubernetes 1.37, with one node and clients inside the cluster. A load balancer outside the cluster can take longer to notice that a pod stops. Then raise both numbers.
 
 - **Wrong setting:** a new pod that refuses its settings never becomes ready, and the old pods keep answering. `kubectl rollout status` then waits, by default for 10 minutes, and ends with an error. `server.failed` in the log of the new pod names the setting.
 - **Memory:** a pod used about 14 MB at rest and 46 MB with 10,000 stored plans of one topic. Longer plans need more: see [Production settings](#production-settings).
@@ -573,7 +575,7 @@ By default, the server loads an embedded seed curriculum of 23 concepts. The con
 
 To run the container with the bundled curriculum:
 
-**Warning:** `AXIOM_AUTH_DISABLED=true` accepts every request. Keep the port on loopback.
+**Warning:** `AXIOM_AUTH_DISABLED=true` accepts every request. Keep the port on loopback, use it only for a trial and stop the service afterwards: a web page that is open in a browser on the same computer can reach it too.
 
 ```sh
 docker run --rm -p 127.0.0.1:8080:8080 \
@@ -660,7 +662,7 @@ If a variable that begins with `BAML_` is set, the servers write `settings.unuse
 
 Requests that reach the application produce an `http.access` log record with these fields:
 - `request_id`: the client's `X-Request-ID` when it matches `^[A-Za-z0-9._:-]{1,128}$`, otherwise a generated 43-character URL-safe token. For a method that the router does not know, such as `PROPFIND`, the generated value is a UUID.
-- `method`: HTTP method of the request, for example `GET` or `POST`.
+- `method`: HTTP method of the request, for example `GET` or `POST`, or `_OTHER` for a name that is no standard method.
 - `path`: the matched route template or `unmatched` when no route was resolved. This applies in every authentication mode and keeps learner identifiers from request paths out of access logs.
 - `status`: HTTP response status code. When the client resets the connection before its request is complete, no answer arrives and the record shows 400.
 - `duration_ms`: processing duration in milliseconds. For streaming routes the record is emitted when the stream ends, and the duration covers the full connection until the stream closes.

@@ -329,7 +329,7 @@ type httpObservation struct {
 }
 
 func captureHTTP(c fiber.Ctx) httpObservation {
-	observation := httpObservation{ctx: c.Context(), route: "unmatched", routeMethod: "unmatched", method: strings.Clone(c.Method()), ip: strings.Clone(c.IP()), requestID: strings.Clone(c.GetRespHeader("X-Request-ID")), status: c.Response().StatusCode()}
+	observation := httpObservation{ctx: c.Context(), route: "unmatched", routeMethod: "unmatched", method: strings.Clone(traceMethod(c.Method())), ip: strings.Clone(c.IP()), requestID: strings.Clone(c.GetRespHeader("X-Request-ID")), status: c.Response().StatusCode()}
 	if observation.status == fiber.StatusTooManyRequests {
 		observation.reason, _ = c.Locals(limitReasonKey{}).(string)
 	}
