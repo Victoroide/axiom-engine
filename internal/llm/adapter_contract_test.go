@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -187,22 +188,24 @@ func TestAdapterReturnsEmptyItems(t *testing.T) {
 
 func TestAdapterClassifiesFailures(t *testing.T) {
 	for _, tt := range []struct {
-		mode, fragment string
-		want           error
+		mode   string
+		want   error
+		detail service.UpstreamError
 	}{
-		{"throttle", "status code: RateLimited (429)", service.ErrThrottled},
-		{"denied", "status code: NotSupported (403)", service.ErrUpstreamRejected},
-		{"validation", "status code: InvalidAuthentication (401)", service.ErrUpstreamRejected},
-		{"not-found", "status code: Unspecified error code: 404", service.ErrUpstreamRejected},
-		{"timeout", "status code: Unspecified error code: 408", service.ErrUpstreamUnavailable},
-		{"error", "status code: Unspecified error code: 424", service.ErrUpstreamRejected},
-		{"internal", "status code: ServerError (500)", service.ErrUpstreamUnavailable},
-		{"unavailable", "status code: ServiceUnavailable (503)", service.ErrUpstreamUnavailable},
-		{"malformed", "status code: Unspecified error code: 200", service.ErrInvalidOutput},
-		{"html", "status code: Unspecified error code: 200", service.ErrInvalidOutput},
-		{"max-tokens", "Finish reason error:", service.ErrInvalidOutput},
-		{"garbage", "Parsing error:", service.ErrInvalidOutput},
-		{"hang", "", context.DeadlineExceeded},
+		{"throttle", service.ErrThrottled, service.UpstreamError{Exception: "ThrottlingException"}},
+		{"denied", service.ErrUpstreamRejected, service.UpstreamError{Exception: "AccessDeniedException"}},
+		{"unauthorized", service.ErrUpstreamRejected, service.UpstreamError{Status: 401}},
+		{"validation", service.ErrUpstreamRejected, service.UpstreamError{Exception: "ValidationException"}},
+		{"not-found", service.ErrUpstreamRejected, service.UpstreamError{Exception: "ResourceNotFoundException"}},
+		{"timeout", service.ErrUpstreamUnavailable, service.UpstreamError{Exception: "ModelTimeoutException"}},
+		{"error", service.ErrUpstreamRejected, service.UpstreamError{Exception: "ModelErrorException"}},
+		{"internal", service.ErrUpstreamUnavailable, service.UpstreamError{Exception: "InternalServerException"}},
+		{"unavailable", service.ErrUpstreamUnavailable, service.UpstreamError{Exception: "ServiceUnavailableException"}},
+		{"malformed", service.ErrInvalidOutput, service.UpstreamError{Reason: service.ReasonUnreadableReply}},
+		{"html", service.ErrInvalidOutput, service.UpstreamError{Reason: service.ReasonUnreadableReply}},
+		{"max-tokens", service.ErrInvalidOutput, service.UpstreamError{Reason: service.ReasonTokenLimit}},
+		{"garbage", service.ErrInvalidOutput, service.UpstreamError{Reason: service.ReasonUnreadableReply}},
+		{"hang", context.DeadlineExceeded, service.UpstreamError{}},
 	} {
 		t.Run(tt.mode, func(t *testing.T) {
 			s := bedrockEndpoint(t, tt.mode)
@@ -216,8 +219,12 @@ func TestAdapterClassifiesFailures(t *testing.T) {
 			if !errors.Is(err, tt.want) {
 				t.Fatalf("error = %v, want %v (requests = %d)", err, tt.want, s.Count())
 			}
-			if tt.fragment != "" && !strings.Contains(err.Error(), tt.fragment) {
-				t.Fatalf("missing runtime status %q: %v", tt.fragment, err)
+			var failure *service.UpstreamError
+			if errors.As(err, &failure) == (tt.mode == "hang") {
+				t.Fatalf("error = %v, details = %+v", err, failure)
+			}
+			if failure != nil && (failure.Reason != tt.detail.Reason || failure.Exception != tt.detail.Exception || failure.Status != tt.detail.Status) {
+				t.Fatalf("details = %+v, want %+v", failure, tt.detail)
 			}
 			if tt.mode != "hang" && !errors.Is(err, service.ErrUpstream) {
 				t.Fatalf("error does not wrap ErrUpstream: %v", err)
@@ -240,7 +247,13 @@ func TestAdapterClassifiesTransportFailure(t *testing.T) {
 func TestAdapterRequestFailuresKeepCircuitAvailable(t *testing.T) {
 	for _, mode := range []string{"validation", "denied", "malformed", "html", "garbage", "max-tokens"} {
 		t.Run(mode, func(t *testing.T) {
-			failed := bedrockEndpoint(t, mode)
+			// The address stays the same, because the adapter keeps it for a minute.
+			failed, ok := fakebedrock.NewHandler(mode), fakebedrock.NewHandler("ok")
+			var current atomic.Pointer[fakebedrock.Server]
+			current.Store(failed)
+			endpoint := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { current.Load().ServeHTTP(w, r) }))
+			t.Cleanup(endpoint.Close)
+			setBedrockEndpoint(t, endpoint.URL, "3")
 			cfg, err := config.Load(func(k string) string {
 				if k == "AXIOM_AUTH_DISABLED" {
 					return "true"
@@ -270,7 +283,7 @@ func TestAdapterRequestFailuresKeepCircuitAvailable(t *testing.T) {
 					t.Fatalf("request %d: status = %d, want 502", i+1, status)
 				}
 			}
-			ok := bedrockEndpoint(t, "ok")
+			current.Store(ok)
 			if status := call(); status != http.StatusOK || ok.Count() != 1 || failed.Count() != 5 {
 				t.Fatalf("status = %d, successful requests = %d, failed requests = %d", status, ok.Count(), failed.Count())
 			}

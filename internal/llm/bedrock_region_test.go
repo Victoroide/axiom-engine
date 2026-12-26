@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Victoroide/axiom-engine/internal/config"
+	"github.com/Victoroide/axiom-engine/internal/service"
 )
 
 func TestNativeBedrockRegion(t *testing.T) {
@@ -58,7 +59,10 @@ func TestNativeBedrockRegion(t *testing.T) {
 				// A later environment value must not replace the one startup validated.
 				t.Setenv("AWS_REGION", "ap-south-1")
 			}
-			planner := New(settings)
+			now := time.Now()
+			adapter := newBedrock(settings)
+			adapter.now = func() time.Time { return now }
+			planner := newPlanner(settings, askForPlan(adapter.ask))
 			if metadata.calls.Load() != before || fixture.count() != 0 {
 				t.Fatal("startup contacted an upstream endpoint")
 			}
@@ -81,22 +85,26 @@ func TestNativeBedrockRegion(t *testing.T) {
 			default:
 				metadata.region.Store("eu-central-1")
 			}
-			if _, err := planner.GenerateTopic(ctx, topicRequest()); err != nil {
-				t.Fatal(err)
+			// The sources are read again after a minute, not before.
+			for _, wait := range []time.Duration{settingsAge - time.Second, time.Second} {
+				now = now.Add(wait)
+				if _, err := planner.GenerateTopic(ctx, topicRequest()); err != nil {
+					t.Fatal(err)
+				}
 			}
 			requests := fixture.capturedRequests()
-			if len(requests) != 2 {
-				t.Fatalf("Bedrock requests = %d, want 2", len(requests))
+			if len(requests) != 3 {
+				t.Fatalf("Bedrock requests = %d, want 3", len(requests))
 			}
-			// Strict mode keeps the validated startup region. The default chain stays native,
-			// so its later calls follow the changed source.
-			for i, want := range []string{tc.want, tc.wantNext} {
+			// Strict mode keeps the validated startup region. In default mode, later calls
+			// follow the changed source.
+			for i, want := range []string{tc.want, tc.want, tc.wantNext} {
 				if !signedForRegion(requests[i], want) {
 					t.Errorf("Bedrock request %d signing scope did not use region %q: %s", i+1, want, requests[i].headers)
 				}
 			}
 			if got := metadata.calls.Load() - afterFirst; got != tc.wantMetadata {
-				t.Errorf("second IMDS requests = %d, want %d", got, tc.wantMetadata)
+				t.Errorf("later IMDS requests = %d, want %d", got, tc.wantMetadata)
 			}
 		})
 	}
@@ -107,13 +115,17 @@ func signedForRegion(request providerRequest, region string) bool {
 		strings.Contains(request.headers, "/"+region+"/bedrock/aws4_request,")
 }
 
-// A selected profile's region stays in effect when its credential settings cannot load.
+// A selected profile gives the region. If the profile that it names as its source is
+// missing, the call fails instead of using other credentials.
 func TestNativeBedrockDeclaredProfileRegion(t *testing.T) {
 	metadata := isolateRegionFixtures(t)
 	const selected = "[profile local]\nregion = eu-west-2\n"
-	for _, tc := range []struct{ name, profile string }{
-		{"simple profile", selected},
-		{"role profile with a missing source", selected + "role_arn = arn:aws:iam::123456789012:role/planner\nsource_profile = absent\n"},
+	for _, tc := range []struct {
+		name, profile string
+		fails         bool
+	}{
+		{"simple profile", selected, false},
+		{"role profile with a missing source", selected + "role_arn = arn:aws:iam::123456789012:role/planner\nsource_profile = absent\n", true},
 	} {
 		for _, imds := range []string{"false", "true"} {
 			t.Run(tc.name+"/IMDS disabled="+imds, func(t *testing.T) {
@@ -134,10 +146,18 @@ func TestNativeBedrockDeclaredProfileRegion(t *testing.T) {
 				before := metadata.calls.Load()
 				ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 				defer cancel()
-				if _, err := New(loadRegionFixture(t, fixture.settings, "false")).GenerateTopic(ctx, topicRequest()); err != nil {
+				_, err := New(loadRegionFixture(t, fixture.settings, "false")).GenerateTopic(ctx, topicRequest())
+				requests := fixture.capturedRequests()
+				if tc.fails {
+					wantFailure(t, err, service.ErrUpstreamUnavailable, service.ReasonCredentials, 0, "123456789012", "role/planner", "absent")
+					if len(requests) != 0 || metadata.calls.Load() != before {
+						t.Errorf("Bedrock requests = %d, IMDS requests = %d, want none", len(requests), metadata.calls.Load()-before)
+					}
+					return
+				}
+				if err != nil {
 					t.Fatal(err)
 				}
-				requests := fixture.capturedRequests()
 				if len(requests) != 1 || !signedForRegion(requests[0], "eu-west-2") {
 					t.Fatalf("Bedrock requests did not sign once for eu-west-2: %+v", requests)
 				}
@@ -245,13 +265,13 @@ func isolateRegionFixtures(t *testing.T) *regionMetadataFixture {
 			}
 			w.Header().Set("X-Aws-Ec2-Metadata-Token-Ttl-Seconds", "60")
 			_, _ = io.WriteString(w, "local-imds-token")
-		case "GET /latest/meta-data/placement/region":
+		case "GET /latest/dynamic/instance-identity/document":
 			fixture.regionGets.Add(1)
 			if r.Header.Get("X-Aws-Ec2-Metadata-Token") != "local-imds-token" {
 				w.WriteHeader(http.StatusUnauthorized)
 				return
 			}
-			_, _ = io.WriteString(w, fixture.region.Load().(string))
+			_, _ = io.WriteString(w, `{"region":"`+fixture.region.Load().(string)+`"}`)
 		default:
 			t.Errorf("unexpected IMDS request: %s %s", r.Method, r.URL.Path)
 			http.NotFound(w, r)

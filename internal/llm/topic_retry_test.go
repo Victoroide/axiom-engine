@@ -3,7 +3,6 @@ package llm
 import (
 	"bytes"
 	"encoding/json"
-	"errors"
 	"io"
 	"log/slog"
 	"net/http"
@@ -237,19 +236,15 @@ func TestCutReplyKeepsCompleteItems(t *testing.T) {
 				f := newProviderFixture(t, provider, "ok")
 				f.setEditReply(endReply(provider, tc.text, limit))
 				items, err := New(f.settings).GenerateTopic(t.Context(), topicRequest())
-				var failure *service.UpstreamError
-				if !service.CutAtTokenLimit(err) || !errors.As(err, &failure) {
+				if !service.CutAtTokenLimit(err) {
 					t.Fatalf("error = %.200v", err)
 				}
-				got := ""
+				ask := newClient(f.settings, "").ask
 				if provider == "aws-bedrock" {
-					got = cutReply(failure.Err.Error())
-				} else {
-					reply, _ := newClient(f.settings, "").ask(t.Context(), "p")
-					got = reply.text
+					ask = newBedrock(f.settings).ask
 				}
-				if got != tc.text {
-					t.Errorf("reply of %d bytes, want %d: %.300q", len(got), len(tc.text), got)
+				if reply, _ := ask(t.Context(), "p"); reply.text != tc.text {
+					t.Errorf("reply of %d bytes, want %d: %.300q", len(reply.text), len(tc.text), reply.text)
 				}
 				var topics []string
 				for _, got := range items {

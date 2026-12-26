@@ -154,7 +154,7 @@ Upgrade BAML dependencies and native CFFI binaries in this order (replace `<vers
    BAML_LIBRARY_DISABLE_DOWNLOAD=true BAML_LOG=off \
    go test -race -count=1 -run 'Classif|Adapter|Attempts' ./internal/llm
    ```
-   BAML Go wraps runtime errors as strings in `BamlError`. `internal/llm/classify_test.go`, `internal/llm/adapter_contract_test.go`, and `internal/llm/retry_contract_test.go` pin expected error formats, status extraction, context cancellation normalization, and SDK attempt counts so upstream behavior changes are caught before merging.
+   `internal/llm/classify_test.go`, `internal/llm/adapter_contract_test.go`, and `internal/llm/retry_contract_test.go` pin error classes, statuses, context cancellation normalization, and SDK attempt counts so upstream behavior changes are caught before merging.
 
 ### Swagger documentation
 
@@ -382,13 +382,13 @@ Setup isolates AWS config and credentials with empty temporary files (`AWS_CONFI
 - `AWS_ENDPOINT_URL`: local HTTP test server address.
 - `AWS_REGION` and `AWS_DEFAULT_REGION`: `us-east-1`.
 - `AWS_ACCESS_KEY_ID` and `AWS_SECRET_ACCESS_KEY`: `dummy`.
-- `AWS_BEARER_TOKEN_BEDROCK`: unset so the native client signs with the dummy access key.
+- `AWS_BEARER_TOKEN_BEDROCK`: unset so the client signs with the dummy access key.
 - `AWS_SESSION_TOKEN` and `AWS_PROFILE`: empty strings.
 - `AWS_EC2_METADATA_DISABLED`: `true` to disable metadata lookups.
 - `AWS_MAX_ATTEMPTS`: `1` in the provider matrix; Bedrock retry contracts also verify the three-attempt budget.
 - `AWS_RETRY_MODE`: `standard`.
 
-Tests run serially because the BAML client reads process environment variables on every call. The matrix checks validated items, empty output, malformed envelopes/content, finish reasons, HTTP failures, closed connections without response, and attempt counts. It also checks that cancellation before dispatch, including during adapter setup, prevents inference. Deadline cases verify caller deadline expiration, with return and disconnect both occurring between the deadline and 250 ms after it.
+Tests run serially because the adapter reads process environment variables. The matrix checks validated items, empty output, malformed envelopes/content, finish reasons, HTTP failures, closed connections without response, and attempt counts. It also checks that cancellation before dispatch, including during adapter setup, prevents inference. Deadline cases verify caller deadline expiration, with return and disconnect both occurring between the deadline and 250 ms after it.
 
 HTTP and MCP contracts check public error envelopes, breaker exclusions, learner identifier omission from upstream requests, and unknown-status diagnostic omission from public errors and spans even with content capture enabled. A loopback receiver confirms configured native export credentials do not cause the adapter to export traces, while a direct native call with those credentials would export the diagnostic.
 

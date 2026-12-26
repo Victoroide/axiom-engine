@@ -344,8 +344,9 @@ func TestBedrockReadsReplies(t *testing.T) {
 		{"reasoning around the text", reply(reasoning+`,{"text":"fi"},{"newBlock":{}},{"text":"ne"},`+reasoning, "end_turn"), "fine", 7, 9, "", false},
 		{"no tokens", `{"output":{"message":{"content":[{"text":"fine"}]}},"stopReason":"end_turn"}`, "fine", 0, 0, "", false},
 		{"negative tokens", strings.ReplaceAll(reply(`{"text":"fine"}`, "end_turn"), ":7", ":-7"), "fine", 0, 9, "", false},
-		{"only reasoning", reply(reasoning, "max_tokens"), "", 0, 0, unreadable, false},
-		{"no content", reply("", "content_filtered"), "", 0, 0, unreadable, false},
+		{"only reasoning", reply(reasoning, "max_tokens"), "", 7, 9, limit, false},
+		{"no content", reply("", "content_filtered"), "", 7, 9, unfinished, false},
+		{"message without content", `{"output":{"message":{"role":"assistant"}},"stopReason":"end_turn",` + usage + `}`, "", 0, 0, unreadable, false},
 		{"no message", `{"stopReason":"end_turn",` + usage + `}`, "", 0, 0, unreadable, false},
 		{"cut", reply(`{"text":"fi"}`, "max_tokens"), "fi", 7, 9, limit, true},
 		{"cut before the text", reply(`{"text":""}`, "max_tokens"), "", 7, 9, limit, false},
@@ -620,7 +621,7 @@ echo "{\"Version\":1,\"AccessKeyId\":\"PROCESS$line\",\"SecretAccessKey\":\"s\"}
 	if _, err := newBedrock(config.LLM{Provider: "aws-bedrock", Model: fixtureModel}).ask(t.Context(), "p"); err != nil || s.seen() != "bedrock PROCESS@us-west-2" {
 		t.Errorf("requests = %q, error = %v", s.seen(), err)
 	}
-	if text, err := os.ReadFile(filepath.Join(dir, "output")); err != nil || string(text) != "message\n" {
+	if text, err := os.ReadFile(filepath.Join(dir, "output")); err != nil || string(text) != "message\n" { //nolint:gosec // A file in t.TempDir.
 		t.Errorf("the process wrote %q, error = %v", text, err)
 	}
 }
