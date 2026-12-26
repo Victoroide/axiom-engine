@@ -18,7 +18,7 @@ require (
 	github.com/goccy/go-json v0.12.0
 	github.com/gofiber/contrib/v3/swaggo v1.0.21
 	github.com/gofiber/fiber/v3 v3.8.0
-	github.com/gofiber/storage/redis/v3 v3.6.6
+	github.com/gofiber/storage/redis/v3 v3.7.0
 	github.com/gofiber/utils/v2 v2.6.7
 	github.com/google/jsonschema-go v0.4.4
 	github.com/google/uuid v1.6.0
@@ -100,7 +100,7 @@ require (
 	go.opentelemetry.io/otel/metric v1.48.0 // indirect
 	go.uber.org/atomic v1.12.0 // indirect
 	go.yaml.in/yaml/v4 v4.0.0 // indirect
-	golang.org/x/crypto v0.61.0 // indirect
+	golang.org/x/crypto v0.62.0 // indirect
 	golang.org/x/mod v0.44.0 // indirect
 	golang.org/x/time v0.15.0 // indirect
 	golang.org/x/tools v0.54.0 // indirect
