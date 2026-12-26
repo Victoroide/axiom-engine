@@ -167,7 +167,7 @@ func BenchmarkStudyDisplayText(b *testing.B) {
 		{"emoji", "", "🧑🏽\u200d💻"},
 		{"filtered", "", "\u202e\u200d"},
 	} {
-		for _, kib := range []int{64, 128} {
+		for _, kib := range []int{8, 16} {
 			target := kib * 1024
 			input := fixture.prefix + strings.Repeat(fixture.unit, (target-len(fixture.prefix))/len(fixture.unit))
 			input += strings.Repeat("\x00", target-len(input))

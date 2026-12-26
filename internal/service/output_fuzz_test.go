@@ -12,6 +12,7 @@ import (
 	"golang.org/x/text/unicode/norm"
 
 	"github.com/Victoroide/axiom-engine/internal/domain"
+	"github.com/Victoroide/axiom-engine/internal/graph"
 )
 
 func FuzzOutputPolicy(f *testing.F) {
@@ -26,6 +27,7 @@ func FuzzOutputPolicy(f *testing.F) {
 	f.Add("https://example.com", "e"+strings.Repeat("\u0301", 200), strings.Repeat("x", 998)+"👩\u200d💻", "video", "visual", uint8(1))
 	f.Add("https://example.com", strings.Repeat("x", 198)+"\u0d4e b", strings.Repeat("x", 998)+"ب\u200cت", "video", "visual", uint8(1))
 	f.Add("https://example.com/AC%2FDC é#a%2Fb é", "Title", "Text", "video", "visual", uint8(1))
+	f.Add("https://example.com", "🏴"+tagsOfWales+"\U000e0061", "❤\ufe0f\ufe0f a\ufe0f\u3164 葛\U000e0100\U000e0101", "video", "visual", uint8(1))
 	f.Fuzz(func(t *testing.T, rawURL, title, explanation, kind, profile string, count uint8) {
 		resources := make([]domain.Resource, int(count%8))
 		for i := range resources {
@@ -77,11 +79,13 @@ func checkOutputText(t *testing.T, text string, limit int, joins bool) {
 	if !utf8.ValidString(text) || utf8.RuneCountInString(text) > limit || strings.TrimSpace(text) != text || strings.Contains(text, "  ") {
 		t.Fatalf("invalid output text (limit %d): %q", limit, text)
 	}
+	before := rune(-1)
 	for offset, r := range text {
-		if (unicode.IsSpace(r) && r != ' ') ||
-			(unicode.In(r, unicode.Cc, unicode.Cf) && (!joins || !referenceJoiner(text, offset, r))) {
+		if (unicode.IsSpace(r) && r != ' ') || graph.Invisible(before, r) ||
+			(unicode.In(r, unicode.Cc, unicode.Cf) && (!joins || !referenceJoiner(text, offset, r) && !referenceFlagTag(text, offset))) {
 			t.Fatalf("unexpected whitespace or control %U in %q", r, text)
 		}
+		before = r
 	}
 }
 
@@ -89,10 +93,12 @@ func checkDisplayPrefix(t *testing.T, input, got string, limit int) {
 	t.Helper()
 	checkOutputText(t, got, limit, true)
 	var filtered strings.Builder
+	before := rune(-1)
 	for offset, r := range input {
-		if unicode.IsSpace(r) || !unicode.In(r, unicode.Cc, unicode.Cf) || referenceJoiner(input, offset, r) {
+		if unicode.IsSpace(r) || !unicode.In(r, unicode.Cc, unicode.Cf) && !graph.Invisible(before, r) || referenceJoiner(input, offset, r) || referenceFlagTag(input, offset) {
 			filtered.WriteRune(r)
 		}
+		before = r
 	}
 	full := strings.Join(strings.Fields(filtered.String()), " ")
 	end := 0
@@ -112,6 +118,20 @@ func checkDisplayPrefix(t *testing.T, input, got string, limit int) {
 	if want := full[:end]; got != want {
 		t.Fatalf("display text (%d runes) = %q, want the complete cluster prefix %q", limit, got, want)
 	}
+}
+
+// referenceFlagTag reports whether the character at the offset is one of those after a
+// black flag that make it the flag of England, Scotland or Wales.
+func referenceFlagTag(text string, offset int) bool {
+	from := max(0, offset-len("🏴"+tagsOfEngland)) // A search from the start would make long texts slow.
+	start := strings.LastIndex(text[from:offset], "🏴")
+	if start < 0 {
+		return false
+	}
+	start += from
+	return slices.ContainsFunc([]string{tagsOfEngland, tagsOfScotland, tagsOfWales}, func(tags string) bool {
+		return strings.HasPrefix(text[start:], "🏴"+tags) && offset < start+len("🏴"+tags)
+	})
 }
 
 // Check the documented contexts using Unicode data and independent lookups.

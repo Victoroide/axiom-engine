@@ -498,7 +498,7 @@ go test ./internal/graph -run='^$' -fuzz='^FuzzDecode$' -fuzztime=30s
 
 Scheduled fuzzing runs each target in its own job; see [`security-scan.yml`](#security-scanyml). Seed corpora in `testdata/fuzz/` run during `go test`; commit crasher reproducers under `testdata/fuzz/<TargetName>/` alongside their fix.
 
-Run `./scripts/check-display-text-bench.sh` on an idle machine to benchmark both display policies on 64 KiB and 128 KiB inputs (combining run, repeated joined emoji, filtered controls). It requires stable allocations across sizes, at most 16 KiB allocated per call, and at most 2.5× median runtime when input doubles.
+Run `./scripts/check-display-text-bench.sh` to compare the work of both display policies on inputs of 8 KiB and 16 KiB (combining run, repeated joined emoji, filtered controls). It counts the executed statements with the coverage counters of Go, so other work on the machine does not change the result. When the input doubles, the statements may grow at most 2.2 times: they double if each character is read once, and grow four times if each one looks at all others. It also requires the same allocations for both sizes and at most 16 KiB for each call.
 
 #### Property tests
 

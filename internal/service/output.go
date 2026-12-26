@@ -5,6 +5,7 @@ import (
 	"unicode"
 
 	"github.com/Victoroide/axiom-engine/internal/domain"
+	"github.com/Victoroide/axiom-engine/internal/graph"
 )
 
 const (
@@ -46,18 +47,26 @@ func sanitizeOutput(items []domain.PlanItem, profile string, preserveDisplayJoin
 	return out, dropped
 }
 
-func outputControl(r rune) bool { return unicode.In(r, unicode.Cc, unicode.Cf) }
+// outputControl reports whether a text loses the character r, which follows before: a
+// control or format character, or one that the curriculum may not contain either because
+// nobody can see it.
+func outputControl(before, r rune) bool {
+	return unicode.In(r, unicode.Cc, unicode.Cf) || graph.Invisible(before, r)
+}
 
 func cleanText(text string, limit int) string {
 	var out strings.Builder
 	count := 0
 	space := false
-	for _, r := range text {
+	r := rune(-1)
+	for _, next := range text {
+		before := r
+		r = next
 		if unicode.IsSpace(r) {
 			space = count > 0
 			continue
 		}
-		if outputControl(r) {
+		if outputControl(before, r) {
 			continue
 		}
 		if space {

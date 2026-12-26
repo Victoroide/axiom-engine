@@ -66,6 +66,8 @@ func TestDecodeRefusesInvisibleCharacters(t *testing.T) {
 		"\ufe0fb":                    "contains the invisible character U+FE0F as character 1, which must be deleted",
 		"❤\ufe0f\ufe0f":              "contains the invisible character U+FE0F as character 3, which must be deleted",
 		"葛\U000e0100\U000e0101":      "contains the invisible character U+E0101 as character 3, which must be deleted",
+		"ᠠ\u180b\u180b":              "contains the invisible character U+180B as character 3, which must be deleted",
+		"ᠠ\u180b\U000e0100":          "contains the invisible character U+E0100 as character 3, which must be deleted",
 		"a\u3164b":                   "contains the invisible character U+3164 as character 2, which must be deleted",
 		"a\u034fb":                   "contains the invisible character U+034F as character 2, which must be deleted",
 		"a\u115fb":                   "contains the invisible character U+115F as character 2, which must be deleted",

@@ -8,6 +8,8 @@ import (
 
 	"github.com/clipperhouse/uax29/v2/graphemes"
 	"golang.org/x/text/unicode/norm"
+
+	"github.com/Victoroide/axiom-engine/internal/graph"
 )
 
 const (
@@ -20,13 +22,22 @@ func cleanDisplayText(text string, limit int) string {
 	var out strings.Builder
 	count := 0
 	space := false
-	for offset, r := range text {
+	flagTags := 0 // The characters left that belong to the flag before them.
+	r := rune(-1)
+	for offset, next := range text {
+		before := r
+		r = next
 		if unicode.IsSpace(r) {
 			space = count > 0
 			continue
 		}
-		if outputControl(r) && !displayJoinerAllowed(text, offset, r) {
+		if flagTags > 0 {
+			flagTags--
+		} else if outputControl(before, r) && !displayJoinerAllowed(text, offset, r) {
 			continue
+		}
+		if r == '🏴' {
+			flagTags = graph.TagsOfFlag(text[offset+len("🏴"):])
 		}
 		if space {
 			out.WriteByte(' ')
