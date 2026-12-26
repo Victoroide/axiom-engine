@@ -26,7 +26,7 @@ func TestLearningStyleRequestBodies(t *testing.T) {
 	if err := json.Unmarshal(data, &want); err != nil {
 		t.Fatal(err)
 	}
-	for _, provider := range nativeProviders {
+	for _, provider := range providers {
 		for _, profile := range []string{"visual", "auditory", "read_write", "kinesthetic"} {
 			t.Run(provider+"/"+profile, func(t *testing.T) {
 				body := planRequestBody(t, provider, profile)
@@ -63,7 +63,7 @@ func planRequestBody(t *testing.T, provider, profile string) string {
 // The rule must stay shorter than the one it replaces, because the token
 // allowance for Ollama is measured with that one.
 func TestRequestBodyWithoutLearningStyle(t *testing.T) {
-	for _, provider := range nativeProviders {
+	for _, provider := range providers {
 		t.Run(provider, func(t *testing.T) {
 			body := planRequestBody(t, provider, "")
 			instructions := checkRuleWithoutStyle(t, provider, body)

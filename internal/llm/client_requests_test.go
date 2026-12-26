@@ -45,11 +45,21 @@ func requestCases(provider, server string) map[string]requestCase {
 	add("names in other scripts", "scripts", nil)
 	add("lowest limit", "no_prerequisites", func(c *config.LLM) { c.MaxOutputTokens = 256 })
 	add("highest limit", "no_prerequisites", func(c *config.LLM) { c.MaxOutputTokens = 65_536 })
-	add("address with a slash at the end", "no_prerequisites", func(c *config.LLM) { c.BaseURL += "/" })
-	for _, model := range []string{"gemini-3-flash", "gpt-5-mini", "claude-opus-5-6", "Llama_3.1@x+y:8b"} {
+	add("names with unusual characters", "unusual_characters", nil)
+	models := []string{"gemini-3-flash", "gpt-5-mini", "claude-opus-5-6", "Llama_3.1@x+y:8b"}
+	if provider == "aws-bedrock" {
+		const arn = "arn:aws:bedrock:us-east-1:" + awsAccount
+		models = []string{
+			"amazon.nova-micro-v1:0", "us.anthropic.claude-sonnet-4-5-20250929-v1:0", "openai.gpt-5", "openai.gpt-oss-120b-1:0",
+			arn + ":inference-profile/us.anthropic.claude-opus-4-1", arn + ":application-inference-profile/a1b2 c",
+		}
+	} else {
+		add("address with a slash at the end", "no_prerequisites", func(c *config.LLM) { c.BaseURL += "/" })
+	}
+	for _, model := range models {
 		add("model "+model, "no_prerequisites", func(c *config.LLM) { c.Model = model })
 	}
-	if provider != "google-ai" {
+	if provider != "google-ai" && provider != "aws-bedrock" {
 		add("model with a slash and a space", "no_prerequisites", func(c *config.LLM) { c.Model = "meta-llama/Llama-3.1-8B Instruct" })
 	}
 	if provider == "openai-generic" {
@@ -73,7 +83,11 @@ func recordingServer(t *testing.T, provider string) (address string, sent <-chan
 	requests := make(chan sentRequest, 1)
 	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		request := sentRequest{Target: r.Method + " " + r.URL.RequestURI(), Header: map[string]string{}}
-		for _, field := range []string{"Authorization", "X-Api-Key", "X-Goog-Api-Key", "Anthropic-Version", "Content-Type"} {
+		fields := []string{"Authorization", "X-Api-Key", "X-Goog-Api-Key", "Anthropic-Version", "Content-Type"}
+		if provider == "aws-bedrock" {
+			fields = fields[4:] // The signature is another one each time.
+		}
+		for _, field := range fields {
 			if values, ok := r.Header[field]; ok {
 				request.Header[field] = strings.Join(values, ", ")
 			}
@@ -84,9 +98,16 @@ func recordingServer(t *testing.T, provider string) (address string, sent <-chan
 		}
 		requests <- request
 		w.Header().Set("Content-Type", "application/json")
+		if provider == "aws-bedrock" {
+			_, _ = io.WriteString(w, converseReply("ok"))
+			return
+		}
 		_, _ = io.WriteString(w, completionResponse(provider, "ok", normalEnd(provider), false))
 	}))
 	t.Cleanup(s.Close)
+	if provider == "aws-bedrock" {
+		setBedrockEndpoint(t, s.URL, "1")
+	}
 	return s.URL, requests
 }
 
@@ -113,7 +134,7 @@ func TestRequestsOfTheProviders(t *testing.T) {
 	var expected map[string]map[string]sentRequest
 	readTable(t, "testdata/requests.json", &expected)
 	prompts := storedPrompts()
-	for _, provider := range ownProviders {
+	for _, provider := range providers {
 		t.Run(provider, func(t *testing.T) {
 			server, sent := recordingServer(t, provider)
 			cases := requestCases(provider, server)

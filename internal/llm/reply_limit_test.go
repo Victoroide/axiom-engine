@@ -10,7 +10,7 @@ import (
 func TestAdapterRequestsConfiguredReplyLimit(t *testing.T) {
 	// The fixture model names no Bedrock family.
 	defaults := map[string]string{"anthropic": "16000", "aws-bedrock": "2048", "google-ai": "16000", "ollama": "2048", "openai": "16000", "openai-generic": "4096"}
-	for _, provider := range nativeProviders {
+	for _, provider := range providers {
 		for _, tc := range []struct {
 			name, setting, want string
 		}{

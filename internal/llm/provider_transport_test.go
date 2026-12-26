@@ -53,7 +53,7 @@ func TestAdapterProviderPublicContracts(t *testing.T) {
 		{mode: "throttle", status: 503, code: "service_unavailable", detail: "upstream throttled", retryAfter: "5", repeat: 1, attempts: 1},
 		{mode: "internal", status: 502, code: "bad_gateway", detail: "upstream reasoning failed", repeat: 1, attempts: 1},
 	}
-	for _, provider := range nativeProviders {
+	for _, provider := range providers {
 		t.Run(provider, func(t *testing.T) {
 			for _, transport := range []string{"HTTP", "MCP"} {
 				t.Run(transport, func(t *testing.T) {
@@ -123,7 +123,7 @@ func (p providerDeadlinePlanner) GenerateTopic(ctx context.Context, req service.
 }
 
 func TestAdapterProviderPublicTimeout(t *testing.T) {
-	for _, provider := range nativeProviders {
+	for _, provider := range providers {
 		for _, transport := range []string{"HTTP", "MCP"} {
 			t.Run(provider+"/"+transport, func(t *testing.T) {
 				if err := exerciseProviderTimeout(t, provider, transport); err != nil {
@@ -147,7 +147,7 @@ func TestAdapterProviderPublicTimeoutChecksFailureText(t *testing.T) {
 			return result, err
 		}
 	}
-	err := exerciseProviderTimeout(t, nativeProviders[0], "MCP", changeDeadlineDetail)
+	err := exerciseProviderTimeout(t, providers[0], "MCP", changeDeadlineDetail)
 	if err == nil || !strings.Contains(err.Error(), "changed deadline detail") {
 		t.Fatalf("changed timeout detail was accepted: %v", err)
 	}

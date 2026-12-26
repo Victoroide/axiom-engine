@@ -171,7 +171,7 @@ func TestNativeBedrockDeclaredProfileRegion(t *testing.T) {
 
 func TestNativeNonBedrockIgnoresRegion(t *testing.T) {
 	metadata := isolateRegionFixtures(t)
-	for _, provider := range nativeProviders {
+	for _, provider := range providers {
 		if provider == "aws-bedrock" {
 			continue
 		}

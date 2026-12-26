@@ -8,7 +8,7 @@ import (
 // Chat templates of some models refuse a prompt without a user message, and
 // others drop a system message.
 func TestAdapterSendsThePromptAsOneUserMessage(t *testing.T) {
-	for _, provider := range nativeProviders {
+	for _, provider := range providers {
 		t.Run(provider, func(t *testing.T) {
 			f := newProviderFixture(t, provider, "ok")
 			if items, err := New(f.settings).GenerateTopic(t.Context(), topicRequest()); err != nil || len(items) != 1 {

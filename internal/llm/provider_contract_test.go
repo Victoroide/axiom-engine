@@ -18,7 +18,7 @@ func TestAdapterProviderResponses(t *testing.T) {
 		Topic: "Recursion", Priority: 1, PrerequisiteChain: []string{"Functions"}, Explanation: "Practice recursion.",
 		Resources: []domain.Resource{{Title: "Guide", URL: "https://example.com/recursion", ResourceType: "video"}},
 	}}
-	for _, provider := range nativeProviders {
+	for _, provider := range providers {
 		t.Run(provider, func(t *testing.T) {
 			for _, tc := range []struct {
 				mode, outcome string
@@ -63,7 +63,7 @@ const providerCancelTolerance = 250 * time.Millisecond
 // A connection that breaks after the answer has begun is a connection failure, not a
 // reply of the model. The circuit breaker counts only the first.
 func TestAdapterBrokenAnswer(t *testing.T) {
-	for _, provider := range nativeProviders {
+	for _, provider := range providers {
 		t.Run(provider, func(t *testing.T) {
 			_, err := New(newProviderFixture(t, provider, "cut").settings).GenerateTopic(t.Context(), topicRequest())
 			var upstream *service.UpstreamError
@@ -76,7 +76,7 @@ func TestAdapterBrokenAnswer(t *testing.T) {
 
 func TestAdapterProviderCancellation(t *testing.T) {
 	const budget = 500 * time.Millisecond
-	for _, provider := range nativeProviders {
+	for _, provider := range providers {
 		t.Run(provider, func(t *testing.T) {
 			t.Run("before dispatch", func(t *testing.T) {
 				f := newProviderFixture(t, provider, "ok")
