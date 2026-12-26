@@ -234,8 +234,12 @@ func TestRedisDropsEachPlanOnce(t *testing.T) {
 }
 
 func TestRedisKeepsAPlanWhoseRequestEndsWhileItWaits(t *testing.T) {
-	_, store := newTestRedis(t, 100_000)
+	server, store := newTestRedis(t, 100_000)
+	// Within one millisecond, no plan is older than the other.
+	now := time.Now()
+	server.SetTime(now)
 	storeInRedis(t, store, "old", 60_000)
+	server.SetTime(now.Add(time.Second))
 	reservation, _, err := store.Begin(t.Context(), "new", "body")
 	if err != nil {
 		t.Fatal(err)
@@ -252,6 +256,7 @@ func TestRedisKeepsAPlanWhoseRequestEndsWhileItWaits(t *testing.T) {
 		t.Errorf("the plan was not stored: %v", err)
 	}
 	<-store.dropping
+	server.SetTime(now.Add(2 * time.Second))
 	storeInRedis(t, store, "next", 1)
 	for key, want := range map[string]State{"old": Acquired, "new": Replay, "next": Replay} {
 		if _, state, err := store.Begin(t.Context(), key, "body"); err != nil || state != want {

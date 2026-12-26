@@ -2,14 +2,13 @@ package server
 
 import (
 	"context"
-	"crypto/tls"
-	"errors"
 	"log/slog"
-	"net"
 	"sync"
 	"time"
 
 	redisclient "github.com/redis/go-redis/v9"
+
+	"github.com/Victoroide/axiom-engine/internal/idempotency"
 )
 
 // redisLogInterval is the least time between two records of the Redis client.
@@ -53,7 +52,7 @@ func (l *redisLog) Printf(ctx context.Context, _ string, args ...any) {
 	var attrs []slog.Attr
 	for _, arg := range args {
 		if err, ok := arg.(error); ok {
-			attrs = append(attrs, slog.String("error_class", redisErrorClass(err)))
+			attrs = append(attrs, slog.String("error_class", idempotency.ConnectionClass(err)))
 			break
 		}
 	}
@@ -61,22 +60,4 @@ func (l *redisLog) Printf(ctx context.Context, _ string, args ...any) {
 		attrs = append(attrs, slog.Int("suppressed", suppressed))
 	}
 	l.logger.LogAttrs(ctx, slog.LevelWarn, "redis.client_failed", attrs...)
-}
-
-// redisErrorClass names what went wrong without its text.
-func redisErrorClass(err error) string {
-	var (
-		timeout     net.Error
-		certificate *tls.CertificateVerificationError
-		network     *net.OpError
-	)
-	switch {
-	case errors.As(err, &timeout) && timeout.Timeout():
-		return "timeout"
-	case errors.As(err, &certificate):
-		return "tls"
-	case errors.As(err, &network):
-		return "connection"
-	}
-	return "other"
 }

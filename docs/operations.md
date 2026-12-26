@@ -143,7 +143,7 @@ The `/api/v1` routes apply a sliding-window budget per client IP after authentic
 - The key of an IP budget is `axiom:rate:<window>:<address>`, for example `axiom:rate:1m0s:192.0.2.10` or `axiom:rate:1m0s:2001:db8::/64`. A changed `RATE_LIMIT_WINDOW` therefore applies from the next request. Services share a budget only if their windows are the same.
 - Each key expires by itself, at most two windows after the last request that counted.
 
-If Redis cannot make a rate-limit decision, the API returns HTTP 503 `service_unavailable` with `Retry-After: 1` before dispatch. Look for `storage.failed` with `operation=rate_limit.consume` or `operation=tenant_quota.consume`, and for `redis.client_failed`, which gives the class of the failed connection. Local health probes can still succeed during the outage. [Replicas and shared storage](deployment.md#replicas-and-shared-storage)
+If Redis cannot make a rate-limit decision, the API returns HTTP 503 `service_unavailable` with `Retry-After: 1` before dispatch. Look for `storage.failed` with `operation=rate_limit.consume` or `operation=tenant_quota.consume`. Its [`error_class`](deployment.md#log-format) names the reason, such as `permission`, `memory` or `connection`. Local health probes can still succeed during the outage. [Replicas and shared storage](deployment.md#replicas-and-shared-storage)
 
 ## Curriculum Rollout
 

@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- `storage.failed` has the new field `error_class`, which tells why Redis did not answer or refused a request, for example `permission`, `auth`, `memory` or `connection`. Until now, the log did not show that the user of `REDIS_URL` lacks a right or that Redis is full. See [Log format](docs/deployment.md#log-format).
+
+### Fixed
+
+- If Redis refuses the TLS connection, for example because it requires a client certificate, the start says so, and `redis.client_failed` has the class `tls`. Until now they said `no connection` and `connection`.
+
 ## [0.17.0] - 2026-12-26
 
 **Upgrade considerations:**

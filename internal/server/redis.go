@@ -9,7 +9,6 @@ import (
 	"net"
 	"net/http"
 	"strconv"
-	"strings"
 	"time"
 
 	"github.com/gofiber/fiber/v3"
@@ -19,6 +18,7 @@ import (
 
 	"github.com/Victoroide/axiom-engine/internal/api"
 	"github.com/Victoroide/axiom-engine/internal/config"
+	"github.com/Victoroide/axiom-engine/internal/idempotency"
 )
 
 func openRedis(cfg config.Redis, logger *slog.Logger) (*redisstorage.Storage, error) {
@@ -47,7 +47,7 @@ func redisFailure(err error) string {
 		opErr    *net.OpError
 	)
 	switch {
-	case isRedisAuthFailure(err):
+	case idempotency.FailureClass(err) == "auth":
 		return "redis startup ping failed: authentication failed"
 	case redis.IsLoadingError(err):
 		return "redis startup ping failed: Redis is still loading its data"
@@ -57,25 +57,14 @@ func redisFailure(err error) string {
 		return "redis startup ping failed: no answer in time"
 	case errors.As(err, &certErr):
 		return "redis startup ping failed: TLS certificate not accepted"
+	case errors.As(err, &opErr) && opErr.Op == "remote error":
+		// Redis sent a TLS alert.
+		return "redis startup ping failed: Redis refused the TLS connection, for example because it requires a client certificate"
 	case errors.As(err, &opErr):
 		return "redis startup ping failed: no connection"
 	default:
 		return "redis startup ping failed: unexpected answer, check redis:// or rediss://"
 	}
-}
-
-func isRedisAuthFailure(err error) bool {
-	if redis.IsAuthError(err) {
-		return true
-	}
-	var redisErr redis.Error
-	if !errors.As(err, &redisErr) {
-		return false
-	}
-	msg := redisErr.Error()
-	return strings.HasPrefix(msg, "ERR AUTH ") ||
-		msg == "ERR Client sent AUTH, but no password is set" ||
-		msg == "ERR invalid password"
 }
 
 // newRedisClient applies the limits for requests after the URL, so the URL
@@ -264,7 +253,7 @@ func (r redisWindow) admit(ctx context.Context, ip, tenant rateBucket) Admission
 func (r redisWindow) undecided(ctx context.Context, operation string, err error) AdmissionDecision {
 	ended := ctx.Err()
 	if ended == nil || !errors.Is(err, ended) {
-		r.logger.ErrorContext(ctx, "storage.failed", "operation", operation)
+		r.logger.ErrorContext(ctx, "storage.failed", "operation", operation, "error_class", idempotency.FailureClass(err))
 	}
 	if ended == nil {
 		return AdmissionDecision{Status: http.StatusServiceUnavailable, RetryAfter: 1, Refusal: admissionUnavailable}
