@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.17.0] - 2026-12-26
+
 **Upgrade considerations:**
 
 - If your own curriculum has Mongolian text, run `axiom-server validate-graph <file>` of the new version on it before you upgrade. A file with several variation selectors in a row no longer loads. The message names the line, the character and its place. Delete the character.
@@ -805,7 +807,8 @@ The next points correct or complete the notes of 0.7.1 and 0.9.0.
 - Require `golang.org/x/crypto v0.58.1-0.20261009181718-2f1f834330b2`, removing the module-version finding for GO-2026-5932; the affected OpenPGP package is not imported by the service.
 - Pin the distroless runtime base to a digest that ships zlib1g 1:1.3.dfsg+really1.3.1-1+deb13u1, fixing CVE-2026-76844, CVE-2026-85091 and CVE-2026-27171.
 
-[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.16.1...HEAD
+[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.17.0...HEAD
+[0.17.0]: https://github.com/Victoroide/axiom-engine/compare/v0.16.1...v0.17.0
 [0.16.1]: https://github.com/Victoroide/axiom-engine/compare/v0.16.0...v0.16.1
 [0.16.0]: https://github.com/Victoroide/axiom-engine/compare/v0.15.1...v0.16.0
 [0.15.1]: https://github.com/Victoroide/axiom-engine/compare/v0.15.0...v0.15.1
