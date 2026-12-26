@@ -10,6 +10,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - **Log records and alerts:** An alert on `connection` or `unavailable` for a proxy that refuses a request needs the new words: `reason` `proxy` and its `status`. A proxy that refuses with 403 or 407 is `rejected` now, so it no longer opens the circuit breaker. Nothing else to do.
 
+### Added
+
+- The access records `http.access` and `mcp.access` have the new field `token_check` when an access token is refused with 401. It names the check that failed, for example `type`, `audience`, `tenant` or `expired`. Until now, nothing in the log told why. The answer to the caller stays the same. See [Access token requirements](docs/configuration.md#access-token-requirements).
+
 ### Changed
 
 - A proxy that refuses to open the connection to an `https://` model address, also with Bedrock, is named now. `planner.failed` and `axiom-server check-model` show `reason` `proxy` and the `status` of the proxy, and nothing else of its answer. The outcome follows the status: `throttled` for 429, `unavailable` for 408 and 5xx, and `rejected` for every other one. Until now it was `unavailable` with `connection`. Bedrock does not repeat a `rejected` request. `auth.key_refresh_failed` has the new `error_class` `proxy` with `status`, for a proxy that refuses the connection to the key set. See [Log format](docs/deployment.md#log-format).

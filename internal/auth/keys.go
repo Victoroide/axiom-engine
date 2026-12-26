@@ -97,7 +97,7 @@ func (c *keyCache) lookup(ctx context.Context, now func() time.Time, id, algorit
 // of a usable set. The caller holds c.mu.
 func (c *keyCache) missingKey(now time.Time) error {
 	if now.Before(c.expiresAt) {
-		return ErrInvalidToken
+		return refused("key")
 	}
 	return KeysUnavailableError{RetryAfter: max(time.Second, c.nextRefresh.Sub(now))}
 }

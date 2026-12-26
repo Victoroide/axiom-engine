@@ -6,6 +6,7 @@ import (
 	"encoding/json/jsontext"
 	json "encoding/json/v2"
 	"errors"
+	"slices"
 	"strings"
 	"time"
 
@@ -28,6 +29,21 @@ var (
 	// ErrInsufficientScope means a verified token lacks a required scope.
 	ErrInsufficientScope = errors.New("auth: insufficient scope")
 )
+
+// InvalidTokenError names the check that an access token did not pass. It matches
+// ErrInvalidToken and has the same text, so only a caller that asks for Check sees it.
+type InvalidTokenError struct {
+	// Check is missing, format, type, algorithm, key, signature, issuer, sender,
+	// audience, expired, time, tenant, caller or scope, and never a part of the token.
+	Check string
+}
+
+func (InvalidTokenError) Error() string { return ErrInvalidToken.Error() }
+
+// Is reports whether target is ErrInvalidToken.
+func (InvalidTokenError) Is(target error) bool { return target == ErrInvalidToken }
+
+func refused(check string) error { return InvalidTokenError{Check: check} }
 
 // KeysUnavailableError means that no unexpired key set with a usable key exists,
 // so the token was not checked.
@@ -104,30 +120,43 @@ func (v *Verifier) ObserveRefreshFailures(observe func(RefreshFailure)) {
 }
 
 // Verify checks a compact signed access token and every required scope. Any
-// error returns a zero principal. It returns a KeysUnavailableError if it had
-// no keys to check the token with. Verify can be called concurrently.
+// error returns a zero principal. It returns an InvalidTokenError for a refused
+// token, and a KeysUnavailableError if it had no keys to check the token with.
+// Verify can be called concurrently.
 func (v *Verifier) Verify(ctx context.Context, compact string, requiredScopes ...string) (Principal, error) {
 	if err := ctx.Err(); err != nil {
 		return Principal{}, err
 	}
-	if len(compact) > maxTokenBytes || strings.ContainsAny(compact, " \t\r\n") || !accessTokenHeader(compact) {
-		return Principal{}, ErrInvalidToken
+	if compact == "" {
+		return Principal{}, refused("missing")
+	}
+	if len(compact) > maxTokenBytes || strings.ContainsAny(compact, " \t\r\n") {
+		return Principal{}, refused("format")
+	}
+	header, ok := tokenHeader(compact)
+	switch {
+	case !ok:
+		return Principal{}, refused("format")
+	case !accessTokenType(header):
+		return Principal{}, refused("type")
+	case !slices.Contains(v.algorithms, jose.SignatureAlgorithm(stringValue(header["alg"]))):
+		return Principal{}, refused("algorithm")
 	}
 	signed, err := jose.ParseSignedCompact(compact, v.algorithms)
 	if err != nil {
-		return Principal{}, ErrInvalidToken
+		return Principal{}, refused("format")
 	}
-	header := signed.Signatures[0].Protected
-	if !identifier(header.KeyID, maxIdentityBytes) {
-		return Principal{}, ErrInvalidToken
+	protected := signed.Signatures[0].Protected
+	if !identifier(protected.KeyID, maxIdentityBytes) {
+		return Principal{}, refused("key")
 	}
-	key, err := v.keys.lookup(ctx, v.now, header.KeyID, header.Algorithm)
+	key, err := v.keys.lookup(ctx, v.now, protected.KeyID, protected.Algorithm)
 	if err != nil {
 		return Principal{}, err
 	}
 	payload, err := signed.Verify(key)
 	if err != nil {
-		return Principal{}, ErrInvalidToken
+		return Principal{}, refused("signature")
 	}
 	if err := ctx.Err(); err != nil {
 		return Principal{}, err
@@ -135,43 +164,60 @@ func (v *Verifier) Verify(ctx context.Context, compact string, requiredScopes ..
 	return v.verifyClaims(payload, requiredScopes)
 }
 
-func accessTokenHeader(compact string) bool {
+// tokenHeader reads the header of a token and refuses one with a parameter that
+// brings its own key or asks for a rule that the verifier does not know.
+func tokenHeader(compact string) (map[string]jsontext.Value, bool) {
 	encoded, _, ok := strings.Cut(compact, ".")
 	if !ok {
-		return false
+		return nil, false
 	}
 	headerJSON, err := base64.RawURLEncoding.Strict().DecodeString(encoded)
 	if err != nil {
-		return false
+		return nil, false
 	}
 	var header map[string]jsontext.Value
 	if json.Unmarshal(headerJSON, &header) != nil {
-		return false
+		return nil, false
 	}
 	for _, name := range []string{"jku", "jwk", "x5u", "x5c", "crit", "b64"} {
 		if _, present := header[name]; present {
-			return false
+			return nil, false
 		}
 	}
+	return header, true
+}
+
+func accessTokenType(header map[string]jsontext.Value) bool {
 	typ := stringValue(header["typ"])
 	return strings.EqualFold(typ, "at+jwt") || strings.EqualFold(typ, "application/at+jwt")
 }
 
 func (v *Verifier) verifyClaims(payload []byte, requiredScopes []string) (Principal, error) {
 	var claims map[string]jsontext.Value
-	if json.Unmarshal(payload, &claims) != nil || stringValue(claims["iss"]) != v.issuer ||
-		claims["cnf"] != nil || !validAudience(claims["aud"], v.audience) || !validTime(claims, v.now(), v.skew) {
-		return Principal{}, ErrInvalidToken
+	if json.Unmarshal(payload, &claims) != nil {
+		return Principal{}, refused("format")
 	}
-	tenant := stringValue(claims[v.claims.tenant])
-	caller := v.claims.caller(claims)
-	if !ValidTenant(tenant) || !identifier(caller, maxIdentityBytes) {
-		return Principal{}, ErrInvalidToken
+	tenant, caller, now := stringValue(claims[v.claims.tenant]), v.claims.caller(claims), v.now()
+	switch {
+	case stringValue(claims["iss"]) != v.issuer:
+		return Principal{}, refused("issuer")
+	case claims["cnf"] != nil:
+		return Principal{}, refused("sender")
+	case !validAudience(claims["aud"], v.audience):
+		return Principal{}, refused("audience")
+	case expired(claims, now, v.skew):
+		return Principal{}, refused("expired")
+	case !validTime(claims, now, v.skew):
+		return Principal{}, refused("time")
+	case !ValidTenant(tenant):
+		return Principal{}, refused("tenant")
+	case !identifier(caller, maxIdentityBytes):
+		return Principal{}, refused("caller")
 	}
 	scopeList := stringValue(claims[v.claims.scope])
 	scopes := tokenScopes(claims[v.claims.scope])
 	if scopes == nil {
-		return Principal{}, ErrInvalidToken
+		return Principal{}, refused("scope")
 	}
 	for _, scope := range requiredScopes {
 		if _, allowed := scopes[scope]; !allowed {
@@ -211,6 +257,13 @@ func validAudience(raw jsontext.Value, audience string) bool {
 	}
 	_, matched := seen[audience]
 	return matched
+}
+
+// expired reports an expiry in the past. A missing or malformed one is not valid
+// either, but waiting for a new token would not help there.
+func expired(claims map[string]jsontext.Value, now time.Time, skew time.Duration) bool {
+	expiry, ok := numericDate(claims["exp"])
+	return ok && !now.Before(expiry.Add(skew))
 }
 
 func validTime(claims map[string]jsontext.Value, now time.Time, skew time.Duration) bool {

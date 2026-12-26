@@ -21,10 +21,11 @@ type mcpRequestKey struct{}
 
 // mcpRequest carries the operation that the gate authorized, for the access
 // log. It holds only protocol method and tool names from a fixed list, whether
-// the client speaks an earlier revision, and the reason of a 429.
+// the client speaks an earlier revision, the reason of a 429 and the check behind
+// a 401.
 type mcpRequest struct {
-	method, tool, reason string
-	earlier              bool
+	method, tool, reason, tokenCheck string
+	earlier                          bool
 }
 
 // mcpGate authenticates remote callers and admits their operations. It is
@@ -50,6 +51,7 @@ func (g *mcpGate) Authenticate(w http.ResponseWriter, r *http.Request) (*http.Re
 		return nil, false
 	}
 	if token == "" {
+		noteTokenCheck(r, "missing")
 		g.unauthorized(w, "")
 		return nil, false
 	}
@@ -61,12 +63,19 @@ func (g *mcpGate) Authenticate(w http.ResponseWriter, r *http.Request) (*http.Re
 			w.Header().Set("Retry-After", retryAfterSeconds(unavailable))
 			writeMCPJSON(w, http.StatusServiceUnavailable, keysUnavailable)
 		} else {
+			noteTokenCheck(r, failedTokenCheck(err))
 			g.unauthorized(w, "invalid_token")
 		}
 		return nil, false
 	}
 	w.Header().Del("Connection")
 	return r.WithContext(context.WithValue(r.Context(), mcpPrincipalKey{}, principal)), true
+}
+
+func noteTokenCheck(r *http.Request, check string) {
+	if request, ok := r.Context().Value(mcpRequestKey{}).(*mcpRequest); ok {
+		request.tokenCheck = check
+	}
 }
 
 // mcpCaller names the caller that Authenticate verified, without its identity.

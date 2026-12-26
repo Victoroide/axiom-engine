@@ -299,6 +299,9 @@ func mcpAccess(id, method, route string, status int, elapsed time.Duration, ip s
 	if info.reason != "" {
 		attrs = append(attrs, "reason", info.reason)
 	}
+	if info.tokenCheck != "" {
+		attrs = append(attrs, "token_check", info.tokenCheck)
+	}
 	if disconnected {
 		attrs = append(attrs, "client_disconnected", true)
 	}
