@@ -72,6 +72,14 @@ With Redis, `IDEMPOTENCY_MAX_ENTRIES` does not apply. A plan stays until `IDEMPO
 - Startup checks Redis for at most 3 seconds, a fixed limit. If an answer takes too long, the service asks again within that time. When the 3 seconds are over, or on any other failure, startup ends with exit code 1.
 - After startup the Redis client does not repeat a command. It tries to open a connection up to 5 times by default, 100 ms apart. The parameters `dialer_retries` and `dialer_retry_timeout` in `REDIS_URL` change the count and the pause.
 - Each connection attempt takes at most 1 second, and each read and each write at most 500 ms, also during the startup check. No setting changes these three limits. A request fails with HTTP 503 `service_unavailable` when a read or write exceeds its limit or no connection attempt succeeds.
+- In `REDIS_URL`, write special characters of the password percent-encoded, for example `@` as `%40`, `/` as `%2F`, `#` as `%23` and `:` as `%3A`.
+- `rediss://` connects with TLS. The certificate must name the host in `REDIS_URL`, and the service trusts [the same authorities](#connections-to-the-provider) as for a model provider, so an internal one needs `SSL_CERT_FILE`. The service has no client certificate, but Redis requires one by default: set `tls-auth-clients no` in Redis. If the port has no TLS, the start fails with `no answer in time`.
+- A Redis user of its own needs only the rights below, tested with Redis 7.4 and Valkey 9.2. Create it in `redis-cli` with a password of your own and name both in the URL, as in `rediss://axiom:change-me@redis.internal:6380`. Then save it with `ACL SAVE`, or with `CONFIG REWRITE` if Redis has no ACL file, because otherwise it is gone after a restart of Redis. The start checks only the connection. If a right is missing, requests get HTTP 503, and `storage.failed` has the `error_class` `permission`.
+
+  ```
+  ACL SETUSER axiom on >change-me resetchannels ~axiom:* +ping +hello +select +client|setinfo +eval +evalsha +time +del +expire +pexpire +hexists +hget +hmget +hset +zadd +zincrby +zrange +zrem +zscore
+  ```
+
 - With Redis, pending idempotency reservations are leased for `REQUEST_TIMEOUT + 3s`. In memory they last until the request ends.
 - Connection error logs omit credentials and URLs. While the client cannot open a connection, it reports this as `redis.client_failed`, at most one record every 30 seconds. [Log format](deployment.md#log-format)
 
@@ -117,7 +125,7 @@ The key of the selected provider may contain only visible ASCII characters (`0x2
 For every provider except `aws-bedrock`:
 
 - **Certificates:** the service trusts the certificate authorities of the system. To trust an internal one too, name its PEM file in `SSL_CERT_FILE`. On Linux, a file that cannot be read is ignored. On macOS, the file replaces the authorities of the system, so it must have every one that you need, and with a file that cannot be read each call fails with `reason` `tls`. The image has the public authorities. Another host needs its package of CA certificates. TLS 1.2 is the minimum.
-- **Proxies:** `HTTPS_PROXY` counts for `https://` addresses and `HTTP_PROXY` for `http://`. `ALL_PROXY` counts where the matching one is unset. `NO_PROXY` lists hosts without a proxy, and `localhost` and loopback addresses never use one. The names also work in lower case. The address of a proxy begins with `http://`, `https://` or `socks5://`.
+- **Proxies:** `HTTPS_PROXY` counts for `https://` addresses and `HTTP_PROXY` for `http://`. `ALL_PROXY` counts where the matching one is unset. `NO_PROXY` lists hosts without a proxy, and `localhost` and loopback addresses never use one. The names also work in lower case. The address of a proxy begins with `http://`, `https://` or `socks5://`. Write special characters of its password percent-encoded, for example `@` as `%40`. `HTTPS_PROXY` and `HTTP_PROXY` also count for the key set of `AXIOM_AUTH_JWKS_URL` and the receivers of traces, but `ALL_PROXY` does not. List an internal collector in `NO_PROXY`. Redis is never reached through a proxy.
 - **Redirects:** the service follows one only to the same host and port, or from `http://` to `https://` on the default ports, and only with status 307 or 308. The API key never goes to another server.
 - **Requests** use HTTP/1.1, open one connection each, and name the service as `User-Agent: axiom-engine/<version>`.
 
@@ -272,7 +280,7 @@ Set `AXIOM_AUTH_MODE=verified` to validate signed bearer access tokens before IP
 
 The HTTP API and `mcp-http` accept a token only if all of these are true. Neither the answer nor the log says which one failed.
 
-- **Header `typ`:** `at+jwt` or `application/at+jwt`. A token with `JWT` or without a type is refused.
+- **Header `typ`:** `at+jwt` or `application/at+jwt`. A token with `JWT` or without a type is refused. Some issuers need [a setting](deployment.md#settings-for-keycloak) for it, and some have none: Ory Hydra 26.2 always writes `JWT`, so it cannot be used.
 - **Header `kid`:** the ID of a [usable key](operations.md#http-authentication) in the key set, for the algorithm in `alg`.
 - **Header `alg`:** one of `AXIOM_AUTH_ALGORITHMS`.
 - **Other headers:** none of `jku`, `jwk`, `x5u`, `x5c`, `crit` and `b64`.
@@ -383,6 +391,7 @@ When `TRACING_ENABLED=true`, traces are exported over OTLP/HTTP protobuf to an e
 | `OTEL_TRACES_SAMPLER_ARG` | `1` | Ratio from 0 to 1 for `traceidratio` and `parentbased_traceidratio`. Without it, both samplers keep every trace, so `traceidratio` alone changes nothing. Other samplers ignore it. |
 
 - When neither endpoint variable is set, the exporter explicitly selects HTTP.
+- The exporter speaks only OTLP/HTTP. With `OTEL_EXPORTER_OTLP_PROTOCOL=http/json` it sends JSON, and with any other value, also `grpc`, protobuf. Use the HTTP port of the collector, usually 4318. With the gRPC port, usually 4317, every export fails with `tracing.export_failed`.
 - `OTEL_TRACES_SAMPLER` supports the standard sampler types: `always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off` and `parentbased_traceidratio`.
 - With tracing on, startup stops with an error that names the variable, but never repeats an endpoint, for:
   - another `OTEL_TRACES_SAMPLER`,
@@ -525,7 +534,7 @@ When `LLM_PROVIDER=aws-bedrock`, the AWS SDK for Go finds the credentials. The o
 2. **Profile:** the one that `AWS_PROFILE` selects in `~/.aws/credentials` and `~/.aws/config`. It can have keys, a role with a `source_profile` or `credential_source`, IAM Identity Center (SSO), a web identity, or a `credential_process`. A process gets no input, and what it writes to its error output is dropped. The service can renew an SSO session only if it can write to `~/.aws/sso/cache`.
 3. **Web identity token:** `AWS_WEB_IDENTITY_TOKEN_FILE` and `AWS_ROLE_ARN`, as IAM Roles for Service Accounts on EKS sets them.
 4. **Container:** `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI` or `AWS_CONTAINER_CREDENTIALS_FULL_URI`, as ECS and EKS Pod Identity set them.
-5. **EC2 instance profile,** only with IMDSv2.
+5. **EC2 instance profile,** only with IMDSv2. If the service runs in a container on the instance, set the hop limit of the instance metadata (`HttpPutResponseHopLimit`) to 2. With 1, the answer does not reach the container, and each plan fails with the `reason` `credentials`, after about 4 seconds, or 7 if no region is set.
 
 An expired token gives `status` 403. Renew the credentials at their source. The service reads them again after up to a minute.
 
