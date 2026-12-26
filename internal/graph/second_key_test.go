@@ -139,7 +139,7 @@ func TestJoinerDoesNotSeparateNames(t *testing.T) {
 
 // The end sign of an Arabic verse is a format character that readers see.
 func TestVisibleFormatCharacter(t *testing.T) {
-	if err := checkRune('\u06dd'); err == nil || err.Error() != "contains a format character" {
+	if err := checkRune([]rune{'\u06dd'}, 0); err == nil || err.Error() != "contains a format character" {
 		t.Errorf("error = %v", err)
 	}
 }

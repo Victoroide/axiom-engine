@@ -373,7 +373,7 @@ func validNodeName(name string) error {
 		if joinerFits(runes, i) {
 			continue
 		}
-		if err := checkRune(r); err != nil {
+		if err := checkRune(runes, i); err != nil {
 			return err
 		}
 	}
@@ -394,9 +394,28 @@ func joinerFits(name []rune, i int) bool {
 	return name[i] == '\u200d' && unicode.IsMark(name[i-1])
 }
 
-// checkRune refuses characters that a reader cannot see, and those of invalid UTF-8.
-func checkRune(r rune) error {
+// selectorFits reports whether Unicode has a variation selector for the character before
+// it: emoji and symbols, digits as in keycaps, Chinese characters, full-width punctuation,
+// and the scripts that have variants. Anywhere else, and after another selector, it
+// changes nothing that a reader could see.
+func selectorFits(before rune) bool {
+	return unicode.In(before, unicode.Han, unicode.S, unicode.Mongolian, unicode.Myanmar, unicode.Phags_Pa, unicode.Manichaean, unicode.Egyptian_Hieroglyphs) ||
+		before >= '0' && before <= '9' || before >= '𝒜' && before <= '𝓏' ||
+		strings.ContainsRune("#*‼⁉〰〽ℹ‘’“”、。！，．：；？０ℬℰℱℋℐℒℳℛ", before)
+}
+
+// checkRune refuses the character at i if a reader cannot see it, and those of invalid
+// UTF-8. Its error can name the character, but never repeats the text.
+func checkRune(text []rune, i int) error {
+	r, before := text[i], rune(-1)
+	if head := text[:i]; len(head) > 0 {
+		before = head[len(head)-1]
+	}
 	switch {
+	case r == '\u2028', r == '\u2029': // Browsers and editors start a new line here.
+		return fmt.Errorf("contains a line or paragraph separator")
+	case unicode.Is(unicode.Variation_Selector, r) && !selectorFits(before), unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r):
+		return fmt.Errorf("contains the invisible character U+%04X as character %d, which must be deleted", r, i+1)
 	case unicode.Is(unicode.Cc, r):
 		return fmt.Errorf("contains a control character")
 	case unicode.Is(unicode.Prepended_Concatenation_Mark, r):

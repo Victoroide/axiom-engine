@@ -23,7 +23,7 @@ import (
 func chain(t *testing.T, n int) *graph.InMemoryGraph {
 	t.Helper()
 	tuples := make([]domain.GraphTuple, n-1)
-	name := func(i int) string { return fmt.Sprintf("Topic %05d <\"é\" & \\ \u2028>", i) }
+	name := func(i int) string { return fmt.Sprintf("Topic %05d <\"é\" & \\>", i) }
 	for i := range tuples {
 		tuples[i] = domain.GraphTuple{Subject: name(i), Relation: "depends_on", Object: name(i + 1)}
 	}

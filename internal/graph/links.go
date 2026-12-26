@@ -117,18 +117,52 @@ func cleanExplanation(text *string) error {
 	if n := utf8.RuneCountInString(*text); n > domain.MaxExplanationRunes {
 		return fmt.Errorf("explanation has %d characters, at most %d are allowed", n, domain.MaxExplanationRunes)
 	}
-	for _, r := range *text {
-		switch r {
+	runes := []rune(*text)
+	for i := 0; i < len(runes); i++ {
+		switch runes[i] {
 		case '\u200c', '\u200d': // Persian, Indic scripts and joined emoji need the two joiners.
+			if !repeatsJoiner(runes[:i+1]) {
+				continue
+			}
+		case '🏴':
+			i += tagsOfFlag(runes[i+1:])
 			continue
-		case '\u2028', '\u2029': // Browsers and editors start a new line here.
-			return fmt.Errorf("explanation contains a line or paragraph separator")
 		}
-		if err := checkRune(r); err != nil {
+		if err := checkRune(runes, i); err != nil {
 			return fmt.Errorf("explanation %w", err)
 		}
 	}
 	return nil
+}
+
+// repeatsJoiner reports whether the joiner at the end of the text follows others and does
+// nothing more than they do. Only Arabic has a row of them, which keeps two letters joined
+// without a ligature.
+func repeatsJoiner(text []rune) bool {
+	first := len(text) - 1
+	for first > 0 && (text[first-1] == '\u200c' || text[first-1] == '\u200d') {
+		first--
+	}
+	row := string(text[first:])
+	return len(text)-first > 1 && row != "\u200d\u200c" && row != "\u200d\u200c\u200d"
+}
+
+// flagTags are the invisible characters that make a black flag the one of England,
+// Scotland or Wales. Unicode's list of emoji has no other flags with such characters.
+var flagTags = []string{
+	"\U000e0067\U000e0062\U000e0065\U000e006e\U000e0067\U000e007f",
+	"\U000e0067\U000e0062\U000e0073\U000e0063\U000e0074\U000e007f",
+	"\U000e0067\U000e0062\U000e0077\U000e006c\U000e0073\U000e007f",
+}
+
+// tagsOfFlag counts the characters at the start of the text after a black flag that
+// belong to the flag.
+func tagsOfFlag(after []rune) int {
+	const length = 6
+	if len(after) >= length && slices.Contains(flagTags, string(after[:length])) {
+		return length
+	}
+	return 0
 }
 
 // cleanLink checks the title and the url of an approved link and brings them
@@ -144,8 +178,9 @@ func cleanLink(link *domain.Resource) error {
 	}
 	link.URL = strings.TrimSpace(link.URL)
 	for _, field := range []struct{ name, value string }{{"title", link.Title}, {"url", link.URL}} {
-		for _, r := range field.value {
-			if err := checkRune(r); err != nil {
+		runes := []rune(field.value)
+		for i := range runes {
+			if err := checkRune(runes, i); err != nil {
 				return fmt.Errorf("%s %w", field.name, err)
 			}
 		}
