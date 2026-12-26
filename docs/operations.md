@@ -40,7 +40,7 @@ Each process has one in-memory circuit breaker (`gobreaker`) for its configured 
 | `token_limit` | Number of prerequisites of the topic, and `LLM_MAX_OUTPUT_TOKENS`, which also covers the reasoning of a model that reasons. Lower [`LLM_REASONING_EFFORT`](configuration.md#reasoning-effort), or raise `LLM_TIMEOUT` and `REQUEST_TIMEOUT` with the limit |
 | `unfinished_reply` | The provider ended the reply before it was complete: check its content filter or guardrail against the topic names, then the context window of the model. With `openai` and `LLM_BASE_URL`, also whether the server ends a complete reply with `stop` |
 | `unreadable_reply` | The model: its reply was not the requested JSON. A reply that a filter ended before its first text can look the same |
-| `deadline` | `LLM_TIMEOUT`, the load of the model server, and whether the model reasons before it answers, which [`LLM_REASONING_EFFORT`](configuration.md#reasoning-effort) sets |
+| `deadline` | With a `duration_ms` below `LLM_TIMEOUT`, `REQUEST_TIMEOUT` ended the call: raise it, or send fewer topics in one plan. Otherwise `LLM_TIMEOUT`, the load of the model server, and whether the model reasons before it answers, which [`LLM_REASONING_EFFORT`](configuration.md#reasoning-effort) sets |
 | `error` | `LLM_BASE_URL`: the answer was not one of a model API |
 
 2. Check provider service status (for Bedrock, in `AWS_REGION`) and verify outbound network egress and DNS resolution.

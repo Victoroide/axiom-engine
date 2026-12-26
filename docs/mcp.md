@@ -29,7 +29,7 @@ The server implements a bounded shutdown lifecycle over standard I/O:
 - On receipt of a first `SIGINT`, `SIGTERM` or, without curriculum reloads, `SIGHUP`, the default behavior of `SIGINT` and `SIGTERM` is restored, new tool calls are rejected (`service_unavailable`, `"server shutting down"`), and in-flight calls drain within `SHUTDOWN_TIMEOUT` (logging `server.shutdown_started`).
 - A drain that completes within the budget closes the transport, logs `server.shutdown_completed` and exits 0.
 - When the budget expires, remaining tool work is canceled, pending output is abandoned, and the process logs `server.failed` with `"shutdown: context deadline exceeded"` and exits 1, as the HTTP server does. A client that stopped reading may see an incomplete final frame.
-- Stdin `EOF` exits 0 at once and without a log record, also during a drain. A call that is still running is canceled.
+- Stdin `EOF` exits 0 at once and without a log record, also during a drain. A call that is still running is canceled. Keep stdin open until every reply has arrived: requests from a pipe that ends at once, such as one from `printf`, get none.
 - A second `SIGINT` or `SIGTERM` terminates immediately. A later `SIGHUP` is ignored.
 
 ### Remote endpoint
@@ -447,10 +447,11 @@ The image's default command exposes only the HTTP API port. To run the remote en
    - `AXIOM_AUTH_MODE`, `AXIOM_AUTH_ISSUER`, `AXIOM_AUTH_AUDIENCE`, `AXIOM_AUTH_JWKS_URL`, `AXIOM_TENANT_QUOTA_ENABLED` and `REDIS_URL`, as in the example under [Remote endpoint](#remote-endpoint). `localhost` in `REDIS_URL` would be the container itself, so name a host that the network `axiom` can reach.
    - The settings of your [model provider](configuration.md#model-provider-settings), which only `generate_study_plan` uses.
 
-3. On Linux, let the container read the key. Its process has the user and group ID 65532, and these commands give access to that group but not to everybody. The group must also be able to enter the directory:
+3. On Linux, let the container read the key. Its process has the user and group ID 65532, and these commands give that group, but not everybody, access to the directory and to the key:
 
    ```sh
-   sudo chown root:65532 /etc/axiom/tls.key
+   sudo chown root:65532 /etc/axiom /etc/axiom/tls.key
+   sudo chmod 750 /etc/axiom
    sudo chmod 640 /etc/axiom/tls.key
    ```
 
