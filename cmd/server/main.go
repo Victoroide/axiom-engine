@@ -103,7 +103,7 @@ func runHTTP(args []string, stdout io.Writer) (err error) {
 	}
 	level.Set(cfg.LogLevel)
 	if len(args) > 0 {
-		return server.Healthcheck(context.Background(), cfg.Port)
+		return server.Healthcheck(context.Background(), cfg.HealthcheckAddress())
 	}
 	traces, err := prepareTracing(cfg, logger)
 	if err != nil {
@@ -145,7 +145,7 @@ func runHTTP(args []string, stdout io.Writer) (err error) {
 		case <-ctx.Done():
 		}
 	}()
-	return server.Run(ctx, app, ":"+cfg.Port, cfg.ShutdownTimeout)
+	return server.Run(ctx, app, cfg.ListenAddress(), cfg.ShutdownTimeout)
 }
 
 // startupCommand is the command that writes the startup record.

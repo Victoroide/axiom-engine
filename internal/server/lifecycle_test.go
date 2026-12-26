@@ -150,24 +150,24 @@ func TestHealthcheck(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			err = Healthcheck(context.Background(), u.Port())
+			err = Healthcheck(context.Background(), u.Host)
 			if (err == nil) != (status == 200) {
 				t.Fatalf("status=%d error=%v", status, err)
 			}
 		})
 	}
-	if err := Healthcheck(context.Background(), "not a port"); err == nil {
+	if err := Healthcheck(context.Background(), "not an address"); err == nil {
 		t.Fatal("invalid URL accepted")
 	}
 	ln, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
 	}
-	port := strings.Split(ln.Addr().String(), ":")[1]
+	address := ln.Addr().String()
 	if err := ln.Close(); err != nil {
 		t.Fatal(err)
 	}
-	if err := Healthcheck(context.Background(), port); err == nil {
+	if err := Healthcheck(context.Background(), address); err == nil {
 		t.Fatal("unreachable server accepted")
 	}
 }
@@ -256,7 +256,7 @@ func TestHealthcheckProbesLivez(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	probeErr := Healthcheck(t.Context(), port)
+	probeErr := Healthcheck(t.Context(), net.JoinHostPort("127.0.0.1", port))
 	cancel()
 	if err := <-done; err != nil {
 		t.Fatal(err)

@@ -20,6 +20,8 @@ type composeServiceSpec struct {
 	CapDrop     []string `yaml:"cap_drop"`
 	SecurityOpt []string `yaml:"security_opt"`
 
+	Environment map[string]string `yaml:"environment"`
+
 	StopGracePeriod string        `yaml:"stop_grace_period"`
 	HealthCheck     composeHealth `yaml:"healthcheck"`
 }
@@ -65,6 +67,14 @@ func TestComposePublishesOnlyOnLoopback(t *testing.T) {
 		if !strings.HasPrefix(port, "127.0.0.1:") {
 			t.Errorf("published port %q is not bound to 127.0.0.1", port)
 		}
+	}
+}
+
+// With an address from .env, the published port would not answer although the
+// health check inside the container passes.
+func TestComposeListensOnEveryAddress(t *testing.T) {
+	if value, ok := loadCompose(t).Environment["HTTP_BIND_ADDR"]; !ok || value != "" {
+		t.Errorf("HTTP_BIND_ADDR = %q, set = %t, want it set to the empty string", value, ok)
 	}
 }
 

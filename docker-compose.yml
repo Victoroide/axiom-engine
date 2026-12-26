@@ -10,6 +10,7 @@ services:
         required: false
     environment:
       PORT: "8080"
+      HTTP_BIND_ADDR: ""
     extra_hosts:
       - "host.docker.internal:host-gateway"
     read_only: true
