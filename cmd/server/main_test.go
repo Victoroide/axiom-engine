@@ -14,6 +14,7 @@ import (
 	"os"
 	"os/exec"
 	"slices"
+	"strconv"
 	"strings"
 	"sync/atomic"
 	"syscall"
@@ -342,6 +343,7 @@ func TestStartupRecordOmitsSecrets(t *testing.T) {
 		{name: "rotation", auth: "token+previous", graphSource: "file", previous: true},
 		{name: "disabled", auth: "disabled", graphSource: "embedded", disabled: true, previous: true},
 		{name: "verified", auth: "verified", graphSource: "embedded"},
+		{name: "verified with untyped tokens", auth: "verified+untyped", graphSource: "embedded"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			cfg := config.Config{
@@ -359,10 +361,11 @@ func TestStartupRecordOmitsSecrets(t *testing.T) {
 				cfg.InternalTokenPrevious = "previous-secret-0123456789abcdef-0123456789"
 			}
 			const issuer = "https://configured-issuer.example"
-			if tc.auth == "verified" {
+			if strings.HasPrefix(tc.auth, "verified") {
 				env := map[string]string{
 					"AXIOM_AUTH_MODE": "verified", "AXIOM_AUTH_ISSUER": issuer,
 					"AXIOM_AUTH_AUDIENCE": "https://verified-api.example", "AXIOM_AUTH_JWKS_URL": issuer + "/keys",
+					"AXIOM_AUTH_ALLOW_UNTYPED_TOKENS": strconv.FormatBool(tc.auth == "verified+untyped"),
 				}
 				verified, err := config.Load(func(key string) string { return env[key] })
 				if err != nil {

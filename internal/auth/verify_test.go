@@ -244,11 +244,11 @@ func TestVerifySignedAccessToken(t *testing.T) {
 		{name: "empty scope and an unnamed scope", change: setClaim("scope", ""), scopes: []string{""}, want: ErrInsufficientScope},
 		{name: "null scope", change: setClaim("scope", nil), want: ErrInvalidToken},
 		{name: "blank scope", change: setClaim("scope", " "), want: ErrInvalidToken},
-		{name: "empty scope array", change: setClaim("scope", []string{}), want: ErrInvalidToken},
+		{name: "empty scope array", change: setClaim("scope", []string{})},
 		{name: "missing required scope", scopes: []string{"plan:read", "graph:write"}, want: ErrInsufficientScope},
 		{name: "scope case mismatch", scopes: []string{"Plan:read"}, want: ErrInsufficientScope},
 		{name: "duplicate scope", change: setClaim("scope", "plan:read plan:read"), want: ErrInvalidToken},
-		{name: "scope array", change: setClaim("scope", []string{"plan:read"}), want: ErrInvalidToken},
+		{name: "scope array", change: setClaim("scope", []string{"plan:read"}), scopes: []string{"plan:read"}},
 		{name: "invalid scope separator", change: setClaim("scope", "plan:read\tgraph:read"), want: ErrInvalidToken},
 		{name: "oversized token", change: setClaim("padding", strings.Repeat("x", 8192)), want: ErrInvalidToken},
 	}

@@ -610,7 +610,7 @@ When the service starts successfully, it emits `server.started` and `server.list
 1. `server.started`: reports operational settings and graph metadata while omitting sensitive tokens and secret material. The last two bullets name the fields that the MCP commands ignore and leave out. Fields include:
    - `version`: version of this build, such as `v0.17.1`. A build from an untagged commit shows the commit in it, and a build without version data, such as the image that Docker Compose builds from the source, shows `dev`. An image build takes the version from its build argument `VERSION`. `axiom-server version` prints the same value, and MCP clients see it as the server version. Every command that writes the record has it.
    - `port`: HTTP listener port string.
-   - `auth`: authentication configuration (`token`, `token+previous`, `verified` or `disabled`).
+   - `auth`: authentication configuration (`token`, `token+previous`, `verified`, `verified+untyped` with [tokens without a type](configuration.md#tokens-without-a-type), or `disabled`).
    - `llm_provider`: configured reasoning model provider (`aws-bedrock`, `openai`, `anthropic`, `google-ai`, `ollama`, or `openai-generic`).
    - `llm_model`: configured model identifier string.
    - `swagger_enabled`: boolean indicating whether Swagger documentation routes are active.
@@ -634,7 +634,7 @@ When the service starts successfully, it emits `server.started` and `server.list
    - `approved_explanations`: count of topics with an [approved explanation](knowledge-graph.md#approved-explanations) in the curriculum.
    - `aws_region_source`: with explicit region validation enabled, `AWS_REGION`. In default Bedrock mode, `AWS_REGION`, `AWS_DEFAULT_REGION`, `profile:<name>` or `""` from static inspection. Empty for other providers.
    - `axiom-server mcp` leaves out `port`, `auth`, `swagger_enabled`, `metrics_enabled`, `rate_limit_max`, `rate_limit_window`, `shutdown_drain_delay`, `cors_origins_count` and `trusted_proxies_count`.
-   - `axiom-server mcp-http` leaves out `port`, `swagger_enabled`, `shutdown_drain_delay` and `cors_origins_count`. There `auth` is always `verified`, and `metrics_enabled` is `true` only when `MCP_METRICS_ADDR` serves metrics. The record holds no address, host or key. After this record it writes `mcp.listening` instead of `server.listening`.
+   - `axiom-server mcp-http` leaves out `port`, `swagger_enabled`, `shutdown_drain_delay` and `cors_origins_count`. There `auth` is always `verified` or `verified+untyped`, and `metrics_enabled` is `true` only when `MCP_METRICS_ADDR` serves metrics. The record holds no address, host or key. After this record it writes `mcp.listening` instead of `server.listening`.
 
 ```json
 {"level":"INFO","msg":"server.started","version":"v0.17.1","port":"8080","auth":"token","llm_provider":"aws-bedrock","llm_model":"amazon.nova-micro-v1:0","swagger_enabled":true,"metrics_enabled":false,"rate_limit_max":50,"rate_limit_window":"1m0s","request_timeout":"55s","llm_timeout":"45s","llm_queue_timeout":"2s","shutdown_timeout":"1m0s","shutdown_drain_delay":"0s","llm_max_concurrency":16,"llm_max_output_tokens":4096,"llm_reasoning_effort":"default","max_failed_topics":10,"cors_origins_count":0,"trusted_proxies_count":0,"graph_source":"embedded","graph_tuples":20,"approved_links":0,"approved_explanations":0,"aws_region_source":"AWS_REGION"}
@@ -825,6 +825,37 @@ Tested with Keycloak 26.8. The issuer is `https://<host>/realms/<realm>`, and th
 Leave `AXIOM_AUTH_CLIENT_ID_CLAIM` unset. The `sub` of a client is the ID of its service account and not its client ID, so with `azp` as the claim every token is refused.
 
 To rotate the key, add a key provider to the realm with **Active** turned off and a **Priority** above that of the old one. This publishes the key. Turn **Active** on after the wait that [key rotation](#verified-access-tokens) needs. If the provider is active at once, new tokens can be refused for up to 30 seconds.
+
+#### Settings for Ory Hydra
+
+Tested with Ory Hydra 26.2. It writes the type `JWT` into every token, so the service needs `AXIOM_AUTH_ALLOW_UNTYPED_TOKENS=true`. First read [what this setting asks of you](configuration.md#tokens-without-a-type).
+
+1. **Token form:** set `strategies.access_token` to `jwt`.
+2. **Audience:** allow the value of `AXIOM_AUTH_AUDIENCE` at the client, or `MCP_PUBLIC_URL` for a client of `mcp-http`. The client also names it in each token request.
+3. **Tenant:** list `tenant_id` in `allowed_top_level_claims`, and let the token hook add the claim.
+4. **Scopes:** set `AXIOM_AUTH_SCOPE_CLAIM=scp` for the service.
+
+#### Settings for Microsoft Entra ID
+
+These settings follow the documentation of Entra ID and are not tried. They work for the HTTP API only: the audience is always a client ID, and `mcp-http` needs its URL there. Entra ID writes the type `JWT`, so the service needs `AXIOM_AUTH_ALLOW_UNTYPED_TOKENS=true`. First read [what this setting asks of you](configuration.md#tokens-without-a-type).
+
+1. **Token version:** set `requestedAccessTokenVersion` to 2 in the registration of the service.
+2. **Issuer and key set:** take both from the v2.0 configuration of your directory. One service accepts one directory.
+3. **Audience:** `AXIOM_AUTH_AUDIENCE` is the client ID of the service.
+4. **Tenant:** set `AXIOM_AUTH_TENANT_CLAIM=tid`. For the token of a person, the client also requests `profile`.
+5. **Scopes:** for programs, create the app roles `graph:read` and `plan:generate` and set `AXIOM_AUTH_SCOPE_CLAIM=roles`. For people, create scopes with these names and set `AXIOM_AUTH_SCOPE_CLAIM=scp`.
+
+#### Settings for Okta
+
+These settings follow the documentation of Okta and are not tried. Okta writes no type, so the service needs `AXIOM_AUTH_ALLOW_UNTYPED_TOKENS=true`. First read [what this setting asks of you](configuration.md#tokens-without-a-type).
+
+1. **Audience:** create a custom authorization server with the value of `AXIOM_AUTH_AUDIENCE`, or `MCP_PUBLIC_URL` for `mcp-http`.
+2. **Tenant:** add a claim `tenant_id` to its access tokens.
+3. **Scopes:** add the scopes `graph:read` and `plan:generate`, and set `AXIOM_AUTH_SCOPE_CLAIM=scp` for the service.
+
+#### Amazon Cognito
+
+By the documentation of Cognito, its tokens for programs have no `aud`, so the service refuses them.
 
 ### Remote MCP endpoint
 

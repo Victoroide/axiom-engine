@@ -173,6 +173,8 @@ func logStartup(logger *slog.Logger, cfg config.Config, g *graph.InMemoryGraph, 
 	switch {
 	case cfg.AuthDisabled:
 		auth = "disabled"
+	case cfg.VerifiedAuth != nil && cfg.VerifiedAuth.AllowsUntyped():
+		auth = "verified+untyped"
 	case cfg.VerifiedAuth != nil:
 		auth = "verified"
 	case cfg.InternalTokenPrevious != "":

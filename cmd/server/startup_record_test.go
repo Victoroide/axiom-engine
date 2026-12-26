@@ -177,6 +177,10 @@ func TestMCPHTTPStartupRecordHasOnlyItsSettings(t *testing.T) {
 	if started["auth"] != "verified" || started["metrics_enabled"] != false || started["aws_region_source"] != "" {
 		t.Fatalf("record = %v", started)
 	}
+	untyped, raw := remoteStartupRecords(t, map[string]string{"AXIOM_AUTH_ALLOW_UNTYPED_TOKENS": "true"})
+	if started := findRecord(untyped, "server.started"); started == nil || started["auth"] != "verified+untyped" {
+		t.Fatalf("no server.started with verified+untyped in %s", raw)
+	}
 	unresolved := findRecord(records, "llm.region.unresolved")
 	if unresolved == nil || unresolved["level"] != "WARN" {
 		t.Fatalf("no llm.region.unresolved warning in %s", raw)

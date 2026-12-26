@@ -17,6 +17,7 @@ var verifiedAuthSettings = [...]string{
 	"AXIOM_AUTH_SCOPE_CLAIM",
 	"AXIOM_AUTH_CLIENT_ID_CLAIM",
 	"AXIOM_AUTH_REGISTERED_CLIENTS",
+	"AXIOM_AUTH_ALLOW_UNTYPED_TOKENS",
 }
 
 func loadHTTPAuth(getenv func(string) string, c *Config) error {
@@ -105,6 +106,9 @@ func loadVerifiedAuth(getenv func(string) string, c *Config) error {
 	}
 	if len(settings.Algorithms) == 0 {
 		settings.Algorithms = []string{"RS256"}
+	}
+	if err := setBool(getenv, "AXIOM_AUTH_ALLOW_UNTYPED_TOKENS", &settings.AllowUntyped); err != nil {
+		return err
 	}
 	verifier, err := auth.New(settings)
 	if err != nil {

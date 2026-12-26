@@ -13,6 +13,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - The access records `http.access` and `mcp.access` have the new field `token_check` when an access token is refused with 401. It names the check that failed, for example `type`, `audience`, `tenant` or `expired`. Until now, nothing in the log told why. The answer to the caller stays the same. See [Access token requirements](docs/configuration.md#access-token-requirements).
+- With the new setting `AXIOM_AUTH_ALLOW_UNTYPED_TOKENS=true`, the HTTP API and `mcp-http` also accept access tokens with the type `JWT` or without a type, as Ory Hydra, Okta and Microsoft Entra ID write them. `server.started` then shows `auth` as `verified+untyped`. The setting is off by default. Before you turn it on, read [Tokens without a type](docs/configuration.md#tokens-without-a-type).
+- The scope claim may also be a list of strings. This needs no setting. Until now, such a token got 401.
 
 ### Changed
 

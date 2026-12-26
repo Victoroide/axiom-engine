@@ -191,11 +191,11 @@ AxiomEngine sends requests to Bedrock with the AWS SDK for Go, which looks for c
 
 ## HTTP authentication
 
-Use the startup record's `auth` field to confirm the HTTP mode. Shared mode reports `token` or `token+previous`. Verified mode reports `verified`. [Shared-token rotation](deployment.md#token-rotation) · [Verified access tokens](deployment.md#verified-access-tokens)
+Use the startup record's `auth` field to confirm the HTTP mode. Shared mode reports `token` or `token+previous`. Verified mode reports `verified`, or `verified+untyped` if it accepts [tokens without a type](configuration.md#tokens-without-a-type). [Shared-token rotation](deployment.md#token-rotation) · [Verified access tokens](deployment.md#verified-access-tokens)
 
 For a verified HTTP 401, read `token_check` in the access record. It names the first of the [access token requirements](configuration.md#access-token-requirements) that the token does not meet, so correct one, try again and read the next one:
 - `missing`: confirm that the client sends one `Authorization: Bearer` header and no `X-Internal-Token`, and that no proxy removes it.
-- `type`: let the issuer write `at+jwt`.
+- `type`: let the issuer write `at+jwt`. If it cannot, see [Tokens without a type](configuration.md#tokens-without-a-type).
 - `key`: if the issuer published the signing key recently, look for `auth.key_refresh_failed` too, because a failed refresh can leave the cached set without that key.
 - `expired` or `time` with a new token: compare the clocks of the service and the issuer.
 
