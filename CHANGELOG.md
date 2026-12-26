@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Added
 
 - `HTTP_BIND_ADDR` sets the address on which the HTTP API listens: one IPv4 or IPv6 address without a port, such as `127.0.0.1`, `::1` or `10.0.0.5`. Empty or unset listens on every address, as before. `0.0.0.0` listens on every IPv4 address and on no IPv6 address. Any other form stops the start with a message. `axiom-server healthcheck` asks at the same address. `mcp-http`, `mcp` and Compose ignore the setting; leave it empty in the image. See [Address of the HTTP API](docs/deployment.md#address-of-the-http-api).
+- The deployment guide has a complete example for Kubernetes, with measured values for `SHUTDOWN_DRAIN_DELAY` and `terminationGracePeriodSeconds`. See [Kubernetes](docs/deployment.md#kubernetes).
 
 ## [0.15.1] - 2026-12-26
 
