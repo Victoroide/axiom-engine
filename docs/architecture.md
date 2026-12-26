@@ -268,12 +268,12 @@ Every other failure ends the plan as before: a reply without text or stopped by 
 
 The adapter classifies each upstream model failure into a typed sentinel error. `internal/llm/client.go` uses the HTTP status and the type of the error, and its errors never contain text of the provider or an address. For Amazon Bedrock, `internal/llm/bedrock.go` does the same with the errors of the AWS SDK and adds the name of the exception. `internal/service/errors.go` defines the sentinels, and each wraps `service.ErrUpstream`:
 
-- `service.ErrThrottled`: upstream rate limiting or capacity exhaustion (HTTP status code 429, `ThrottlingException` or `ModelNotReadyException`).
-- `service.ErrUpstreamUnavailable`: HTTP 408 and 5xx, connections that fail or break off before the answer is complete, certificates that cannot be verified, missing AWS credentials, and timeouts.
-- `service.ErrUpstreamRejected`: upstream client-side rejections other than throttling. They include provider HTTP 401 authentication rejections, HTTP 403 access denials, and SDK exceptions such as `AccessDeniedException`, `ValidationException` or `ServiceQuotaExceededException`. The breaker excludes these outcomes.
+- `service.ErrThrottled`: upstream rate limiting or capacity exhaustion (HTTP status code 429, `ThrottlingException` or `ModelNotReadyException`), also from a proxy that refuses to open the connection.
+- `service.ErrUpstreamUnavailable`: HTTP 408 and 5xx, also from a proxy that refuses to open the connection, connections that fail or break off before the answer is complete, certificates that cannot be verified, missing AWS credentials, and timeouts.
+- `service.ErrUpstreamRejected`: upstream client-side rejections other than throttling. They include provider HTTP 401 authentication rejections, HTTP 403 access denials, and SDK exceptions such as `AccessDeniedException`, `ValidationException` or `ServiceQuotaExceededException`. A proxy that refuses to open the connection with any other status is one too, and Bedrock does not repeat that request. The breaker excludes these outcomes.
 - `service.ErrInvalidOutput`: unusable output, including malformed 2xx payloads, Anthropic responses without text, parsing errors, replies that did not end normally, for example at the token limit or by a content filter, and missing study items for requested topics.
 
-Classified errors return `*service.UpstreamError`, which wraps the class sentinel and the original error for `errors.Is` while carrying safe log fields (`Reason`, `Exception`, or `Status`). Unrecognized provider failures use the generic upstream error envelope and the `error` trace outcome.
+Classified errors return `*service.UpstreamError`, which wraps the class sentinel and the original error for `errors.Is` while carrying safe log fields (`Reason`, `Exception`, or `Status`). For a proxy that refuses to open the connection to an `https://` address, `internal/llm` keeps its status through `Transport.OnProxyConnectResponse`, because `net/http` alone returns only the text that the proxy wrote after it. The error has the reason `proxy` and that status, and nothing else of the answer. `http://` addresses and SOCKS proxies are not covered. Unrecognized provider failures use the generic upstream error envelope and the `error` trace outcome.
 
 
 #### HTTP Status Mapping
