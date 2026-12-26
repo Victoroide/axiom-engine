@@ -32,12 +32,13 @@ type Redis struct {
 	client     redis.UniversalClient
 	ttl        time.Duration
 	pendingTTL time.Duration
+	dropping   chan struct{} // Holds one value while a request drops.
 }
 
 // NewRedis constructs response storage on an existing Redis client.
 // Successful responses use ttl; pendingTTL bounds abandoned reservations.
 func NewRedis(client redis.UniversalClient, ttl, pendingTTL time.Duration) *Redis {
-	return &Redis{maxBytes: maxRedisBytes, client: client, ttl: ttl, pendingTTL: pendingTTL}
+	return &Redis{maxBytes: maxRedisBytes, dropping: make(chan struct{}, 1), client: client, ttl: ttl, pendingTTL: pendingTTL}
 }
 
 func redisKey(key string) string {
@@ -110,8 +111,19 @@ func (s *Redis) Complete(ctx context.Context, key, token string, response Respon
 	}
 	// The response is stored, so its caller gets it even if the old ones cannot be dropped
 	// now. They stay counted then, and the next response drops them.
-	for s.drop(ctx, named) {
-		named = s.count(ctx, s.client, "")
+	if oldest, err := named.StringSlice(); err != nil || len(oldest) == 0 {
+		return nil
+	}
+	// One request of this replica at a time drops, because all of them would name the same
+	// responses. The others wait, so that no more responses arrive than can be dropped, and
+	// then count again.
+	select {
+	case s.dropping <- struct{}{}:
+	case <-ctx.Done():
+		return nil
+	}
+	defer func() { <-s.dropping }()
+	for s.drop(ctx, s.count(ctx, s.client, "")) {
 	}
 	return nil
 }

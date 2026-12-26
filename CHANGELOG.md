@@ -22,6 +22,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - With `PRESERVE_DISPLAY_JOINS=true`, the flags of England, Scotland and Wales stay whole in texts of the model. Before, they became black flags.
+- With Redis, storing several large plans at the same time takes less time when the [limit for stored plans](docs/configuration.md#rate-limit-replay-and-storage-settings) is reached. Each replica now drops an old plan once, and not once for each request. In a test with one replica, 16 plans of 594 KB at once and 167,000 small ones stored, the median time went from 1.9 to 0.1 seconds. The test had no time limit; the service waits at most one second.
 
 ## [0.16.1] - 2026-12-26
 
