@@ -110,7 +110,6 @@ Client rendering duty: The service filters unsafe URL schemes and removes contro
 
 - `LLM_TIMEOUT` bounds the wait for an individual planner result and must fit within `REQUEST_TIMEOUT`. After dispatch, the planner keeps its process-local concurrency permit until it returns or unwinds after a panic, even after cancellation or a deadline ends the wait. See [Queue Saturation](docs/operations.md#queue-saturation).
 - The service recovers a panic in a running planner call and continues serving. The record `planner.panic` omits the recovered value and contains no stack frames. See [Planner Panics](docs/operations.md#planner-panics).
-- A native BAML library initialization panic aborts startup before either transport is available. See [Native Library Failures](docs/operations.md#native-library-failures).
 
 ### Known limitations
 

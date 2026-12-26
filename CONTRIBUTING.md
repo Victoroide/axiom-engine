@@ -5,7 +5,7 @@ Read [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) before participating. Report secur
 ## Prerequisites
 
 - Go 1.27.5, matching `go.mod`.
-- A C compiler toolchain (such as `gcc` or `clang`) with CGO enabled, required for BAML native CFFI bindings.
+- A C compiler (such as `gcc` or `clang`) for the race detector in `make test`.
 - Docker for container builds and local verification.
 - Google Chrome or Chromium for browser end-to-end tests.
 - ShellCheck for `make lint`, `jq` for `make lint` and `make test`, and `python3` for `make container-smoke` (see [development prerequisites](docs/development.md#prerequisites)).
@@ -13,7 +13,7 @@ Read [CODE_OF_CONDUCT.md](CODE_OF_CONDUCT.md) before participating. Report secur
 
 ## Development tools
 
-Developer and CI tools (`govulncheck`, `swag`, `goimports`, and `actionlint`) are tracked in `tools/go.mod` with checksums in `tools/go.sum`. See the [tooling guide](docs/development.md#tooling) for invocation commands, version updates, and Dependabot allowlist rules.
+Developer and CI tools (`govulncheck`, `swag`, and `actionlint`) are tracked in `tools/go.mod` with checksums in `tools/go.sum`. See the [tooling guide](docs/development.md#tooling) for invocation commands, version updates, and Dependabot allowlist rules.
 
 ## Local setup
 
@@ -23,7 +23,6 @@ Clone the repository and install tool dependencies:
 git clone https://github.com/Victoroide/axiom-engine.git
 cd axiom-engine
 go mod download
-make tools-baml
 ```
 
 Optionally copy `.env.example` to `.env`:
@@ -50,7 +49,6 @@ For architecture, configuration, and test details, see the [development guide](d
 Run these commands from the repository root before submitting a pull request:
 
 ```sh
-make baml-check
 make lint
 make vuln
 make test
@@ -63,7 +61,6 @@ make docker-build
 
 Verify each result:
 
-- `make baml-check`: confirms BAML generator, module, and Docker pins match.
 - `make lint`: reports zero issues.
 - `make vuln`: finds zero reachable vulnerabilities.
 - `make test`: passes with race detection enabled, including relative Markdown link checks.
@@ -143,7 +140,7 @@ Keep documentation concise, accurate, and readable on small screens. Never drop 
 | Checks before a pull request, commit rules, release steps, writing rules | [CONTRIBUTING.md](CONTRIBUTING.md) |
 | Headers, caller auth, client address rules, status codes, `Retry-After`, idempotency, response contract, stream events | [docs/api.md](docs/api.md) |
 | Image and archive verification, probes, shutdown order and formula, token rotation, Redis keys and rollback, log records and fields | [docs/deployment.md](docs/deployment.md) |
-| Incident steps, planner panics, native library exit codes, curriculum rollout, spans, receiver retention | [docs/operations.md](docs/operations.md) |
+| Incident steps, planner panics, curriculum rollout, spans, receiver retention | [docs/operations.md](docs/operations.md) |
 | Listener differences, trailers, responses sent before the application runs | [docs/configuration.md](docs/configuration.md#http-listener) |
 | MCP tools, stdio lifecycle, remote request rules | [docs/mcp.md](docs/mcp.md) |
 | Pipeline stages, breaker constants, upstream error classes, metric names, labels, and buckets | [docs/architecture.md](docs/architecture.md) |

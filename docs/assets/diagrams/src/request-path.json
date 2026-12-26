@@ -62,7 +62,7 @@
       "W": 184,
       "H": 76
     },
-    "baml": {
+    "planner": {
       "X": 640,
       "Y": 436,
       "W": 184,
@@ -206,7 +206,7 @@
         474
       ]
     ],
-    "guard/baml": [
+    "guard/planner": [
       [
         616,
         474
@@ -216,7 +216,7 @@
         474
       ]
     ],
-    "baml/provider": [
+    "planner/provider": [
       [
         732,
         512

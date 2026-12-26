@@ -182,10 +182,9 @@ func packageImports(root string) (map[string]bool, map[dependency]bool, error) {
 	return inventory, imports, nil
 }
 
-// Support imports are represented by the baml_client card.
 func excludedPackage(pkg string) bool {
 	switch pkg {
-	case "docs", "baml_client/types", "baml_client/stream_types", "baml_client/type_builder", "evaluation":
+	case "docs", "evaluation":
 		return true
 	}
 	return strings.HasPrefix(pkg, "test/") || strings.HasPrefix(pkg, "evaluation/")
@@ -351,7 +350,7 @@ func checkRoutes(d diagram, registered map[string]bool) error {
 	if !maps.Equal(declared, registered) {
 		return fmt.Errorf("diagram routes differ from registered Fiber routes")
 	}
-	shared := []string{"reasoning/graph", "reasoning/guard", "guard/baml", "baml/provider", "reasoning/traces"}
+	shared := []string{"reasoning/graph", "reasoning/guard", "guard/planner", "planner/provider", "reasoning/traces"}
 	want := append([]string{"client/router", "router/api", "api/handlers", "handlers/replay", "handlers/reasoning"}, shared...)
 	want = append(want, "mcp/reasoning")
 	want = append(want, shared...)
@@ -487,7 +486,7 @@ func TestRejectImportDefects(t *testing.T) {
 		case "missing import":
 			d.Edges = d.Edges[1:]
 		case "invented import":
-			d.Edges[0].To = "baml"
+			d.Edges[0].To = "planner"
 		case "package":
 			d.Nodes = d.Nodes[1:]
 		case "shared band":

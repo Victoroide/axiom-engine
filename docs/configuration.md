@@ -1,10 +1,10 @@
 # Configuration
 
-The service reads its settings once at startup in `internal/config`. The AWS SDK, the OpenTelemetry SDK and the BAML library also read their own variables. The service fails immediately during initialization if any variable violates format constraints, boundaries, or relational rules.
+The service reads its settings once at startup in `internal/config`. The AWS SDK and the OpenTelemetry SDK also read their own variables. The service fails immediately during initialization if any variable violates format constraints, boundaries, or relational rules.
 
 ## Environment Variables
 
-- Boolean settings accept exactly `true` or `false`, in lower case and without padding. An empty or unset value uses the default and any other value fails startup. `BAML_LIBRARY_DISABLE_DOWNLOAD` is an exception: the BAML client reads it, accepts `true` in any case, and treats every other value as `false` without an error.
+- Boolean settings accept exactly `true` or `false`, in lower case and without padding. An empty or unset value uses the default and any other value fails startup.
 - Durations use Go syntax, such as `30s`, `1m` or `5m`.
 
 ### Server settings
@@ -115,7 +115,7 @@ The key of the selected provider may contain only visible ASCII characters (`0x2
 
 For every provider except `aws-bedrock`:
 
-- **Certificates:** the service trusts the certificate authorities of the system. To trust an internal one too, name its PEM file in `SSL_CERT_FILE`. A file that cannot be read is ignored. The image has the public authorities. Another host needs its package of CA certificates. TLS 1.2 is the minimum.
+- **Certificates:** the service trusts the certificate authorities of the system. To trust an internal one too, name its PEM file in `SSL_CERT_FILE`. On Linux, a file that cannot be read is ignored. On macOS, the file replaces the authorities of the system, so it must have every one that you need, and with a file that cannot be read each call fails with `reason` `tls`. The image has the public authorities. Another host needs its package of CA certificates. TLS 1.2 is the minimum.
 - **Proxies:** `HTTPS_PROXY` counts for `https://` addresses and `HTTP_PROXY` for `http://`. `ALL_PROXY` counts where the matching one is unset. `NO_PROXY` lists hosts without a proxy, and `localhost` and loopback addresses never use one. The names also work in lower case. The address of a proxy begins with `http://`, `https://` or `socks5://`.
 - **Redirects:** the service follows one only to the same host and port, or from `http://` to `https://` on the default ports, and only with status 307 or 308. The API key never goes to another server.
 - **Requests** use HTTP/1.1, open one connection each, and name the service as `User-Agent: axiom-engine/<version>`.
@@ -222,7 +222,7 @@ The value of `LLM_REASONING_EFFORT` goes unchanged into the field that the provi
 
 ### AWS Bedrock settings
 
-These settings apply when `LLM_PROVIDER=aws-bedrock` and are ignored for other providers.
+These settings apply when `LLM_PROVIDER=aws-bedrock` and are ignored for other providers. The service was tested with local servers and recorded replies, not with an AWS account. [`axiom-server check-model`](#model-provider-settings) shows with one model call whether it works with yours.
 
 | Variable | Default | Meaning and bounds |
 |---|---|---|
@@ -245,25 +245,6 @@ These settings apply when `LLM_PROVIDER=aws-bedrock` and are ignored for other p
 - **Repeated calls:** the service repeats a call after throttling, `ModelNotReadyException`, a request timeout, the status 500, 502, 503 or 504, a connection that did not open, and an answer that broke off. It decides by the status and the name of the error, never by its text, so a refused request is sent once. Before the second attempt it waits up to 1 second, then up to 2, 4 and so on, at most 20.
 - Startup validates `AWS_MAX_ATTEMPTS` and `AWS_RETRY_MODE`. An explicitly empty or out-of-range `AWS_MAX_ATTEMPTS`, and an explicitly empty or unrecognized `AWS_RETRY_MODE`, fail startup.
 - In `adaptive` retry mode, throttling slows down all calls of the process together, also their first attempts. The delays may accumulate up to `LLM_TIMEOUT`.
-
-### Native library and logging settings
-
-| Variable | Default | Meaning and bounds |
-|---|---|---|
-| `BAML_INTERNAL_LOG` | `off` in the archive launcher | Native Rust log filter, for example `off`, `debug` or `trace`. See [Native logging](#native-logging). |
-| `BAML_LIBRARY_DISABLE_DOWNLOAD` | `false` (`true` in the container and in the archive launcher when it finds the library) | `true` prevents the BAML runtime from downloading shared libraries from the internet at runtime. |
-| `BAML_LIBRARY_PATH` | `""` (`/app/libbaml_cffi.so` in the container, the library beside the archive launcher) | File path to the compiled BAML CFFI engine library. See [Run an archive](deployment.md#run-an-archive). |
-| `BAML_LOG` | `off` in the archive launcher, container, Compose, and Make | Native BAML log level. See [Native logging](#native-logging). |
-| `BAML_TRACE_FILE`, `BOUNDARY_API_KEY`, `BOUNDARY_SECRET` | unset in the archive launcher | Native trace file path or native tracing credentials. See [Native logging](#native-logging). |
-
-#### Native logging
-
-- `BAML_LOG` controls native BAML logging independently of trace content capture. The launcher accepts an unset `BAML_LOG`, `off`, `error`, `warn` and `warning` (case-insensitive). The binary also accepts `info`, `debug` and `trace`.
-- The archive launcher starts the binary with `off` for all accepted values and rejects other values before startup with exit status 1.
-- On direct launches, the pinned native library uses INFO when `BAML_LOG` is unset or set to `warning`. Failed calls can expose prompts and responses even at `warn`.
-- The binary emits a JSON `server.failed` record and exits 1 for an empty, whitespace-padded, or unrecognized `BAML_LOG`. BAML may emit a native warning before the binary validates configuration.
-- The launcher sets `BAML_INTERNAL_LOG` to `off` even when inherited from the shell. On direct launches, `debug` can expose completions and `trace` can expose rendered prompts on stderr.
-- The launcher removes `BAML_TRACE_FILE`, `BOUNDARY_API_KEY`, `BOUNDARY_SECRET` and case variants of the `SECRET` suffix before starting the binary. The native tracing publisher can write or upload prompt and response data on direct launches when enabled.
 
 ## Verified HTTP authentication
 
@@ -454,7 +435,6 @@ Other rules:
 - When no receiver is allowed, the service does not build prompts, completions, input or output JSON, or topic text. While tracing is on, it still reads token counts from the model call collector, because they are structure and not content.
 - Credentials, principal claims and learner identifiers (`student_id`, `course_id`) are never added to spans. HTTP authorization headers, internal tokens and provider API keys are never captured in span attributes or logged.
 - The setting is read at startup. Remove the list, or set `TRACING_CAPTURE_CONTENT=false`, and restart to stop future capture. Content already sent stays at the receiver.
-- Native BAML logging (`BAML_LOG`) is configured separately and is not affected.
 
 #### Upgrading from a release before 0.2.0
 
@@ -597,7 +577,7 @@ In MCP mode, runtime settings are loaded via `internal/config/mcp.go`:
 - **Shutdown timeout**: `SHUTDOWN_TIMEOUT` also bounds MCP shutdown, with the same default. It must be a positive Go duration; the `11s` minimum of HTTP mode is not enforced, because there is no HTTP listener. See [Shutdown Lifecycle](mcp.md#shutdown-lifecycle).
 - **HTTP-only settings**: MCP ignores them even when their values would fail HTTP startup validation. These include [HTTP authentication settings](#verified-http-authentication), [tenant quota settings](#shared-tenant-quotas), `HTTP_LISTENER`, `REDIS_URL`, `IDEMPOTENCY_TTL`, `IDEMPOTENCY_MAX_ENTRIES`, `PORT`, `CORS_ALLOWED_ORIGINS`, `TRUSTED_PROXIES`, `RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW`, `METRICS_ENABLED`, `SWAGGER_ENABLED`, and `SHUTDOWN_DRAIN_DELAY`.
 - **Provider selection**: `LLM_PROVIDER`, `LLM_MODEL`, `LLM_BASE_URL` and provider API keys have the same validation and defaults as HTTP; the selected client registry is shared by all plan tools.
-- **Validation**. Bedrock uses the same explicit region setting and AWS retry validation as HTTP. BAML logging (`BAML_LOG`) is always validated.
+- **Validation**. Bedrock uses the same explicit region setting and AWS retry validation as HTTP.
 - **Tracing**: `TRACING_ENABLED` and standard `OTEL_*` settings apply to MCP tool-call spans. See [Tool Tracing](mcp.md#tool-tracing).
 - **LangSmith and content**: `LANGSMITH_TRACING`, endpoint, project, key, `TRACING_CAPTURE_CONTENT` and `TRACING_CONTENT_DESTINATIONS` settings apply to MCP just as HTTP. `axiom-server mcp` has no settings of its own.
 

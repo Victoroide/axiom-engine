@@ -2,25 +2,20 @@
 
 ## Container image
 
-The service is packaged using a multi-stage [Dockerfile](../Dockerfile) that produces a minimal container based on Google Distroless Debian 13 (`gcr.io/distroless/cc-debian13:nonroot`, pinned by digest).
+The service is packaged using a multi-stage [Dockerfile](../Dockerfile) that produces a minimal container based on Google Distroless Debian 13 (`gcr.io/distroless/static-debian13:nonroot`, pinned by digest).
 
 ### Build stages
 
-1. **`native`**: downloads the precompiled BAML CFFI library (`libbaml_cffi.so`) for the target architecture (`linux/amd64` or `linux/arm64`) from GitHub releases and verifies its SHA256 checksum against build arguments declared in [Dockerfile](../Dockerfile).
-
-2. **`builder`**:
+1. **`builder`**:
    - Copies module definitions and downloads Go dependencies.
-   - Verifies that BAML version pins match across configuration and module files.
-   - Compiles the stripped service binary with CGO enabled.
+   - Compiles the stripped service binary, which needs no C library.
+
+2. **`third-party-licenses`**: writes the license texts of the code in the binary.
 
 3. **`runtime`**:
    - Starts from the base image named above.
-   - Copies the compiled binary and native library to `/app`.
-   - Sets environment variables:
-     - `PORT=8080`
-     - `BAML_LIBRARY_PATH=/app/libbaml_cffi.so`
-     - `BAML_LIBRARY_DISABLE_DOWNLOAD=true`
-     - `BAML_LOG=off`
+   - Copies the compiled binary and the license files to `/app`.
+   - Sets `PORT=8080`.
    - Executes under non-root numeric user and group `65532:65532`.
    - Supports execution with a read-only root filesystem, all Linux capabilities dropped and `no-new-privileges` enabled, with no writable mount.
    - Exposes port `8080`.
@@ -33,7 +28,7 @@ To build the runtime image locally:
 docker build --target runtime -t axiom-engine:local .
 ```
 
-The commands below and in the [MCP guide](mcp.md#running-in-docker) name this local image. To run the published image instead, write `ghcr.io/victoroide/axiom-engine:v0.14.0` in its place. Only the [native library check](#check-the-native-library-before-startup) needs a local build.
+The commands below and in the [MCP guide](mcp.md#running-in-docker) name this local image. To run the published image instead, write `ghcr.io/victoroide/axiom-engine:v0.14.0` in its place.
 
 To run the container, first export a new token. Callers send this value in `X-Internal-Token`, so keep it in the shell or store it:
 
@@ -277,39 +272,14 @@ cosign verify ghcr.io/victoroide/axiom-engine:v0.14.0 \
 
 ### Supply chain
 
-Release builds attach SLSA build provenance and an SPDX Software Bill of Materials (SBOM) to published container images. Vulnerability scanners read the version of the service from its binary in the image; images up to 0.11.0 do not have it there, so compare their tag with the published security advisories yourself. Archive and image builds check the precompiled BAML CFFI library against the SHA-256 pins in the [Dockerfile](../Dockerfile). `make baml-check` checks that the BAML generator and Go module use the pinned native library version.
-
-The native library inventory `baml-native.cdx.json` is optional, and no release up to 0.14.0 contains it. With these releases, skip the checks that read it. The missing file does not mean that your download is damaged.
-
-A release with the inventory has it alongside the native library in each archive and at `/app/baml-native.cdx.json` in each image. The inventory records the BAML version, upstream asset name and download URL, `axiom-engine:target` in `os/arch` form, and the SHA-256 of the shipped library. Images also carry their existing SPDX SBOM. [CycloneDX 1.7 schema](https://github.com/CycloneDX/specification/blob/1.7.2/schema/bom-1.7.schema.json).
-
-The signed archive checksums cover the embedded inventory and library bytes. For images, the signed index digest covers the platform manifests and their layers, including both files. AxiomEngine's signatures establish the identity of the AxiomEngine release workflow. The upstream URL and pinned digest identify the bytes AxiomEngine used. Establishing upstream publisher identity requires a verifiable upstream signature or attestation for that exact BAML asset.
-
-To inspect an image inventory, verify the release and use the verified index digest to select the platform. The following commands require `jq`; they copy the inventory and library from a stopped container, then compare the library with the reported hash.
-
-```sh
-(
-  set -eu
-  image="ghcr.io/victoroide/axiom-engine@${digest:?Set digest to the verified index digest}"
-  scratch=$(mktemp -d)
-  container=
-  trap 'if [ -n "$container" ]; then docker rm "$container" >/dev/null || true; fi; rm -rf "$scratch"' EXIT
-  cd "$scratch"
-  docker pull --platform linux/arm64 "$image"
-  container=$(docker create --platform linux/arm64 "$image")
-  docker cp "$container:/app/baml-native.cdx.json" ./baml-native.cdx.json
-  docker cp "$container:/app/libbaml_cffi.so" ./libbaml_cffi.so
-  jq -er '.components[0] | select(any(.properties[]; .name == "axiom-engine:target" and .value == "linux/arm64")) | .hashes[] | select(.alg == "SHA-256") | .content + "  libbaml_cffi.so"' baml-native.cdx.json > native.sha256
-  sha256sum -c native.sha256
-)
-```
+Release builds attach SLSA build provenance and an SPDX Software Bill of Materials (SBOM) to published container images. Vulnerability scanners read the version of the service from its binary in the image; images up to 0.11.0 do not have it there, so compare their tag with the published security advisories yourself.
 
 ## Release archives
 
-Published GitHub releases attach native executable archives for `linux/amd64`, `linux/arm64`, and `darwin/arm64` alongside container images.
+Published GitHub releases attach archives for `linux/amd64`, `linux/arm64`, and `darwin/arm64` alongside container images.
 
 Each release attaches:
-- `axiom-engine_<version>_<os>_<arch>.tar.gz`: platform archives containing `axiom-server-launch`, `axiom-server`, the verified native BAML CFFI library, `LICENSE`, `THIRD_PARTY_LICENSES` (the names, versions and license texts of the Go code in the binary), and `README.md`. The image has both license files in `/app`. `<version>` omits the release tag's leading `v`.
+- `axiom-engine_<version>_<os>_<arch>.tar.gz`: platform archives containing `axiom-server`, `axiom-server-launch`, `LICENSE`, `THIRD_PARTY_LICENSES` (the names, versions and license texts of the Go code in the binary), and `README.md`. The image has both license files in `/app`. `<version>` omits the release tag's leading `v`.
 - `checksums.txt`: SHA-256 digests of all three archives.
 - `checksums.txt.sigstore.json`: Cosign keyless signature bundle verifying `checksums.txt`.
 - `axiom-engine_<version>.sigstore.json`: Sigstore bundle containing SLSA build provenance and verification material for all three archives.
@@ -319,7 +289,7 @@ Each release attaches:
 
 The examples use version 0.14.0. Replace it with the release you install. On arm64, write `linux_arm64` for `linux_amd64` in every command.
 
-The checks need `gh` 2.49 or later, the first release with `gh attestation` (the Debian 13 package is 2.46.0 and answers `unknown command "attestation"`), `cosign` v3 or later (from the release page of the Sigstore project; check the file against its `cosign_checksums.txt`) and `curl`. `openssl` is needed for the token in the examples and `jq` only for the inventory check. The archive itself needs only `tar` and `sha256sum`.
+The checks need `gh` 2.49 or later, the first release with `gh attestation` (the Debian 13 package is 2.46.0 and answers `unknown command "attestation"`), `cosign` v3 or later (from the release page of the Sigstore project; check the file against its `cosign_checksums.txt`) and `curl`. `openssl` is needed for the token in the examples. The archive itself needs only `tar` and `sha256sum`.
 
 To download the release assets using the GitHub CLI:
 
@@ -378,15 +348,6 @@ Three results look like other faults:
 - `HTTP 404` from `gh attestation verify` means that GitHub knows no provenance for the digest of this file, so the file is not the release archive. Download it again.
 - `invalid signature when validating ASN.1 encoded signature` from `cosign verify-blob` means that `checksums.txt` differs from the signed file. Download it again.
 
-For an archive that contains the [native library inventory](#supply-chain), check that the target matches the archive platform and compare the listed SHA-256 with the native file after extraction (requires `jq`). For example, in the extracted Linux amd64 archive run the following.
-
-```sh
-jq -er '.components[0] | select(any(.properties[]; .name == "axiom-engine:target" and .value == "linux/amd64")) | .name as $asset | .hashes[] | select(.alg == "SHA-256") | .content + "  " + $asset' baml-native.cdx.json |
-  sha256sum -c -
-```
-
-On macOS use the `darwin/arm64` target and `shasum -a 256 -c -`.
-
 ### Run an archive
 
 Extract the matching platform archive and navigate into its directory:
@@ -398,32 +359,27 @@ cd axiom-engine_0.14.0_linux_amd64
 
 On macOS, a browser marks each file it downloads, and the system can then refuse to start the extracted programs. If your archive passed [the checks](#verify-a-release), remove the mark from the extracted directory only: `xattr -dr com.apple.quarantine ../axiom-engine_0.14.0_darwin_arm64`.
 
-The launcher uses the native library beside it. The archive holds one, named `libbaml_cffi-x86_64-unknown-linux-gnu.so` (`linux/amd64`), `libbaml_cffi-aarch64-unknown-linux-gnu.so` (`linux/arm64`) or `libbaml_cffi-aarch64-apple-darwin.dylib` (`darwin/arm64`).
+Export the token and the settings of your provider and start `./axiom-server`, as in [Run an extracted archive](../README.md#run-an-extracted-archive).
 
-- If `BAML_LIBRARY_PATH` is unset or empty and exactly one `libbaml_cffi*.so` or `libbaml_cffi*.dylib` lies in the launcher's directory, the launcher exports its full path as `BAML_LIBRARY_PATH` and, unless it is set, `BAML_LIBRARY_DISABLE_DOWNLOAD=true`. This works from any directory, through a relative path, with spaces in the path and with an empty environment.
-- A value that you set always stays.
-- With no such file or with more than one, the launcher changes nothing. The raw binary then tries to download the library into the cache directory under `HOME`, and without `HOME` it ends with `panic: baml: initialization failed ... neither $XDG_CACHE_HOME nor $HOME are defined`.
-- The launcher of 0.12.1 and earlier does not look for the library. In the extracted directory, first run `export BAML_LIBRARY_DISABLE_DOWNLOAD=true BAML_LIBRARY_PATH="$PWD/libbaml_cffi-x86_64-unknown-linux-gnu.so"` with the name for your platform.
-
-Export the token and the settings of your provider and start `./axiom-server-launch`, as in [Run an extracted archive](../README.md#run-an-extracted-archive).
-
-The launcher turns off the native logs, trace files and trace publisher, which can expose prompts and responses. Use the same settings when you launch `axiom-server` directly. See [Native logging](configuration.md#native-logging).
+- **Certificates:** the program uses the trust store of the system. A minimal Linux host needs its package of CA certificates (`ca-certificates` on Debian and Alpine), or every call to an `https://` address fails.
+- **Names:** on Linux, the program reads `/etc/hosts` and asks the DNS servers in `/etc/resolv.conf` itself. A name that only another service of the system knows, such as mDNS (`.local`) or LDAP, is not found.
+- **Old configurations:** `axiom-server-launch` starts the program beside it with the same arguments. Name `axiom-server` instead, because a later release leaves the script out. An archive up to 0.14.0 needs its script: it also finds the library in that archive.
 
 The binary health probe tests liveness against `/livez`, inheriting the exported environment:
 
 ```sh
-./axiom-server-launch healthcheck
+./axiom-server healthcheck
 ```
 
 `healthcheck` reads the same settings as the server, `PORT` and the token included, and fails with an error if one is missing or differs: with the server on `PORT=9090`, the probe needs `PORT=9090` too. From another shell, `curl http://127.0.0.1:9090/livez` needs no setting.
 
-`./axiom-server-launch help` lists all commands, and `./axiom-server-launch version` prints the version. Both load the native library and find it in the same way.
+`./axiom-server help` lists all commands, and `./axiom-server version` prints the version.
 
 `SIGTERM` starts a [graceful shutdown](#graceful-shutdown). The process exits with status 0 when in-flight requests finish before the deadline.
 
 ### Run an archive as a service
 
-A service manager starts the program without the environment of your shell and often without a usable home directory. The launcher needs no library setting for that. Only for 0.12.1 and earlier, add `BAML_LIBRARY_DISABLE_DOWNLOAD=true` and `BAML_LIBRARY_PATH` with the full path below `/opt/axiom-engine` to the settings file (see [Run an archive](#run-an-archive)). This example for systemd was run on Debian 13 with the archive in `/opt/axiom-engine`. Run the first commands in the directory where you extracted the archive. The settings go into a file that only root can read, because it holds the token and your provider key. systemd reads it before it starts the service as the user `axiom`, which has no login and no home directory:
+A service manager starts the program without the environment of your shell and often without a usable home directory. `axiom-server` needs neither. This example for systemd has the archive in `/opt/axiom-engine`. It was run on Debian 13 with an earlier release, whose start command was `axiom-server-launch`. Run the first commands in the directory where you extracted the archive. The settings go into a file that only root can read, because it holds the token and your provider key. systemd reads it before it starts the service as the user `axiom`, which has no login and no home directory:
 
 ```sh
 sudo useradd --system --no-create-home --shell /usr/sbin/nologin axiom
@@ -446,7 +402,7 @@ Wants=network-online.target
 User=axiom
 Group=axiom
 EnvironmentFile=/etc/axiom/axiom.env
-ExecStart=/opt/axiom-engine/axiom-server-launch
+ExecStart=/opt/axiom-engine/axiom-server
 Restart=on-failure
 RestartSec=2
 TimeoutStopSec=65
@@ -480,30 +436,6 @@ curl --retry 5 --retry-connrefused http://127.0.0.1:8080/livez
 - **Checks and logs:** use `curl` on `/livez` as the probe, because `healthcheck` needs the settings of the service. `journalctl -u axiom-engine` shows the [log records](#log-format).
 - **New version:** stop the service and move `/opt/axiom-engine` aside before you copy the new directory there. `cp -r` into an existing directory puts the new one inside it, and the service keeps running the old version.
 
-### Check the native library before startup
-
-Set `BAML_DIAGNOSTIC=1` when building an archive from source to include `axiom-baml-check`.
-
-```sh
-make release-archive BAML_DIAGNOSTIC=1
-```
-
-Extract that archive, export `BAML_LIBRARY_PATH` with the full path of the library in its directory (the diagnostic checks the file that you name, and does not look beside itself), and run this in the shell that starts the server. The shell executes the launcher only if the diagnostic succeeds.
-
-```sh
-./axiom-baml-check && exec ./axiom-server-launch
-```
-
-Build the image with the same option. Run the executable as a separate preflight or init step with the same image, library path, mounts, and user as the service. This command checks the bundled library at the image's default path. `--no-healthcheck` prevents Docker from starting the native server health probe during the preflight.
-
-```sh
-make docker-build BAML_DIAGNOSTIC=1
-docker run --rm --read-only --network none --no-healthcheck --entrypoint /app/axiom-baml-check \
-  axiom-engine:local
-```
-
-The archive launcher and image entrypoint start the service directly. Diagnostic exit codes and native loader checks are covered in [Native library failures](operations.md#native-library-failures).
-
 ## Upgrade
 
 1. See which version runs: `version` in the record [`server.started`](#log-format), or `axiom-server version`. Versions up to 0.6.0 have neither, so look at the image tag or the name of the archive. An image that Compose built shows `dev`: run `git describe --tags` in the clone.
@@ -515,7 +447,7 @@ The archive launcher and image entrypoint start the service directly. Diagnostic
 3. With `GRAPH_FILE`, run [`validate-graph`](knowledge-graph.md#validating-a-curriculum) of the new version on your file. With Compose, first check out the tag of the new version, then run `docker compose run --rm --build axiom-engine validate-graph <path in the container>`. Without `--build`, the old image checks the file.
 
 4. Start the new version beside the old one, with the same settings and another port. With `REDIS_URL`, both share limits and plan records, so read [Upgrade and rollback](#upgrade-and-rollback) first.
-   - Archive: in the new directory, run `PORT=8081 ./axiom-server-launch`. It uses the library there, unless your shell still exports `BAML_LIBRARY_PATH` of the old version: unset it first.
+   - Archive: in the new directory, run `PORT=8081 ./axiom-server`.
    - Image: use your `docker run` options with the new image tag, another name and `-p 127.0.0.1:8081:8080`.
    - Compose: check out the tag of the new version and run `docker compose run --rm --build -p 127.0.0.1:8081:8080 axiom-engine`. The running service stays as it is, but the build replaces its image, so the next `docker compose up` starts the new version.
    - `mcp-http`: change `MCP_BIND_ADDR` and `MCP_METRICS_ADDR` instead. In Docker, change `--ip` and the host port in `-p` too.
@@ -525,7 +457,7 @@ The archive launcher and image entrypoint start the service directly. Diagnostic
 
 6. Stop the trial, then the old version, and start the new one on the usual port. With Compose, `docker compose up -d` does the last two. Requests fail between the stop and the start. Stop a container with `docker stop`, not `docker rm -f`, so that running plans can finish. Keep the old archive or image.
 
-To go back, stop the new version and start the old one. Before that, with `REDIS_URL` read the warning in [Upgrade and rollback](#upgrade-and-rollback), and if the curriculum has [approved links](knowledge-graph.md#approved-links), put back the file without them: a version before 0.9.0 does not start with such a file. Versions up to 0.11.0 do not start with [approved explanations](knowledge-graph.md#approved-explanations) either (see [Curriculum rollout](operations.md#curriculum-rollout)). With Compose, check out the old tag and run `docker compose up -d --build`. The old version ignores settings that it does not know.
+To go back, stop the new version and start the old one. Before that, with `REDIS_URL` read the warning in [Upgrade and rollback](#upgrade-and-rollback), and if the curriculum has [approved links](knowledge-graph.md#approved-links), put back the file without them: a version before 0.9.0 does not start with such a file. Versions up to 0.11.0 do not start with [approved explanations](knowledge-graph.md#approved-explanations) either (see [Curriculum rollout](operations.md#curriculum-rollout)). With Compose, check out the old tag and run `docker compose up -d --build`. The old version ignores settings that it does not know. Start an archive up to 0.14.0 with `axiom-server-launch`.
 
 ## Operating notes
 
@@ -565,8 +497,6 @@ The JSON logger is configured before the service validates its configuration. It
 {"time":"2026-11-02T22:40:57.539156-04:00","level":"ERROR","msg":"server.failed","error":"PORT must be an integer between 1 and 65535"}
 ```
 
-A missing or mismatched BAML CFFI native library aborts during package initialization before `main` runs, resulting in a plain-text panic rather than a JSON log record.
-
 When the service starts successfully, it emits `server.started` and `server.listening`, in that order, before it serves requests (subject to `LOG_LEVEL`). With curriculum reload enabled, a `graph.reload` record reports the initial revision before these records.
 
 1. `server.started`: reports operational settings and graph metadata while omitting sensitive tokens and secret material. The last two bullets name the fields that the MCP commands ignore and leave out. Fields include:
@@ -594,13 +524,12 @@ When the service starts successfully, it emits `server.started` and `server.list
    - `graph_tuples`: count of loaded curriculum graph tuples.
    - `approved_links`: count of [approved links](knowledge-graph.md#approved-links) in the curriculum.
    - `approved_explanations`: count of topics with an [approved explanation](knowledge-graph.md#approved-explanations) in the curriculum.
-   - `baml_version`: build dependency version string for BAML, or `"unknown"`.
    - `aws_region_source`: with explicit region validation enabled, `AWS_REGION`. In default Bedrock mode, `AWS_REGION`, `AWS_DEFAULT_REGION`, `profile:<name>` or `""` from static inspection. Empty for other providers.
    - `axiom-server mcp` leaves out `port`, `auth`, `swagger_enabled`, `metrics_enabled`, `rate_limit_max`, `rate_limit_window`, `shutdown_drain_delay`, `cors_origins_count` and `trusted_proxies_count`.
    - `axiom-server mcp-http` leaves out `port`, `swagger_enabled`, `shutdown_drain_delay` and `cors_origins_count`. There `auth` is always `verified`, and `metrics_enabled` is `true` only when `MCP_METRICS_ADDR` serves metrics. The record holds no address, host or key. After this record it writes `mcp.listening` instead of `server.listening`.
 
 ```json
-{"level":"INFO","msg":"server.started","version":"v0.14.0","port":"8080","auth":"token","llm_provider":"aws-bedrock","llm_model":"amazon.nova-micro-v1:0","swagger_enabled":true,"metrics_enabled":false,"rate_limit_max":50,"rate_limit_window":"1m0s","request_timeout":"55s","llm_timeout":"45s","llm_queue_timeout":"2s","shutdown_timeout":"1m0s","shutdown_drain_delay":"0s","llm_max_concurrency":16,"llm_max_output_tokens":4096,"llm_reasoning_effort":"default","max_failed_topics":10,"cors_origins_count":0,"trusted_proxies_count":0,"graph_source":"embedded","graph_tuples":20,"approved_links":0,"approved_explanations":0,"baml_version":"v0.226.3","aws_region_source":"AWS_REGION"}
+{"level":"INFO","msg":"server.started","version":"v0.14.0","port":"8080","auth":"token","llm_provider":"aws-bedrock","llm_model":"amazon.nova-micro-v1:0","swagger_enabled":true,"metrics_enabled":false,"rate_limit_max":50,"rate_limit_window":"1m0s","request_timeout":"55s","llm_timeout":"45s","llm_queue_timeout":"2s","shutdown_timeout":"1m0s","shutdown_drain_delay":"0s","llm_max_concurrency":16,"llm_max_output_tokens":4096,"llm_reasoning_effort":"default","max_failed_topics":10,"cors_origins_count":0,"trusted_proxies_count":0,"graph_source":"embedded","graph_tuples":20,"approved_links":0,"approved_explanations":0,"aws_region_source":"AWS_REGION"}
 ```
 
 In default Bedrock mode, an empty `aws_region_source` produces the `llm.region.unresolved` warning at `WARN`, subject to `LOG_LEVEL`. Set `BEDROCK_REQUIRE_EXPLICIT_REGION=true` to require `AWS_REGION` before startup can succeed. See [Region Resolution](configuration.md#region-resolution).
@@ -610,6 +539,12 @@ In default Bedrock mode, an empty `aws_region_source` produces the `llm.region.u
 ```
 
 The `instance_metadata` field reports `disabled` when `AWS_EC2_METADATA_DISABLED=true`, or `enabled` otherwise.
+
+If a variable that begins with `BAML_` is set, the servers write `settings.unused` at `WARN` with a sorted list of the names in `names`, never their values. Releases up to 0.14.0 read these variables. They have no effect now, so remove them.
+
+```json
+{"level":"WARN","msg":"settings.unused","names":["BAML_LIBRARY_PATH","BAML_LOG"]}
+```
 
 2. `server.listening`: emitted after the TCP socket binds:
 
@@ -872,7 +807,7 @@ The study order, the next topics and the topic paths come from your curriculum w
 
 If the container has a memory limit:
 
-- Set `GOMEMLIMIT` to about three quarters of it, for example `GOMEMLIMIT=384MiB` for 512 MB. The Go runtime then frees memory earlier when little is left. The memory of the model library does not count.
+- Set `GOMEMLIMIT` to about three quarters of it, for example `GOMEMLIMIT=384MiB` for 512 MB. The Go runtime then frees memory earlier when little is left.
 - Leave room for the plans stored for an `Idempotency-Key`: at the default limit, about 60 MB if the plans have ten topics and explanations of one sentence. See [Rate limit, replay and storage settings](configuration.md#rate-limit-replay-and-storage-settings).
 - Leave room for large answers if the curriculum has thousands of topics. All requests for the whole topic list share one copy, about 4 MB for 20,000 topics. A search, a study order or a cognitive graph can be as large or larger, and needs memory of its own until the client has read it. See [Large answers](api.md#large-answers) for the limit.
 

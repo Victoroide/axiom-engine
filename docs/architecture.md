@@ -6,14 +6,14 @@ AxiomEngine organizes its responsibilities into Go packages under `cmd/` and `in
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/diagrams/system-components-dark.svg">
-  <img src="assets/diagrams/system-components-light.svg" alt="Go package imports reduced to direct arrows that are not implied by a longer chain. From cmd/server, HTTP packages lead through internal/server and internal/api to the reasoning service. The HTTP server imports the MCP package for the remote endpoint and internal/auth to verify access tokens. MCP and the LLM adapter import the reasoning service. The adapter imports baml_client. The API imports idempotency storage, and the service imports the graph and metrics. The standalone cmd/axiom-baml-check command checks the native library. The transitive closure of these arrows equals the non-shared imports among the packages shown. The docs and test packages are excluded, along with generated baml_client support packages whose imports are represented by baml_client. The edge-less band contains config, telemetry and domain, which are imported throughout. Motion follows cmd/server to internal/server, internal/api, internal/service and internal/graph.">
+  <img src="assets/diagrams/system-components-light.svg" alt="Go package imports reduced to direct arrows that are not implied by a longer chain. From cmd/server, HTTP packages lead through internal/server and internal/api to the reasoning service. The HTTP server imports the MCP package for the remote endpoint and internal/auth to verify access tokens. MCP and the LLM adapter import the reasoning service. The API imports idempotency storage, and the service imports the graph and metrics. The transitive closure of these arrows equals the non-shared imports among the packages shown. The docs and test packages are excluded. The edge-less band contains config, telemetry and domain, which are imported throughout. Motion follows cmd/server to internal/server, internal/api, internal/service and internal/graph.">
 </picture>
 
 The diagram shows package imports in layers. An arrow appears only when no longer chain of arrows already implies the import, so following the arrows reaches every package that a package imports.
 
 - `cmd/server` leads through `internal/server` and `internal/api` to `internal/service`.
 - `internal/server` also imports `internal/mcpserver` for the remote MCP endpoint and `internal/auth` to verify access tokens.
-- `internal/mcpserver` and the model adapter `internal/llm` import `internal/service`. `internal/llm` imports `baml_client`.
+- `internal/mcpserver` and the model adapter `internal/llm` import `internal/service`.
 - `internal/api` imports `internal/idempotency`. `internal/service` imports `internal/graph` and `internal/metrics`.
 - `internal/config`, `internal/telemetry` and `internal/domain` are imported throughout and appear as a band without arrows.
 
@@ -23,9 +23,6 @@ Motion follows `cmd/server` through `internal/server`, `internal/api` and `inter
 
 | Package / Directory | Responsibility |
 |---|---|
-| `baml_client` | Generated Go client of the BAML library. Only tests send requests with it. |
-| `baml_src` | Source of `baml_client`. |
-| `cmd/axiom-baml-check` | Standalone command that checks the native library before startup. |
 | `cmd/server` | Entry point, healthcheck command, configuration loading, graph initialization, signal handling, and server execution. |
 | `docs` | Swagger 2.0 specifications (`swagger.json`, `swagger.yaml`), generated Go doc registration, and technical documentation. |
 | `internal/api` | HTTP handler registration, request binding, parameter validation, and status code translation. |
@@ -129,7 +126,7 @@ sequenceDiagram
 4. **Parallel topic fan-out**: An `errgroup.Group` starts one goroutine for each failed topic, at most `LLM_MAX_CONCURRENCY` at once (`internal/service/reasoning.go`). Until the [circuit breaker](#circuit-breaker-settings) is closed, the topics run one after the other instead. A topic without a model call skips this stage, so it takes no permit and does not depend on the breaker. Each other topic runs these steps in order:
    1. Acquire a permit from the process-wide weighted semaphore (`LLM_MAX_CONCURRENCY`) within `LLM_QUEUE_TIMEOUT`. If the wait expires, the topic fails. See [Queue Saturation](operations.md#queue-saturation).
    2. Check the shared circuit breaker before dispatch.
-   3. Invoke the configured model provider through the adapter (`internal/llm/baml.go`) with a `TopicRequest` (see [Prompt Inputs](#prompt-inputs)). The adapter reads the study items in the reply. `LLM_TIMEOUT` bounds the wait for the planner result (see [Timeouts](#timeouts)).
+   3. Invoke the configured model provider through the adapter (`internal/llm/planner.go`) with a `TopicRequest` (see [Prompt Inputs](#prompt-inputs)). The adapter reads the study items in the reply. `LLM_TIMEOUT` bounds the wait for the planner result (see [Timeouts](#timeouts)).
    4. If the model output has no usable item for the topic, the service logs a `stage.validation` warning and returns `ErrInvalidOutput`. The breaker does not count it as a failure.
    5. After an unusable reply, call the model once more if the [rules for a second try](#second-try-of-a-topic) allow it.
    6. Store the items in `plans[i]`, where `i` is the original request index, so the order does not depend on goroutine completion timing.
@@ -179,7 +176,7 @@ Upstream model inference isolates learner identity from prompt construction. Whe
 - `prerequisite_order`: the topological prerequisite order from the knowledge graph, without mastered concepts and those with an approved explanation.
 - `vark_profile`: the requested form of the links (`visual`, `auditory`, `read_write`, or `kinesthetic`), empty if the request has none. The prompt then lists all twelve resource types.
 
-`TopicRequest` excludes the learner identifiers `student_id` and `course_id`, and BAML `GenerateTopicReply` asks only for `items`. Response construction takes both identifiers from the incoming HTTP request payload, so upstream responses need neither. Omitting them upstream prevents schema validation parsing failures and HTTP 502 `bad_gateway` responses when an upstream response lacks identifier fields.
+`TopicRequest` excludes the learner identifiers `student_id` and `course_id`, and the prompt asks only for `items`. Response construction takes both identifiers from the incoming HTTP request payload, so upstream responses need neither. Omitting them upstream prevents schema validation parsing failures and HTTP 502 `bad_gateway` responses when an upstream response lacks identifier fields.
 
 `graph_context` keeps the full local graph, and returned items keep their complete graph prerequisite chains.
 
@@ -270,13 +267,12 @@ Every other failure ends the plan as before: a reply without text or stopped by 
 The adapter classifies each upstream model failure into a typed sentinel error. `internal/llm/client.go` uses the HTTP status and the type of the error, and its errors never contain text of the provider or an address. For Amazon Bedrock, `internal/llm/bedrock.go` does the same with the errors of the AWS SDK and adds the name of the exception. `internal/service/errors.go` defines the sentinels, and each wraps `service.ErrUpstream`:
 
 - `service.ErrThrottled`: upstream rate limiting or capacity exhaustion (HTTP status code 429, `ThrottlingException` or `ModelNotReadyException`).
-- `service.ErrUpstreamUnavailable`: server-side failures (HTTP 5xx status codes), dispatch or transport drop errors (`DispatchFailure`, connection reset, connection refused), native credential-resolution failures reported as code 2, or timeouts (`TimeoutError`, HTTP 408).
-- `service.ErrUpstreamRejected`: upstream client-side rejections other than throttling. They include provider HTTP 401 authentication rejections, HTTP 403 access denials, and SDK exceptions such as `AccessDeniedException`, `ValidationException` or `ServiceQuotaExceededException`. The breaker excludes these outcomes. BAML formats Bedrock HTTP 400 errors as `InvalidAuthentication (401)`; OpenAI-compatible servers report 400.
+- `service.ErrUpstreamUnavailable`: HTTP 408 and 5xx, connections that fail or break off before the answer is complete, certificates that cannot be verified, missing AWS credentials, and timeouts.
+- `service.ErrUpstreamRejected`: upstream client-side rejections other than throttling. They include provider HTTP 401 authentication rejections, HTTP 403 access denials, and SDK exceptions such as `AccessDeniedException`, `ValidationException` or `ServiceQuotaExceededException`. The breaker excludes these outcomes.
 - `service.ErrInvalidOutput`: unusable output, including malformed 2xx payloads, Anthropic responses without text, parsing errors, replies that did not end normally, for example at the token limit or by a content filter, and missing study items for requested topics.
 
 Classified errors return `*service.UpstreamError`, which wraps the class sentinel and the original error for `errors.Is` while carrying safe log fields (`Reason`, `Exception`, or `Status`). Unrecognized provider failures use the generic upstream error envelope and the `error` trace outcome.
 
-The adapter removes native trace export credentials from planner calls. Application trace settings govern trace export for those calls.
 
 #### HTTP Status Mapping
 
@@ -359,14 +355,13 @@ AxiomEngine instruments distributed tracing with OpenTelemetry (`internal/teleme
 
 - **In-memory graph storage**: The curriculum loader enforces [byte, tuple, and concept limits](knowledge-graph.md#curriculum-limits) while it builds the forward and reverse adjacency maps. Graph queries use breadth-first search for local subgraphs and iterative depth-first search for full prerequisite chains.
 - **Fiber v3 web framework**: Fiber provides routing, built-in security middlewares (helmet, limiter, cors, recover, requestid), and standard context propagation.
-- **Decoupled Planner interface**: `service.ReasoningService` depends on the `service.Planner` interface, not on generated BAML functions. Unit and race tests run deterministically with mock planners and need no AWS credentials or network access.
+- **Decoupled Planner interface**: `service.ReasoningService` depends on the `service.Planner` interface, not on the adapter. Unit and race tests run deterministically with mock planners and need no AWS credentials or network access.
 - **Requests to the providers**: `internal/llm/client.go` sends the requests to every provider except Amazon Bedrock, with one small file for each request format: `openai.go`, `anthropic.go` and `google.go`. Each call is one request on a connection of its own, without a second try. [Connections to the provider](configuration.md#connections-to-the-provider) has the rules for certificates, proxies and redirects. For Amazon Bedrock, `bedrock.go` sends them with the AWS SDK for Go, which signs them and repeats some of them by the [rules of the service](configuration.md#aws-bedrock-settings), and `bedrock_settings.go` finds the credentials and the region. An answer of more than 8 MB is refused.
-- **Prompt and options**: `internal/llm/prompt.go` writes the same prompt for every provider, and a test compares it with the text of the BAML library.
+- **Prompt and options**: `internal/llm/prompt.go` writes the same prompt for every provider. Tests compare the requests with fixed ones.
   - The generation options are the output cap `LLM_MAX_OUTPUT_TOKENS`, the [reasoning effort](configuration.md#reasoning-effort) unless it is `default`, a `temperature` for the [providers and models in this table](configuration.md#model-provider-settings), and a check of the finish reason. For `aws-bedrock`, `anthropic`, `google-ai` and `openai` it knows the normal ends, and any other is refused. For `ollama` and `openai-generic`, whose servers use many names, it knows the ends that are refused. A reply without a finish reason is accepted, except with `aws-bedrock`.
 - **Indexed slot assignment during fan-out**: Parallel goroutines write directly to pre-allocated slice indices (`plans[i] = items`). This prevents race conditions, and curriculum item priorities depend only on the request topic order, not on goroutine completion speed.
 - **Planner panic recovery**: The reasoning service recovers a planner panic inside the goroutine that invokes the planner. The process keeps serving, and only that plan fails. [Planner Panics](operations.md#planner-panics) has the answers, the records and the order of errors.
   - The rest of a topic's work and its link checks recover separately and log `panic.recovered`. A panic there releases the permit and the breaker's probe slot, and the breaker does not count it.
-- **Native library load failure**: A BAML native library load or version failure during package initialization aborts the process before `main`, with a panic on stderr. See [Native Library Failures](operations.md#native-library-failures).
 - **Server-enforced prerequisite ordering**: Included study prerequisites come before their dependents in knowledge graph topological order, regardless of request or planner order. Independent topics keep the order of the curriculum and the request, not of the planner. `prerequisite_chain` comes from `graph.GetPrerequisiteChain`, not from the planner.
 - **Post-generation hallucination filtering**: LLM responses can invent topic names that the curriculum does not contain. The `validateAgainstGraph` stage filters out non-existent topics before it assigns priorities, which maintains graph integrity.
 - **Private Swagger specification copy**: `swag.Spec.ReadDoc()` mutates its receiver during template evaluation. AxiomEngine clones the private specification structure at startup and serves the evaluated JSON statically, which eliminates data races during concurrent documentation requests.

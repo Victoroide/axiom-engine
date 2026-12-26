@@ -44,7 +44,7 @@ Where to start:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/assets/diagrams/request-path-dark.svg">
-  <img src="docs/assets/diagrams/request-path-light.svg" alt="HTTP clients pass through Fiber middleware and the protected API to JSON or SSE plan handlers. JSON supports Idempotency-Key replay in memory or Redis. MCP over stdio calls the same ReasoningService implementation directly. The service validates input, extracts graph context, generates topics with concurrency and circuit-breaker limits, then merges and validates output. The graph uses an embedded seed or GRAPH_FILE. The BAML registry selects Amazon Bedrock by default, or OpenAI, Anthropic, Google, Ollama or an OpenAI-compatible provider. Public probes and optional Swagger and metrics bypass API authentication. Topic routes read the graph. Optional OTLP and LangSmith exporters receive traces. Motion follows an HTTP request, then an MCP request.">
+  <img src="docs/assets/diagrams/request-path-light.svg" alt="HTTP clients pass through Fiber middleware and the protected API to JSON or SSE plan handlers. JSON supports Idempotency-Key replay in memory or Redis. MCP over stdio calls the same ReasoningService implementation directly. The service validates input, extracts graph context, generates topics with concurrency and circuit-breaker limits, then merges and validates output. The graph uses an embedded seed or GRAPH_FILE. The model adapter sends the prompts to Amazon Bedrock by default, or OpenAI, Anthropic, Google, Ollama or an OpenAI-compatible provider. Public probes and optional Swagger and metrics bypass API authentication. Topic routes read the graph. Optional OTLP and LangSmith exporters receive traces. Motion follows an HTTP request, then an MCP request.">
 </picture>
 
 ## Installation
@@ -69,31 +69,27 @@ To verify the image first, use the two checks in [Verifying images](docs/deploym
 
 ### Release Archives
 
-Each GitHub release attaches standalone native executable archives for `linux/amd64`, `linux/arm64` and `darwin/arm64`. An archive contains the `axiom-server-launch` launcher, the stripped `axiom-server` binary, the verified native BAML CFFI shared library, `LICENSE`, `THIRD_PARTY_LICENSES` and `README.md`.
+Each GitHub release attaches archives for `linux/amd64`, `linux/arm64` and `darwin/arm64`. An archive contains the program `axiom-server`, `LICENSE`, `THIRD_PARTY_LICENSES` and `README.md`. The script `axiom-server-launch` starts the same program. It is there for configurations of releases up to 0.14.0, and a later release leaves it out.
 
-The Linux archives need glibc 2.34 or later, for example Debian 12, Ubuntu 22.04 or RHEL 9. On other systems, such as Debian 11, Ubuntu 20.04 or Alpine, use the image. The macOS archive declares macOS 13 as its minimum, the oldest version that the Go release of this project supports.
+The Linux programs need no C library, so they also run on Alpine and on older distributions. The macOS program needs macOS 13 or later, as the Go release of this project does.
 
 [Verify a release](docs/deployment.md#verify-a-release) lists the attached assets and the checksum, signature and provenance checks. Run them before you extract an archive. An archive does not contain the `docs/` directory. If you read this file from an extracted archive, open its links in the GitHub repository, at the tag of your release.
 
 #### Run an extracted archive
 
-Verify the archive, extract it and change to the extracted directory. On macOS, an archive that a browser downloaded needs [one more step](docs/deployment.md#run-an-archive). The launcher uses the native library that lies beside it and downloads nothing; [Run an archive](docs/deployment.md#run-an-archive) says when to name it yourself, for example with 0.12.1 and earlier.
+Verify the archive, extract it and change to the extracted directory. On macOS, an archive that a browser downloaded needs [one more step](docs/deployment.md#run-an-archive).
 
 Set up authentication. For shared-mode HTTP, set `AXIOM_INTERNAL_TOKEN` to a secret of at least 32 visible ASCII characters, for example from `openssl rand -hex 32`. For verified HTTP, configure the issuer, the API audience and the key set URL. See [Verified HTTP authentication](docs/configuration.md#verified-http-authentication).
-
-**Warning:** On the raw `axiom-server` binary with the bundled native library, an unset `BAML_LOG` or `warning` activates INFO logging, and native logging can expose full prompts and responses on failed calls even at `warn`. Start the server through the launcher.
-
-The launcher switches native logging and native tracing off. You can leave `BAML_LOG` unset; a value other than `off`, `error`, `warn` or `warning` fails startup. See [Native logging](docs/configuration.md#native-logging).
 
 Configure your [model provider](docs/configuration.md#model-provider-settings) and start the server. Without a model account, leave the provider out: only plans for topics without an approved explanation need it.
 
 ```sh
-./axiom-server-launch
+./axiom-server
 ```
 
 ### Building from Source
 
-Build requirements: the Go version in `go.mod` and a C compiler (`gcc` or `clang`) with CGO enabled.
+Build requirement: the Go version in `go.mod`.
 
 1. Clone the repository and download the Go dependencies:
 
@@ -103,13 +99,7 @@ Build requirements: the Go version in `go.mod` and a C compiler (`gcc` or `clang
    go mod download
    ```
 
-2. Download and verify the native BAML CFFI library for your platform:
-
-   ```sh
-   make native-baml
-   ```
-
-3. Compile the service binary. The binary is written to `bin/axiom-server`. Running it directly requires `BAML_LIBRARY_PATH` and `BAML_LIBRARY_DISABLE_DOWNLOAD=true`, so prefer [`make run`](#local-development):
+2. Compile the service binary. It is written to `bin/axiom-server`:
 
    ```sh
    make build
@@ -253,7 +243,7 @@ The container runs as non-root UID/GID `65532:65532` with a read-only filesystem
 
 ### Local Development
 
-Prerequisites: Go 1.27.5, a C compiler, `curl`, `shasum`, `openssl`, provider credentials and a clone of the repository, as in step 1 of [Docker Compose](#docker-compose). The first `make run` downloads the native library.
+Prerequisites: Go 1.27.5, `curl`, `openssl`, provider credentials and a clone of the repository, as in step 1 of [Docker Compose](#docker-compose).
 
 1. Set the provider credentials and the service token:
 
@@ -506,10 +496,10 @@ Write a space in a topic name as `%20`, here and in `topics=` of the cognitive g
 
 ### Model Context Protocol (MCP) Stdio Server
 
-From an extracted archive, load the bundled library using the [archive setup](#run-an-extracted-archive) and start the server over standard input and output (`stdio`):
+From an [extracted archive](#run-an-extracted-archive), start the server over standard input and output (`stdio`):
 
 ```sh
-./axiom-server-launch mcp
+./axiom-server mcp
 ```
 
 For a source build, see [Server Execution](docs/mcp.md#server-execution).
@@ -525,7 +515,6 @@ For client configuration examples and tool schemas, see [docs/mcp.md](docs/mcp.m
 - **Rate limiting**: each replica keeps its own IP budget in memory unless `REDIS_URL` is set, and Redis shares IP budgets and plan idempotency records across replicas. IPv6 addresses share one budget per `/64` prefix in both modes. Verified HTTP deployments can also set a shared budget per tenant. See [shared tenant quotas](docs/configuration.md#shared-tenant-quotas).
 - **Client disconnects**: with the default Fiber listener, JSON reasoning continues after the client closes the connection, until the work finishes or a deadline expires. SSE detects failed writes through its two-second keepalives. `HTTP_LISTENER=net-http` cancels reasoning on an HTTP/1 connection close or an HTTP/2 stream reset. See the [listener configuration](docs/configuration.md#http-listener) for pipelined requests and half-closed connections.
 - **HTTP authorization**: shared tokens grant the same access to every holder. Verified tokens authorize route scopes and isolate replay by issuer, tenant and caller. The calling platform authorizes access to individual learners.
-- **Native library initialization**: the BAML CFFI library loads during package initialization, before `main`. A missing or mismatched library panics in plain text on `stderr`, before the structured JSON logger exists. See [native library failures](docs/operations.md#native-library-failures).
 - **Bedrock region resolution**: `BEDROCK_REQUIRE_EXPLICIT_REGION=true` validates `AWS_REGION` at startup and uses it for every Bedrock call until the process restarts. By default the service takes the region from the environment, the selected AWS profile or the EC2 instance and reads it again after a minute, so a changed source can change the region of later calls. See [Region Resolution](docs/configuration.md#region-resolution).
 - **Resource link reachability**: links of the model are not checked by default, and approved links never. `RESOURCE_LINK_CHECK=true` enables outbound HTTP reachability checks that drop non-resolving or refused resources before plans are returned.
 - **Curriculum updates**: the curriculum follows the process lifecycle by default. For a local `GRAPH_FILE`, operators can opt into `SIGHUP` reloads and activate each replica separately. See [curriculum rollout](docs/operations.md#curriculum-rollout).
@@ -541,10 +530,10 @@ For diagnostic procedures and troubleshooting, see the [Operations Runbook](docs
 | [Architecture](docs/architecture.md) | Package layout, component topology, sequence diagrams, resilience parameters, metrics, tracing and design decisions |
 | [Configuration](docs/configuration.md) | Every environment variable and AWS credential resolution |
 | [Deployment](docs/deployment.md) | Multi-stage Docker build, non-root execution, compose configuration, setup for a class, upgrades and operating instructions |
-| [Development](docs/development.md) | Prerequisites, make targets, BAML and Swagger generation, and test suite execution |
+| [Development](docs/development.md) | Prerequisites, make targets, Swagger generation, and test suite execution |
 | [Knowledge Graph](docs/knowledge-graph.md) | Subject-Relation-Object data model, relation semantics, seed graph, file schemas and shadow computation |
 | [Model Context Protocol](docs/mcp.md) | Stdio and remote MCP setup, client configuration, tool specifications, error handling and testing |
-| [Operations Runbook](docs/operations.md) | Diagnostic runbooks for open breakers, throttling, credential errors, native library panics and production metrics |
+| [Operations Runbook](docs/operations.md) | Diagnostic runbooks for open breakers, throttling, credential errors and production metrics |
 
 ## Contributing and Support
 
@@ -563,7 +552,6 @@ To cite AxiomEngine in publications or research metadata, see [CITATION.cff](CIT
 AxiomEngine is built on open-source libraries and systems:
 
 - [Fiber](https://gofiber.io/) (`github.com/gofiber/fiber/v3`) - HTTP framework
-- [BAML](https://github.com/boundaryml/baml) (`github.com/boundaryml/baml`) - structured generation runtime and client generator
 - [Model Context Protocol Go SDK](https://github.com/modelcontextprotocol/go-sdk) (`github.com/modelcontextprotocol/go-sdk`) - MCP server implementation
 - [OpenTelemetry Go SDK](https://opentelemetry.io/) (`go.opentelemetry.io/otel`) - distributed tracing and telemetry
 - [go-redis](https://github.com/redis/go-redis) (`github.com/redis/go-redis/v9`) - Redis client for distributed state

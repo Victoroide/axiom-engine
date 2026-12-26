@@ -8,25 +8,38 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 **Upgrade considerations:**
 
+- **Before you replace the old version:** The model library is gone, and the service now sends every request to the model itself. Run `axiom-server check-model` of the new version with your settings first. It makes one model call, which a paid provider bills. The way back is 0.14.0.
+- **Archive:** It has one program, and the library file `libbaml_cffi` beside it is gone, so take that file out of copy steps. Change service units, client commands and scripts from `axiom-server-launch` to `axiom-server`. The old name still works in this release, and a later one leaves it out. The Linux programs need no C library, so they also run on Alpine and on older distributions.
+- **Settings of the model library:** Variables that begin with `BAML_` or `BOUNDARY_` have no effect. Remove them. The log record `settings.unused` names those with `BAML_` that are still set, and an invalid `BAML_LOG` no longer stops the start.
+- **Image:** `/app/libbaml_cffi.so` and the three `BAML_` variables are gone, and the base no longer has a C library, `libstdc++`, OpenSSL or zlib. Act only if you build an image `FROM` this one and add a program that needs them: bring them along.
+- **Host names on Linux:** The program reads `/etc/hosts` and asks the servers in `/etc/resolv.conf` itself. A name that only another service of the system knows, such as mDNS (`.local`) or LDAP, is no longer found. Use a DNS name, an address or an entry in `/etc/hosts`.
+- **Metrics on macOS:** `/metrics` no longer has `process_resident_memory_bytes` and `process_virtual_memory_bytes` there. Linux keeps them.
+- **Own builds:** `make build` and `make run` need only Go. `make native-baml`, `make generate`, `BAML_DIAGNOSTIC` and `RELEASE_NATIVE_INVENTORY` are gone, and so are the image stages `runtime-with-baml-check` and `runtime-inventory` and the build argument `BAML_VERSION`.
 - **Connections to the model provider:** The service now opens them itself, see [Connections to the provider](docs/configuration.md#connections-to-the-provider).
-  - Certificates: the trust store of the system counts, no longer a list inside the model library. The image has one. On another host, install its package of CA certificates. Without it, every call to an `https://` address fails with the `reason` `tls`. A model server with a certificate of an internal authority now works: name the PEM file of the authority in `SSL_CERT_FILE`.
+  - Certificates: the trust store of the system counts, no longer a list inside the model library. The image has one. On another host, install its package of CA certificates. Without it, every call to an `https://` address fails with the `reason` `tls`. A model server with a certificate of an internal authority now works: name the PEM file of the authority in `SSL_CERT_FILE`. If this variable is already set on macOS, check that its file has every authority that you need, because there it replaces those of the system.
   - Proxies: `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` count as before, but `localhost` and loopback addresses never use a proxy.
   - Redirects: only those to the same server are followed. For any other, `planner.failed` shows its `status`, such as 307. Set `LLM_BASE_URL` to the final address.
   - Firewalls and gateways: requests use HTTP/1.1 and name the service as `User-Agent: axiom-engine/<version>`.
-- **Amazon Bedrock:** The service now uses the AWS SDK for Go. Nothing to do if keys, profile and region are set as the [guide](docs/configuration.md#aws-bedrock-settings) says. What can be different:
+- **Amazon Bedrock:** The service now uses the AWS SDK for Go. This was tested with local servers and recorded replies, not with an AWS account, so do not leave out `check-model` here. Nothing to do if keys, profile and region are set as the [guide](docs/configuration.md#aws-bedrock-settings) says. What can be different:
   - Profiles: if `AWS_PROFILE` names a profile that is missing, or a profile names a `source_profile` that is missing, the call fails with the `reason` `credentials`. Before, the service silently used other credentials. Unset `AWS_PROFILE` where that profile does not exist, for example in a container on ECS or EKS. The two key variables still work without it. A `credential_process` no longer gets the input of the service.
   - Values that the SDK does not accept: `AWS_USE_FIPS_ENDPOINT=1` instead of `true`, or `max_attempts = abc` in the profile, now fail every call with the `reason` `credentials`. Before, the service ignored them. Correct or remove them.
   - Region of an EC2 instance: it comes from the identity document of the instance. A filter for the metadata service must allow `/latest/dynamic/instance-identity/document`.
   - Changes without a restart: a new region, profile or key in a file counts after up to a minute, no longer with the next call.
   - Certificates: name the PEM file of an internal authority in `AWS_CA_BUNDLE`, which then replaces the trust store of the system. Before, this variable had no effect. If it names a file that is missing or has no certificate, every call now fails with the `reason` `tls`, so unset it or correct it. Redirects are not followed, and the requests carry the `User-Agent` of the SDK.
   - Addresses: `AWS_ENDPOINT_URL_STS`, `AWS_IGNORE_CONFIGURED_ENDPOINT_URLS` and a `services` section in the AWS configuration file now count. Check them if you use a private endpoint. An API key in `AWS_BEARER_TOKEN_BEDROCK` is only sent to `https://` addresses.
-- **Log records:** Nothing to do. `planner.failed` has a new `reason`, `tls`, for a certificate that cannot be verified, so an alert on `connection` for that case needs `tls` too. For Bedrock it shows the real `status`, such as 400 instead of 401 and 502 instead of 500, so an alert on 401 for bad requests needs 400.
+- **Log records:** Nothing to do. `planner.failed` has a new `reason`, `tls`, for a certificate that cannot be verified, so an alert on `connection` for that case needs `tls` too. For Bedrock it shows the real `status`, such as 400 instead of 401 and 502 instead of 500, so an alert on 401 for bad requests needs 400. `server.started` no longer has `baml_version`.
 
 ### Changed
 
 - The service now sends the requests to OpenAI, Anthropic, Google, Ollama and compatible servers itself, no longer with the model library, whose version line has ended. The content of the requests is the same.
 - The service now sends the requests to Amazon Bedrock with the AWS SDK for Go, no longer with the model library. Their content, the settings and the number of attempts are the same.
   - **Replies:** one without token counts, or with counts that cannot be read, is now accepted from every provider and adds nothing to `axiom_llm_tokens_total`. If a model of Anthropic, Google or Amazon Bedrock used up all tokens for reasoning, the `reason` is now `token_limit` instead of `unreadable_reply`, and its tokens count. An answer of more than 8 MB is refused.
+- The program, the archives and the image no longer contain the model library. The downloads are about half as large: an archive has 17 to 19 MB instead of 35 to 38 MB, and the image for arm64 19 MB instead of 47 MB.
+- The image is built on a base without a C library, `gcr.io/distroless/static-debian13`.
+
+### Removed
+
+- `axiom-baml-check` and the optional inventory of the native library, which had only the library to check.
 
 ### Fixed
 
