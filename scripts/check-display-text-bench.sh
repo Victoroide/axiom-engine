@@ -4,55 +4,54 @@ set -euo pipefail
 cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 export LC_ALL=C
 
-go test ./internal/service -run='^$' -bench='^BenchmarkStudyDisplayText$' \
-  -benchmem -benchtime=250ms -count=5 -cpu=1 |
+# The coverage counters say how often each statement ran, in this code and in what it
+# calls. Unlike a time, that number does not depend on the machine or on its other work.
+# They have 32 bits, so the inputs are short and each is cleaned once: even code that looks
+# at all characters for each one stays far below an overflow.
+module=$(go list -m)
+packages=$module/internal/service,$module/internal/graph
+packages+=,github.com/clipperhouse/uax29/v2/graphemes,golang.org/x/text/unicode/norm
+packages+=,internal/bytealg,slices,strings,unicode,unicode/utf8
+
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+go test -c -covermode=count -coverpkg="$packages" -o "$work/service.test" ./internal/service
+
+# measure prints the executed statements, bytes and allocations of one call.
+measure() {
+  "$work/service.test" -test.run='^$' -test.bench="^BenchmarkStudyDisplayText\$/^$1\$/^$2\$/^$3\$" \
+    -test.benchmem -test.benchtime=1x -test.cpu=1 -test.coverprofile="$work/profile" >"$work/output"
   awk '
-    function median(key, size,  sorted, i, j, value) {
-      for (i = 1; i <= 5; i++) {
-        value = timing[key, size, i]
-        for (j = i; j > 1 && sorted[j - 1] > value; j--)
-          sorted[j] = sorted[j - 1]
-        sorted[j] = value
-      }
-      return sorted[3]
-    }
-    /^(goos|goarch|cpu):/ { print }
-    /^BenchmarkStudyDisplayText\// {
-      split($1, name, "/")
-      key = name[2] " " name[4]
-      size = name[3]
-      timing[key, size, ++samples[key, size]] = $3
-      if ($5 > 16384 || (key in memory && ($5 != memory[key] || $7 != allocs[key]))) {
-        print "Allocation bound failed for " $1 > "/dev/stderr"
-        failed = 1
-      }
-      memory[key] = $5
-      allocs[key] = $7
-    }
-    END {
-      print "Fixture and policy       64 KiB ns/op  128 KiB ns/op  Ratio   B/op  allocs/op"
-      split("combining emoji filtered", fixture)
-      split("legacy display", policy)
-      for (i = 1; i <= 3; i++) {
-        for (j = 1; j <= 2; j++) {
-          key = fixture[i] " " policy[j]
-          if (samples[key, "64KiB"] != 5 || samples[key, "128KiB"] != 5) {
-            print "Missing benchmark samples for " key > "/dev/stderr"
-            failed = 1
-            continue
-          }
-          small = median(key, "64KiB")
-          large = median(key, "128KiB")
-          ratio = large / small
-          printf "%-24s %12.0f  %13.0f  %5.2fx %6d  %9d\n", key, small, large, ratio, memory[key], allocs[key]
-          if (ratio > 2.5) {
-            print "Scaling bound failed for " key > "/dev/stderr"
-            failed = 1
-          }
+    FNR == NR { if (FNR > 1) statements += $2 * $3; next }
+    /^BenchmarkStudyDisplayText\// { found = 1; bytes = $5; allocs = $7 }
+    END { if (!found) exit 1; printf "%.0f %d %d\n", statements, bytes, allocs }
+  ' "$work/profile" "$work/output"
+}
+
+failed=0
+echo "Fixture and policy     8 KiB statements   16 KiB statements  Ratio   B/op  allocs/op"
+for fixture in combining emoji filtered; do
+  for policy in legacy display; do
+    small=$(measure "$fixture" 8KiB "$policy")
+    large=$(measure "$fixture" 16KiB "$policy")
+    # Twice the text needs twice the statements, or four times as many if each character
+    # looks at all others. The rest up to 2.2 is room for a sorted search.
+    awk -v name="$fixture $policy" -v small="$small" -v large="$large" '
+      BEGIN {
+        split(small, s, " ")
+        split(large, l, " ")
+        printf "%-22s %17.0f  %18.0f  %4.2fx %6d  %9d\n", name, s[1], l[1], l[1] / s[1], l[2], l[3]
+        if (l[1] > 2.2 * s[1]) {
+          print "Scaling bound failed for " name > "/dev/stderr"
+          failed = 1
         }
-      }
-      if (!failed)
-        print "PASS: allocation and scaling bounds"
-      exit failed
-    }
-  '
+        if (l[2] > 16384 || l[2] != s[2] || l[3] != s[3]) {
+          print "Allocation bound failed for " name > "/dev/stderr"
+          failed = 1
+        }
+        exit failed
+      }' || failed=1
+  done
+done
+[[ $failed == 0 ]] && echo "PASS: allocation and scaling bounds"
+exit "$failed"

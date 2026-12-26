@@ -125,7 +125,7 @@ func cleanExplanation(text *string) error {
 				continue
 			}
 		case '🏴':
-			i += tagsOfFlag(runes[i+1:])
+			i += TagsOfFlag(string(runes[i+1 : min(len(runes), i+1+flagTagCount)]))
 			continue
 		}
 		if err := checkRune(runes, i); err != nil {
@@ -155,12 +155,13 @@ var flagTags = []string{
 	"\U000e0067\U000e0062\U000e0077\U000e006c\U000e0073\U000e007f",
 }
 
-// tagsOfFlag counts the characters at the start of the text after a black flag that
+const flagTagCount = 6
+
+// TagsOfFlag counts the characters at the start of the text after a black flag that
 // belong to the flag.
-func tagsOfFlag(after []rune) int {
-	const length = 6
-	if len(after) >= length && slices.Contains(flagTags, string(after[:length])) {
-		return length
+func TagsOfFlag(after string) int {
+	if slices.ContainsFunc(flagTags, func(tags string) bool { return strings.HasPrefix(after, tags) }) {
+		return flagTagCount
 	}
 	return 0
 }

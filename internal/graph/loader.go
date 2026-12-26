@@ -399,9 +399,20 @@ func joinerFits(name []rune, i int) bool {
 // and the scripts that have variants. Anywhere else, and after another selector, it
 // changes nothing that a reader could see.
 func selectorFits(before rune) bool {
+	// The selectors of Mongolian belong to its script, like the letters.
+	if unicode.In(before, unicode.Variation_Selector, unicode.Cf) {
+		return false
+	}
 	return unicode.In(before, unicode.Han, unicode.S, unicode.Mongolian, unicode.Myanmar, unicode.Phags_Pa, unicode.Manichaean, unicode.Egyptian_Hieroglyphs) ||
 		before >= '0' && before <= '9' || before >= '𝒜' && before <= '𝓏' ||
 		strings.ContainsRune("#*‼⁉〰〽ℹ‘’“”、。！，．：；？０ℬℰℱℋℐℒℳℛ", before)
+}
+
+// Invisible reports whether a text looks the same without the character r, which follows
+// before, or -1 at the start. It says nothing about control and format characters, which
+// have rules of their own.
+func Invisible(before, r rune) bool {
+	return unicode.Is(unicode.Variation_Selector, r) && !selectorFits(before) || unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r)
 }
 
 // checkRune refuses the character at i if a reader cannot see it, and those of invalid
@@ -414,7 +425,7 @@ func checkRune(text []rune, i int) error {
 	switch {
 	case r == '\u2028', r == '\u2029': // Browsers and editors start a new line here.
 		return fmt.Errorf("contains a line or paragraph separator")
-	case unicode.Is(unicode.Variation_Selector, r) && !selectorFits(before), unicode.Is(unicode.Other_Default_Ignorable_Code_Point, r):
+	case Invisible(before, r):
 		return fmt.Errorf("contains the invisible character U+%04X as character %d, which must be deleted", r, i+1)
 	case unicode.Is(unicode.Cc, r):
 		return fmt.Errorf("contains a control character")

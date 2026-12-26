@@ -6,12 +6,22 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+**Upgrade considerations:**
+
+- If your own curriculum has Mongolian text, run `axiom-server validate-graph <file>` of the new version on it before you upgrade. A file with several variation selectors in a row no longer loads. The message names the line, the character and its place. Delete the character.
+
 ### Changed
 
 - Over HTTP/1.1, the service checks the token before it reads a body that is longer than 4 KiB or chunked, as it already does over HTTP/2. A caller without a valid token gets the answer sooner, and the connection is closed. A chunked body over 64 KiB then gets 401 instead of 413; a `Content-Length` over 64 KiB still gets 413. See [Responses written by the application](docs/configuration.md#responses-written-by-the-application).
 - `mcp-http` answers a request that it refuses before the body, for example with 401, at once over HTTP/1.1 and then closes the connection. Until now it waited for the rest of the body. See [Limits](docs/mcp.md#limits).
 - With `RESOURCE_LINK_CHECK=true`, only the links of items in the plan are checked. Before, the service also requested links of items that it dropped afterwards, such as topics that are not in the curriculum. `_meta.resources_unreachable` counts only links of items in the plan, too.
 - With `RESOURCE_LINK_CHECK=true`, links that differ only after `#` are requested once, and one plan has at most 390 checked links with the default settings. See [Resource link checks](docs/architecture.md#resource-link-checks).
+- Titles and explanations of the model lose the invisible characters that a curriculum may not contain either, such as U+3164 or a variation selector where it changes nothing. No plan is refused for them. See the [response contract](docs/api.md#response-contract).
+- In a curriculum, Mongolian text may no longer have several variation selectors in a row, as was already the case for other text. Only the first one has an effect.
+
+### Fixed
+
+- With `PRESERVE_DISPLAY_JOINS=true`, the flags of England, Scotland and Wales stay whole in texts of the model. Before, they became black flags.
 
 ## [0.16.1] - 2026-12-26
 
