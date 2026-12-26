@@ -30,11 +30,9 @@ var settingsOfLibraries = []string{
 }
 
 // settingsOutsideTheExample are names in the code that the example leaves out:
-// rarely used settings of the two SDKs, the library path that the image sets, and
-// the variables that the server clears for the BAML library.
+// rarely used settings of the two SDKs.
 var settingsOutsideTheExample = []string{
-	"AWS_CONFIG_FILE", "AWS_DEFAULT_REGION", "AWS_EC2_METADATA_DISABLED", "AWS_WEB_IDENTITY_TOKEN_FILE", "BAML_LIBRARY_PATH",
-	"BOUNDARY_API_KEY", "BOUNDARY_PROJECT_ID", "BOUNDARY_SECRET",
+	"AWS_CONFIG_FILE", "AWS_DEFAULT_REGION", "AWS_EC2_METADATA_DISABLED", "AWS_WEB_IDENTITY_TOKEN_FILE",
 	"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT", "OTEL_TRACES_SAMPLER_ARG",
 }
 

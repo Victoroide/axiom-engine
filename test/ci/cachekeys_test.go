@@ -14,15 +14,8 @@ import (
 )
 
 const (
-	dockerfile = `ARG BAML_LIB_VERSION=0.226.3
-ARG BAML_LIB_SHA256_AMD64=44ffbd33d0c3b3a79a228a815c657b47c3c0151258da9f62b24d62491467d8ac
-ARG BAML_LIB_SHA256_ARM64=32cac207efacbb0776479a1c0b6e02a24c56d2adecb796d00fe38ce71c335d64
-
-FROM golang:1.27.4 AS builder
-ARG BAML_LIB_VERSION
-RUN go build ./...
-`
-	makefile = "GOLANGCI_LINT_VERSION := v2.16.0\nIMAGE ?= axiom-engine:local\n"
+	dockerfile = "FROM golang:1.27.4 AS builder\nRUN go build ./...\n"
+	makefile   = "GOLANGCI_LINT_VERSION := v2.16.0\nIMAGE ?= axiom-engine:local\n"
 
 	fakeGo = `#!/bin/sh
 [ "$1" = env ] || exit 2
@@ -261,10 +254,7 @@ func TestKeysFollowTheirInputs(t *testing.T) {
 		{"runner image", setVar("ImageOS", "ubuntu26"), true, true, true, otherToolchain},
 		{"Go version", setVar("FAKE_GOVERSION", "go1.27.5"), true, true, true, otherToolchain},
 		{"C compiler", setVar("FAKE_CC_VERSION", "gcc (Ubuntu 14.2.0) 14.2.0"), false, true, true, otherToolchain},
-		{"native library pin", func(f *fixture) {
-			f.write("Dockerfile", strings.Replace(dockerfile, "0.226.3", "0.227.0", 1))
-		}, false, true, true, otherToolchain},
-		{"Dockerfile outside the pins", appendTo("Dockerfile", "RUN true\n", dockerfile), false, false, false, otherToolchain},
+		{"Dockerfile", appendTo("Dockerfile", "RUN true\n", dockerfile), false, false, false, otherToolchain},
 		{"root go.mod", appendTo("go.mod", "require example.com/x v1.0.0\n", "module example.com/axiom\n\ngo 1.27.4\n"), true, true, true, newManifests},
 		{"root go.sum", appendTo("go.sum", "example.com/x v1.0.0 h1:cccc\n", "example.com/dep v1.0.0 h1:aaaa\n"), true, true, true, newManifests},
 		{"tools go.mod", appendTo("tools/go.mod", "require example.com/y v1.0.0\n", "module example.com/axiom/tools\n\ngo 1.27.4\n"), true, true, true, newManifests},
@@ -398,7 +388,6 @@ func TestMissingInputsStopTheStep(t *testing.T) {
 		{"unknown variant", nil, []string{"all"}, 2, "usage"},
 		{"missing go.sum", []func(*fixture){func(f *fixture) { _ = os.Remove(filepath.Join(f.repo, "go.sum")) }}, []string{"test"}, 1, "go.sum"},
 		{"missing tools manifest", []func(*fixture){func(f *fixture) { _ = os.Remove(filepath.Join(f.repo, "tools", "go.mod")) }}, []string{"modules"}, 1, "tools/go.mod"},
-		{"no native pins", []func(*fixture){func(f *fixture) { f.write("Dockerfile", "FROM scratch\nARG BAML_LIB_VERSION\n") }}, []string{"test"}, 1, "BAML_LIB"},
 		{"no lint version", []func(*fixture){func(f *fixture) { f.write("Makefile", "IMAGE ?= x\n") }}, []string{"modules"}, 1, "GOLANGCI_LINT_VERSION"},
 		{"empty Go version", []func(*fixture){setVar("FAKE_GOVERSION", "")}, []string{"modules"}, 1, "GOVERSION"},
 		{"empty module cache", []func(*fixture){setVar("FAKE_GOMODCACHE", "")}, []string{"modules"}, 1, "GOMODCACHE"},

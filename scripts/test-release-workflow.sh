@@ -20,46 +20,37 @@ export RUNNER_TEMP="$scratch" GITHUB_OUTPUT="$scratch/output" GITHUB_RUN_ID=12 G
 export REGISTRY_IMAGE=example.invalid/runtime
 export RELEASE_CALLS="$scratch/calls" MERGED_INDEX="$scratch/merged.json"
 export METADATA_JSON='{"tags":["example.invalid/runtime:v1.2.3","example.invalid/runtime:1.2.3"]}'
-export NATIVE_INVENTORY=true
-export STAGED_DIGEST=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+export INDEX_DIGEST=sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 amd=sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb
 arm=sha256:cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc
-printf 'linux/amd64 %s\n' "$amd" > "$scratch/digests/${amd#sha256:}"
-printf 'linux/arm64 %s\n' "$arm" > "$scratch/digests/${arm#sha256:}"
+touch "$scratch/digests/${amd#sha256:}" "$scratch/digests/${arm#sha256:}"
 # shellcheck disable=SC2016
 printf '%s\n' '#!/usr/bin/env bash' 'set -euo pipefail' 'echo "$*" >> "$RELEASE_CALLS"' \
-  'if [[ "$*" == "buildx imagetools inspect --raw "* ]]; then cat "$MERGED_INDEX"; fi' \
-  'if [[ "$*" == "buildx imagetools inspect "*" --format "* ]]; then printf "%s\n" "$STAGED_DIGEST"; fi' \
-  'if [[ "$1" == create ]]; then echo container-id; fi' \
-  'if [[ "$1" == cp ]]; then' \
-  '  if [[ "$2" == *baml-native.cdx.json ]]; then exit 1; fi' \
-  '  printf native > "$3"' \
-  'fi' 'exit 0' > "$scratch/bin/docker"
-# shellcheck disable=SC2016
-printf '%s\n' '#!/usr/bin/env bash' 'echo "$*" >> "$RELEASE_CALLS"' > "$scratch/bin/make"
-chmod +x "$scratch/bin/docker" "$scratch/bin/make"
+  'if [[ "$*" == "buildx imagetools create --dry-run "* ]]; then cat "$MERGED_INDEX"; fi' \
+  'if [[ "$*" == "buildx imagetools inspect "*" --format "* ]]; then printf "%s\n" "$INDEX_DIGEST"; fi' \
+  > "$scratch/bin/docker"
+chmod +x "$scratch/bin/docker"
 
 if [[ "${1:-merge}" == merge ]]; then
   workflow_step 'Merge platform digests' > "$scratch/merge.sh"
   test -s "$scratch/merge.sh"
   jq -n --arg amd "$amd" '{manifests:[{platform:{os:"linux",architecture:"amd64"},digest:$amd}]}' > "$MERGED_INDEX"
-  STAGED_DIGEST=sha256:$(shasum -a 256 "$MERGED_INDEX" | awk '{print $1}')
   if bash -euo pipefail "$scratch/merge.sh"; then
     echo 'The merge accepted a missing runtime platform' >&2
     exit 1
   fi
-  if grep -Eq -- '--tag [^ ]*:v?1\.2\.3( |$)' "$RELEASE_CALLS"; then
-    echo 'Release tags moved before the index was verified' >&2
+  if grep -q -- '--tag ' "$RELEASE_CALLS"; then
+    echo 'Release tags moved to an index without both platforms' >&2
     exit 1
   fi
 
   : > "$RELEASE_CALLS"
   jq -n --arg amd "$amd" --arg arm "$arm" '{manifests:[{platform:{os:"linux",architecture:"amd64"},digest:$amd},{platform:{os:"linux",architecture:"arm64"},digest:$arm}]}' > "$MERGED_INDEX"
-  STAGED_DIGEST=sha256:$(shasum -a 256 "$MERGED_INDEX" | awk '{print $1}')
   bash -euo pipefail "$scratch/merge.sh"
-  grep -Fxq "digest=$STAGED_DIGEST" "$GITHUB_OUTPUT"
-  grep -E -- "--tag [^ ]*:v1\.2\.3.* $REGISTRY_IMAGE@$STAGED_DIGEST$" "$RELEASE_CALLS" >/dev/null
-  echo 'Release tags use the verified index digest'
+  grep -Fxq "digest=$INDEX_DIGEST" "$GITHUB_OUTPUT"
+  # shellcheck disable=SC2153
+  grep -Fxq "buildx imagetools create --tag $REGISTRY_IMAGE:v1.2.3 --tag $REGISTRY_IMAGE:1.2.3 $REGISTRY_IMAGE@$amd $REGISTRY_IMAGE@$arm" "$RELEASE_CALLS"
+  echo 'Release tags move only to an index with both platforms'
 fi
 
 if [[ "${1:-gate}" == gate ]]; then
@@ -130,34 +121,4 @@ if [[ "${1:-gate}" == gate ]]; then
     fi
   done
   echo 'Image promotion and signing wait for archive verification'
-fi
-
-if [[ "${1:-archive}" == archive ]]; then
-  : > "$RELEASE_CALLS"
-  workflow_step 'Package and exercise native archive' > "$scratch/archive.sh"
-  test -s "$scratch/archive.sh"
-  RELEASE_VERSION=1.2.3 SOURCE_DATE_EPOCH=1700000000 RELEASE_NATIVE_INVENTORY=false bash -euo pipefail "$scratch/archive.sh"
-  grep -q '^release-archive-runtime-test ' "$RELEASE_CALLS"
-  : > "$RELEASE_CALLS"
-  RELEASE_VERSION=1.2.3 SOURCE_DATE_EPOCH=1700000000 RELEASE_NATIVE_INVENTORY=true bash -euo pipefail "$scratch/archive.sh"
-  grep -q '^release-archive-test ' "$RELEASE_CALLS"
-  echo 'The disabled archive workflow selects the schema-independent tests'
-fi
-
-if [[ "${1:-consumer}" == consumer ]]; then
-  : > "$RELEASE_CALLS"
-  awk '/^To inspect an image inventory/{found=1; next} found && /^```sh$/{body=1; next} body && /^```$/{exit} body {print}' \
-    docs/deployment.md > "$scratch/consumer.sh"
-  test -s "$scratch/consumer.sh"
-  mkdir "$scratch/consumer"
-  native_hash=$(printf native | shasum -a 256 | awk '{print $1}')
-  jq -n --arg hash "$native_hash" '{components:[{properties:[{name:"axiom-engine:target",value:"linux/arm64"}],hashes:[{alg:"SHA-256",content:$hash}]}]}' \
-    > "$scratch/consumer/baml-native.cdx.json"
-  if (cd "$scratch/consumer" && TMPDIR="$scratch" digest="$STAGED_DIGEST" bash "$scratch/consumer.sh"); then
-    echo 'The consumer accepted a stale inventory after a failed copy' >&2
-    exit 1
-  fi
-  test ! -e "$scratch/consumer/libbaml_cffi.so"
-  grep -Fxq 'rm container-id' "$RELEASE_CALLS"
-  echo 'The consumer stops on a failed copy and removes its container'
 fi

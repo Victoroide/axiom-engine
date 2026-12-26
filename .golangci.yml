@@ -45,7 +45,6 @@ linters:
         linters: [gosec]
         text: 'G404:'
     paths:
-      - ^baml_client/
       - ^docs/docs\.go$
 
 formatters:
@@ -59,7 +58,6 @@ formatters:
   exclusions:
     generated: lax
     paths:
-      - ^baml_client/
       - ^docs/docs\.go$
 
 issues:

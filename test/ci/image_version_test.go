@@ -58,7 +58,7 @@ func TestDryRunChecksTheVersionInTheImageSBOM(t *testing.T) {
 	if check.If != "" || check.Env["ARCH"] != "${{ matrix.arch }}" || check.Env["VERSION"] != "${{ needs.verify.outputs.image-version }}" {
 		t.Errorf("check = %+v", check)
 	}
-	if build := dryRun.named(t, "Build without publishing"); !strings.Contains(build.with("build-args"), "\nVERSION=${{ needs.verify.outputs.image-version }}\n") {
+	if build := dryRun.named(t, "Build without publishing"); !strings.HasPrefix(build.with("build-args"), "VERSION=${{ needs.verify.outputs.image-version }}\n") {
 		t.Errorf("the check and the build must use the same version: %q", build.with("build-args"))
 	}
 

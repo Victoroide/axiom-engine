@@ -32,8 +32,8 @@ func newFixture(t *testing.T) *fixture {
 	f.file("go/src/vendor/example.org/net/LICENSE", bsdText+"vendored text\n")
 	f.standard("crypto/internal/boring")
 	f.standard("vendor/example.org/net/idna")
-	f.module(nativeModule, "v0.3.7", "engine/client")
-	f.file(nativeModule+"/LICENSE", apacheText+"native module text\n")
+	f.module("example.com/client", "v0.3.7", "engine/client")
+	f.file("example.com/client/LICENSE", apacheText+"client module text\n")
 	f.module("example.com/library", "v1.0.0", "inner/used")
 	f.file("example.com/library/license.md", mitText+"library text\n")
 	f.file("example.com/library/NOTICE.txt", "library notice\n")
@@ -99,13 +99,12 @@ func TestThirdPartyLicenses(t *testing.T) {
 	for _, want := range []string{
 		"\nGo standard library " + goVersion + "\nLicenses: BSD\n", "--- LICENSE ---", bsdText,
 		"--- src/vendor/example.org/net/LICENSE ---", "vendored text",
-		"\n" + nativeModule + " v0.3.7\nLicenses: Apache-2.0\n", "native module text",
+		"\nexample.com/client v0.3.7\nLicenses: Apache-2.0\n", "client module text",
 		"\nexample.com/library v1.0.0\nLicenses: BSD, MIT\n", "--- NOTICE.txt ---", "library notice",
 		"--- license.md ---", "library text", "--- inner/LICENSE ---", "inner text",
 		"--- comment in inner/used/a.go ---", "Copyright Somebody\n\nMIT License\n",
 		"\n" + swaggerModule + " " + swaggerModuleVersion + "\n",
 		"\nSwagger UI " + swaggerUIVersion + ",", "Apache License", "--- NOTICE ---", "SmartBear Software",
-		"\nNative library libbaml_cffi 0.3.7\n", "native library of BAML\n0.3.7. ",
 	} {
 		index := strings.Index(got[position:], want)
 		if index < 0 {
@@ -113,7 +112,7 @@ func TestThirdPartyLicenses(t *testing.T) {
 		}
 		position += index
 	}
-	for _, unwanted := range []string{"uncollected", "not compiled", "no license text\n", "{version}"} {
+	for _, unwanted := range []string{"uncollected", "not compiled", "no license text\n"} {
 		if strings.Contains(got, unwanted) {
 			t.Errorf("output contains %q", unwanted)
 		}
@@ -178,11 +177,6 @@ func TestThirdPartyLicensesRejectsIncompleteInput(t *testing.T) {
 			func(f *fixture) { f.info.Deps = f.info.Deps[:1] }},
 		{"BoringCrypto", "the binary contains BoringCrypto",
 			func(f *fixture) { f.standard("crypto/internal/boring/syso") }},
-		{"no native module", "the binary does not contain " + nativeModule,
-			func(f *fixture) {
-				f.info.Deps = f.info.Deps[1:]
-				f.packages = append(f.packages[:2:2], f.packages[3:]...)
-			}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newFixture(t)

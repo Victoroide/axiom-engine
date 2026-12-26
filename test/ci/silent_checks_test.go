@@ -17,10 +17,8 @@ import (
 )
 
 const (
-	mainPush       = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
-	publishes      = "needs.verify.outputs.publish == 'true'"
-	hasInventory   = "needs.verify.outputs.native-inventory == 'true'"
-	hasNoInventory = "needs.verify.outputs.native-inventory == 'false'"
+	mainPush  = "github.event_name == 'push' && github.ref == 'refs/heads/main'"
+	publishes = "needs.verify.outputs.publish == 'true'"
 )
 
 // allowedConditions holds every condition in the workflows by file, job and
@@ -39,18 +37,10 @@ var allowedConditions = map[string]string{
 	// The report job reads the other jobs and skips only a canceled run, a fork or a branch.
 	"security-scan.yml/report": "${{ !cancelled() && github.repository == 'Victoroide/axiom-engine' && github.ref == 'refs/heads/main' }}", //nolint:misspell // GitHub spells the function so.
 
-	"release.yml/verify/Smoke the default runtime image before inventory builds": "steps.release.outputs.native-inventory != 'false'",
-
-	"release.yml/checksums/actions/checkout":                                hasInventory,
-	"release.yml/checksums/actions/setup-go":                                hasInventory,
-	"release.yml/checksums/Verify inventories in the checksummed archives":  hasInventory,
-	"release.yml/dry-run":                                                   "needs.verify.outputs.publish == 'false'",
-	"release.yml/dry-run/Build the default amd64 runtime with Make":         "matrix.arch == 'amd64' && " + hasNoInventory,
-	"release.yml/dry-run/Build without publishing":                          "matrix.arch != 'amd64' || needs.verify.outputs.native-inventory != 'false'",
-	"release.yml/dry-run/Check the default image contents":                  hasNoInventory,
-	"release.yml/dry-run/Verify native inventory in the exported OCI image": hasInventory,
-	"release.yml/build": publishes,
-	"release.yml/build/Verify native inventory from the registry by digest": hasInventory,
+	"release.yml/dry-run": "needs.verify.outputs.publish == 'false'",
+	"release.yml/dry-run/Build the default amd64 runtime with Make": "matrix.arch == 'amd64'",
+	"release.yml/dry-run/Build without publishing":                  "matrix.arch != 'amd64'",
+	"release.yml/build":            publishes,
 	"release.yml/merge":            publishes,
 	"release.yml/attest":           publishes,
 	"release.yml/sign":             publishes,
@@ -276,7 +266,7 @@ func TestMakeTargetsOfTheWorkflowsCanFail(t *testing.T) {
 			}
 		}
 	}
-	for _, name := range []string{"lint", "test", "cover", "vuln", "native-baml", "generate-check", "generate", "release-archive-runtime-test", "docker-build"} {
+	for _, name := range []string{"lint", "test", "cover", "vuln", "generate-check", "swagger", "release-archive-test", "docker-build"} {
 		if !used[name] || len(rules[name].recipe) == 0 {
 			t.Errorf("Makefile %s: no workflow uses the target, or it has no recipe", name)
 		}

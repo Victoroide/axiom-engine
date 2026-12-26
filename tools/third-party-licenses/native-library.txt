@@ -1,7 +1,0 @@
-The file whose name starts with libbaml_cffi is the native library of BAML
-{version}. Its publisher ships no list of the libraries that are linked into it
-and of their licenses, so this file does not list them all.
-
-The library contains the Rust library colored 2.2.0, which is licensed under the
-Mozilla Public License 2.0. Its unmodified source code is published under that
-name and version in the crates.io package registry.
