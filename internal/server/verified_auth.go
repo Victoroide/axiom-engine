@@ -2,7 +2,9 @@ package server
 
 import (
 	"bytes"
+	"cmp"
 	"context"
+	"crypto/rand"
 	"crypto/sha256"
 	"encoding/binary"
 	"errors"
@@ -26,6 +28,20 @@ type (
 	verifiedPrincipalKey struct{}
 )
 type credentialTrailerKey struct{}
+
+// tokenCheckKey holds the check that an access token did not pass, for the access
+// record. The answer does not name it.
+type tokenCheckKey struct{}
+
+// tokenCheckHeader carries that check from limitBodyWithoutToken, which removes the
+// token, to the middleware. The name is random, so a client cannot send the field.
+var tokenCheckHeader = "X-" + rand.Text()
+
+// failedTokenCheck is empty for an error that does not refuse the token.
+func failedTokenCheck(err error) string {
+	refusal, _ := errors.AsType[auth.InvalidTokenError](err)
+	return refusal.Check
+}
 
 // Fiber discards trailers before routing. Capture only credential presence
 // from the original request, including a field with an empty value.
@@ -100,6 +116,7 @@ func (a *verifiedAccess) authorize(c fiber.Ctx) error {
 		c.Set(fiber.HeaderRetryAfter, retryAfterSeconds(unavailable))
 		return c.Status(fiber.StatusServiceUnavailable).JSON(keysUnavailable)
 	case err != nil:
+		c.Locals(tokenCheckKey{}, cmp.Or(strings.Clone(c.Get(tokenCheckHeader)), failedTokenCheck(err)))
 		c.Set("WWW-Authenticate", "Bearer")
 		return c.Status(fiber.StatusUnauthorized).JSON(domain.ErrorResponse{Error: "unauthorized", Details: "missing or invalid access token"})
 	}

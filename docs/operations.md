@@ -193,7 +193,13 @@ AxiomEngine sends requests to Bedrock with the AWS SDK for Go, which looks for c
 
 Use the startup record's `auth` field to confirm the HTTP mode. Shared mode reports `token` or `token+previous`. Verified mode reports `verified`. [Shared-token rotation](deployment.md#token-rotation) · [Verified access tokens](deployment.md#verified-access-tokens)
 
-For a verified HTTP 401, first check that the token header has the `typ` `at+jwt`, because nothing in the log shows it. Then check that the client sends one Bearer header and that the token meets the other [access token requirements](configuration.md#access-token-requirements). If the issuer published the signing key recently, look for `auth.key_refresh_failed` too, because a failed refresh can leave the cached set without that key. A 403 indicates a verified access token that lacks the operation's required scope. [Route scopes](api.md#verified-mode)
+For a verified HTTP 401, read `token_check` in the access record. It names the first of the [access token requirements](configuration.md#access-token-requirements) that the token does not meet, so correct one, try again and read the next one:
+- `missing`: confirm that the client sends one `Authorization: Bearer` header and no `X-Internal-Token`, and that no proxy removes it.
+- `type`: let the issuer write `at+jwt`.
+- `key`: if the issuer published the signing key recently, look for `auth.key_refresh_failed` too, because a failed refresh can leave the cached set without that key.
+- `expired` or `time` with a new token: compare the clocks of the service and the issuer.
+
+A 403 indicates a verified access token that lacks the operation's required scope. [Route scopes](api.md#verified-mode)
 
 An HTTP 503 with details `access token keys temporarily unavailable` means that the service has no unexpired key set with a usable key, so it checked no token. Look for `auth.key_refresh_failed` and use its `error_class`:
 - `timeout` or `connection`: confirm the service can reach the host in `AXIOM_AUTH_JWKS_URL` over HTTPS.
@@ -217,7 +223,7 @@ At `WARN`, requests still succeed with the cached keys for `keys_valid_seconds`.
 - `server.failed` names a setting that stopped startup.
 - An error of the MCP library appears at `ERROR` with its text as `msg` and no other field, for example `jsonrpc2 internal error`. The library writes no other records.
 
-An access record holds the request ID, HTTP method, route (`/mcp`, `metadata` or `unmatched`), status, duration and client IP. Once the token is verified and the operation is recognized, it also holds `rpc_method` and, for a tool call, `tool`, and `older_revision: true` marks a request of an [older client](mcp.md#older-clients). Requests then denied for scope or quota hold these fields too, so read `status` to see the outcome. With status 429, `reason` tells which budget ran out: `address` or `tenant`. It never holds tokens, issuer, tenant or caller values.
+An access record holds the request ID, HTTP method, route (`/mcp`, `metadata` or `unmatched`), status, duration and client IP. Once the token is verified and the operation is recognized, it also holds `rpc_method` and, for a tool call, `tool`, and `older_revision: true` marks a request of an [older client](mcp.md#older-clients). Requests then denied for scope or quota hold these fields too, so read `status` to see the outcome. With status 429, `reason` tells which budget ran out: `address` or `tenant`. With status 401, `token_check` tells [why the token was refused](#http-authentication). It never holds tokens, issuer, tenant or caller values.
 
 `client_disconnected: true` marks an answer that did not reach the client, because a write failed or the client left before the answer was written:
 
@@ -234,14 +240,14 @@ The answer has the same request ID in its `X-Request-ID` header, and so have the
 | 400 with a JSON-RPC error | A header disagrees with the body, the protocol version is unsupported, the request `id` is not valid, or the method or tool is not served. |
 | 400 `invalid_request` | The credentials are malformed. Confirm the client sends one `Authorization: Bearer` header with one token and no `X-Internal-Token`. |
 | 401 with `Bearer resource_metadata=...` | No bearer token arrived. Confirm the client sends `Authorization: Bearer` and that no proxy removes it. |
-| 401 with `error="invalid_token"` | The token failed verification. See the notes below. |
+| 401 with `error="invalid_token"` | The token failed verification. `token_check` in `mcp.access` names the check. See the notes below. |
 | 403 `forbidden` | The `Host` is not the public authority, or the `Origin` is repeated or missing from `MCP_ALLOWED_ORIGINS`. |
 | 403 `insufficient_scope` | The token lacks the scope named in the challenge. A discovery or listing request needs `graph:read` or `plan:generate`. |
 | 408, 413 | The body did not arrive within the read timeout or the client canceled the request (408), or the body exceeds its [limit](mcp.md#limits) (413). |
 | 429 | The client IP budget or the issuer and tenant budget is spent, and `reason` in `mcp.access` says which (`address` or `tenant`). See the notes below. |
 | 503 | Redis could not decide (`storage.failed`), the token could not be checked (`auth.key_refresh_failed`), a large request waited too long for others ([limits](mcp.md#limits)), or the process is draining. Retry after `Retry-After`. |
 
-- For `invalid_token`, first check that the token header has the `typ` `at+jwt`, then that the audience is exactly `MCP_PUBLIC_URL` and not the API audience. Continue with the other steps for a 401. [HTTP authentication](#http-authentication)
+- For `invalid_token` with the `token_check` `audience`, the audience must be exactly `MCP_PUBLIC_URL` and not the API audience. For the other words, see [HTTP authentication](#http-authentication).
 - A tenant denial (429) carries `X-RateLimit-*` headers for the IP budget. See [HTTP Rate-Limit Storage](#http-rate-limit-storage).
 
 Quota use:

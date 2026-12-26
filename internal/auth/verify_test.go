@@ -344,6 +344,81 @@ func TestVerifyRejectsUntrustedHeadersBeforeFetchingKeys(t *testing.T) {
 	assertRequests(t, &requests, 1)
 }
 
+// TestVerifyNamesTheFailedCheck expects the first check that a token does not pass.
+// The error itself stays the same for every token.
+func TestVerifyNamesTheFailedCheck(t *testing.T) {
+	key := newSigningKey(t, "current", jose.ES256)
+	material := jwks(t, key.jwk)
+	server := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write(material) }))
+	t.Cleanup(server.Close)
+	config := fixtureConfig(server)
+	config.Algorithms = []string{"ES256"}
+	verifier, _ := fixtureVerifier(t, config)
+	signWith := func(key signingKey, typ jose.ContentType, header map[jose.HeaderKey]any, claims map[string]any) string {
+		options := &jose.SignerOptions{ExtraHeaders: header}
+		if typ != "" {
+			options.WithType(typ)
+		}
+		signer, err := jose.NewSigner(jose.SigningKey{Algorithm: jose.SignatureAlgorithm(key.jwk.Algorithm), Key: key.private}, options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sign(t, signingKey{signer: signer}, claims)
+	}
+	valid := claimsFor(config.Issuer)
+	changed := func(changes ...func(map[string]any)) string {
+		claims := claimsFor(config.Issuer)
+		for _, change := range changes {
+			change(claims)
+		}
+		return sign(t, key, claims)
+	}
+	payload, err := json.Marshal(valid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	unnamed := key
+	unnamed.private.KeyID = ""
+	compact := sign(t, key, valid)
+	for name, tc := range map[string]struct{ token, check string }{
+		"no token":                {"", "missing"},
+		"no signed token":         {"wrong", "format"},
+		"space":                   {compact + " ", "format"},
+		"over 8 KiB":              {changed(setClaim("padding", strings.Repeat("x", 8192))), "format"},
+		"no signature part":       {compact[:strings.LastIndex(compact, ".")], "format"},
+		"own key":                 {signWith(key, "at+jwt", map[jose.HeaderKey]any{"jku": server.URL}, valid), "format"},
+		"claim given twice":       {signJSON(t, key.signer, append([]byte(`{"sub":"other",`), payload[1:]...)), "format"},
+		"JWT":                     {signWith(key, "JWT", nil, valid), "type"},
+		"no type":                 {signWith(key, "", nil, valid), "type"},
+		"algorithm not allowed":   {sign(t, newSigningKey(t, "current", jose.RS256), valid), "algorithm"},
+		"no key ID":               {signWith(unnamed, "at+jwt", nil, valid), "key"},
+		"unknown key":             {sign(t, newSigningKey(t, "other", jose.ES256), valid), "key"},
+		"forged":                  {sign(t, newSigningKey(t, "current", jose.ES256), valid), "signature"},
+		"other issuer":            {changed(setClaim("iss", server.URL)), "issuer"},
+		"sender constrained":      {changed(setClaim("cnf", map[string]string{"jkt": "x"})), "sender"},
+		"other audience":          {changed(setClaim("aud", "https://other.example")), "audience"},
+		"no audience":             {changed(removeClaim("aud")), "audience"},
+		"past expiry":             {changed(setClaim("exp", testTime.Unix())), "expired"},
+		"no expiry":               {changed(removeClaim("exp")), "time"},
+		"no time at all":          {changed(removeClaim("exp"), removeClaim("nbf"), removeClaim("iat")), "time"},
+		"expiry is no number":     {changed(setClaim("exp", "soon")), "time"},
+		"not valid yet":           {changed(setClaim("nbf", testTime.Unix()+1)), "time"},
+		"issued in the future":    {changed(setClaim("iat", testTime.Unix()+1)), "time"},
+		"no tenant":               {changed(removeClaim("org_id")), "tenant"},
+		"no caller":               {changed(removeClaim("sub")), "caller"},
+		"scope is no string":      {changed(setClaim("scope", 7)), "scope"},
+		"two failures, the first": {changed(removeClaim("sub"), setClaim("aud", "other")), "audience"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			assertRejected(t, verifier, tc.token, ErrInvalidToken)
+			_, err := verifier.Verify(t.Context(), tc.token)
+			if refusal, ok := errors.AsType[InvalidTokenError](err); !ok || refusal.Check != tc.check {
+				t.Errorf("error = %#v, want the check %q", err, tc.check)
+			}
+		})
+	}
+}
+
 func setClaim(name string, value any) func(map[string]any) {
 	return func(claims map[string]any) { claims[name] = value }
 }

@@ -668,6 +668,7 @@ Requests that reach the application produce an `http.access` log record with the
 - `duration_ms`: processing duration in milliseconds. For streaming routes the record is emitted when the stream ends, and the duration covers the full connection until the stream closes.
 - `ip`: client IP address resolved according to proxy configuration.
 - `reason`: only with status 429. It names the budget that ran out, `address` for the budget of the client IP or `tenant` for the quota of the tenant. The answer to the caller is the same for both. [Remote MCP endpoint](operations.md#remote-mcp-endpoint) records the same field in `mcp.access`.
+- `token_check`: only with status 401 in verified mode. It names the first check that the access token did not pass, by the word at each [access token requirement](configuration.md#access-token-requirements), or `missing` if the request does not have exactly one Bearer token and no other credential. The answer to the caller is the same for all. `mcp.access` has the same field, but there a request with several credentials gets 400 without it.
 - `client_disconnected`: true when the opt-in listener observes peer cancellation or an SSE write or flush fails. For HTTP/1 it can record a TCP write-half close while the client still reads the response. A server body read timeout records its 408 status without this field.
 
 Each recovered panic emits one `ERROR` record with `error_class="internal_error"`, the HTTP or MCP `request_id`, capped at 128 bytes, and `trace_id` and `span_id` when available:

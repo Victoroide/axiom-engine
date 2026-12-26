@@ -339,12 +339,16 @@ type httpObservation struct {
 	requestID   string
 	status      int
 	reason      string
+	tokenCheck  string
 }
 
 func captureHTTP(c fiber.Ctx) httpObservation {
 	observation := httpObservation{ctx: c.Context(), route: "unmatched", routeMethod: "unmatched", method: strings.Clone(traceMethod(c.Method())), ip: strings.Clone(c.IP()), requestID: strings.Clone(c.GetRespHeader("X-Request-ID")), status: c.Response().StatusCode()}
 	if observation.status == fiber.StatusTooManyRequests {
 		observation.reason, _ = c.Locals(limitReasonKey{}).(string)
+	}
+	if observation.status == fiber.StatusUnauthorized {
+		observation.tokenCheck, _ = c.Locals(tokenCheckKey{}).(string)
 	}
 	if route := requestRoute(c); route != nil {
 		observation.route, observation.routeMethod = route.Path, observation.method
@@ -360,6 +364,9 @@ func (o httpObservation) observe(logger *slog.Logger, recorder *metrics.Metrics,
 	attrs := []any{"request_id", o.requestID, "method", o.method, "path", o.route, "status", o.status, "duration_ms", float64(elapsed.Microseconds()) / 1000, "ip", o.ip}
 	if o.reason != "" {
 		attrs = append(attrs, "reason", o.reason)
+	}
+	if o.tokenCheck != "" {
+		attrs = append(attrs, "token_check", o.tokenCheck)
 	}
 	if disconnected {
 		attrs = append(attrs, "client_disconnected", true)
@@ -637,25 +644,33 @@ const bodyWithoutToken = 4 << 10
 
 // limitBodyWithoutToken checks the token of a request whose body is longer, or of
 // unknown length, before the body is read. It removes a token that is not valid, so
-// the middleware refuses the request even if the token would be valid a moment later.
+// the middleware refuses the request even if the token would be valid a moment later,
+// and leaves the check that failed in tokenCheckHeader for the access record.
 // A token that cannot be checked, because no keys are available, stays.
 func limitBodyWithoutToken(cfg config.Config, limit int) func(*fasthttp.RequestHeader) fasthttp.RequestConfig {
 	digests := tokenDigests(cfg.InternalToken, cfg.InternalTokenPrevious)
-	valid := func(header *fasthttp.RequestHeader) bool {
+	verify := func(header *fasthttp.RequestHeader) (valid bool, check string) {
 		if cfg.VerifiedAuth == nil {
 			matched, _ := matchToken(digests, presentedCredential(header))
-			return matched
+			return matched, ""
 		}
 		_, err := cfg.VerifiedAuth.Verify(context.Background(), verifiedBearer(header))
-		return !errors.Is(err, auth.ErrInvalidToken)
+		return !errors.Is(err, auth.ErrInvalidToken), failedTokenCheck(err)
 	}
 	return func(header *fasthttp.RequestHeader) (request fasthttp.RequestConfig) {
 		// The length is -1 for a chunked body and -2 without a body.
-		if length := header.ContentLength(); (length != -1 && length <= bodyWithoutToken) || length > limit || valid(header) {
+		if length := header.ContentLength(); (length != -1 && length <= bodyWithoutToken) || length > limit {
+			return request
+		}
+		valid, check := verify(header)
+		if valid {
 			return request
 		}
 		header.Del("X-Internal-Token")
 		header.Del("Authorization")
+		if check != "" {
+			header.Set(tokenCheckHeader, check)
+		}
 		request.MaxRequestBodySize = bodyWithoutToken
 		return request
 	}
