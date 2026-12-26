@@ -6,6 +6,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+## [0.13.1] - 2026-12-26
+
 ### Changed
 
 - The service now reads every reply of the model itself, no longer with the model library. With small local models, study plans lose fewer items: a reply with a wrong bracket, a comma too many or a missing quote keeps its other items and its links more often. An item in which the reply ends no longer counts, even if the provider reports a normal end: before, its explanation could stop in the middle of a sentence. The size limit of 256 KB for such replies is gone.
@@ -662,7 +664,8 @@ The next points correct or complete the notes of 0.7.1 and 0.9.0.
 - Require `golang.org/x/crypto v0.58.1-0.20261009181718-2f1f834330b2`, removing the module-version finding for GO-2026-5932; the affected OpenPGP package is not imported by the service.
 - Pin the distroless runtime base to a digest that ships zlib1g 1:1.3.dfsg+really1.3.1-1+deb13u1, fixing CVE-2026-76844, CVE-2026-85091 and CVE-2026-27171.
 
-[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.13.0...HEAD
+[Unreleased]: https://github.com/Victoroide/axiom-engine/compare/v0.13.1...HEAD
+[0.13.1]: https://github.com/Victoroide/axiom-engine/compare/v0.13.0...v0.13.1
 [0.13.0]: https://github.com/Victoroide/axiom-engine/compare/v0.12.2...v0.13.0
 [0.12.2]: https://github.com/Victoroide/axiom-engine/compare/v0.12.1...v0.12.2
 [0.12.1]: https://github.com/Victoroide/axiom-engine/compare/v0.12.0...v0.12.1

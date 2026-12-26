@@ -33,7 +33,7 @@ To build the runtime image locally:
 docker build --target runtime -t axiom-engine:local .
 ```
 
-The commands below and in the [MCP guide](mcp.md#running-in-docker) name this local image. To run the published image instead, write `ghcr.io/victoroide/axiom-engine:v0.13.0` in its place. Only the [native library check](#check-the-native-library-before-startup) needs a local build.
+The commands below and in the [MCP guide](mcp.md#running-in-docker) name this local image. To run the published image instead, write `ghcr.io/victoroide/axiom-engine:v0.13.1` in its place. Only the [native library check](#check-the-native-library-before-startup) needs a local build.
 
 To run the container, first export a new token. Callers send this value in `X-Internal-Token`, so keep it in the shell or store it:
 
@@ -85,7 +85,7 @@ To start the published image without a checkout, keep `docker-compose.yml` and `
 ```yaml
 services:
   axiom-engine:
-    image: ghcr.io/victoroide/axiom-engine:v0.13.0
+    image: ghcr.io/victoroide/axiom-engine:v0.13.1
 ```
 
 ## Local and OpenAI-compatible providers
@@ -256,13 +256,13 @@ A pushed `v*` tag starts the release pipeline. The [development guide](developme
 
 Published container images include SLSA build provenance attestations and Cosign signatures attached to the multi-architecture index digest.
 
-The examples use version 0.13.0. Replace it with the release you install.
+The examples use version 0.13.1. Replace it with the release you install.
 
 To verify build provenance using the GitHub CLI:
 
 ```sh
-gh attestation verify oci://ghcr.io/victoroide/axiom-engine:v0.13.0 --repo Victoroide/axiom-engine \
-  --cert-identity 'https://github.com/Victoroide/axiom-engine/.github/workflows/release.yml@refs/tags/v0.13.0'
+gh attestation verify oci://ghcr.io/victoroide/axiom-engine:v0.13.1 --repo Victoroide/axiom-engine \
+  --cert-identity 'https://github.com/Victoroide/axiom-engine/.github/workflows/release.yml@refs/tags/v0.13.1'
 ```
 
 `--repo` alone proves that this repository built the image, not for which release: the same command accepts an image of 0.12.0. `--cert-identity` fixes the release.
@@ -270,16 +270,16 @@ gh attestation verify oci://ghcr.io/victoroide/axiom-engine:v0.13.0 --repo Victo
 To verify the Cosign signature, use cosign v3 or later. The identity expression must name the exact release tag, with each dot written as `[.]`. An expression that ends in `refs/tags/v` also accepts an image that was signed for another release.
 
 ```sh
-cosign verify ghcr.io/victoroide/axiom-engine:v0.13.0 \
+cosign verify ghcr.io/victoroide/axiom-engine:v0.13.1 \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  --certificate-identity-regexp '^https://github[.]com/Victoroide/axiom-engine/[.]github/workflows/release[.]yml@refs/tags/v0[.]13[.]0$'
+  --certificate-identity-regexp '^https://github[.]com/Victoroide/axiom-engine/[.]github/workflows/release[.]yml@refs/tags/v0[.]13[.]1$'
 ```
 
 ### Supply chain
 
 Release builds attach SLSA build provenance and an SPDX Software Bill of Materials (SBOM) to published container images. Vulnerability scanners read the version of the service from its binary in the image; images up to 0.11.0 do not have it there, so compare their tag with the published security advisories yourself. Archive and image builds check the precompiled BAML CFFI library against the SHA-256 pins in the [Dockerfile](../Dockerfile). `make baml-check` checks that the BAML generator and Go module use the pinned native library version.
 
-The native library inventory `baml-native.cdx.json` is optional, and no release up to 0.13.0 contains it. With these releases, skip the checks that read it. The missing file does not mean that your download is damaged.
+The native library inventory `baml-native.cdx.json` is optional, and no release up to 0.13.1 contains it. With these releases, skip the checks that read it. The missing file does not mean that your download is damaged.
 
 A release with the inventory has it alongside the native library in each archive and at `/app/baml-native.cdx.json` in each image. The inventory records the BAML version, upstream asset name and download URL, `axiom-engine:target` in `os/arch` form, and the SHA-256 of the shipped library. Images also carry their existing SPDX SBOM. [CycloneDX 1.7 schema](https://github.com/CycloneDX/specification/blob/1.7.2/schema/bom-1.7.schema.json).
 
@@ -317,18 +317,18 @@ Each release attaches:
 
 ### Verify a release
 
-The examples use version 0.13.0. Replace it with the release you install. On arm64, write `linux_arm64` for `linux_amd64` in every command.
+The examples use version 0.13.1. Replace it with the release you install. On arm64, write `linux_arm64` for `linux_amd64` in every command.
 
 The checks need `gh` 2.49 or later, the first release with `gh attestation` (the Debian 13 package is 2.46.0 and answers `unknown command "attestation"`), `cosign` v3 or later (from the release page of the Sigstore project; check the file against its `cosign_checksums.txt`) and `curl`. `openssl` is needed for the token in the examples and `jq` only for the inventory check. The archive itself needs only `tar` and `sha256sum`.
 
 To download the release assets using the GitHub CLI:
 
 ```sh
-gh release download v0.13.0 --repo Victoroide/axiom-engine \
+gh release download v0.13.1 --repo Victoroide/axiom-engine \
   --pattern 'axiom-engine_*.tar.gz' \
   --pattern 'checksums.txt*' \
-  --pattern 'axiom-engine_0.13.0.sigstore.json' \
-  --pattern 'axiom-engine_0.13.0.intoto.jsonl'
+  --pattern 'axiom-engine_0.13.1.sigstore.json' \
+  --pattern 'axiom-engine_0.13.1.intoto.jsonl'
 ```
 
 `gh release download` and `gh attestation verify` need `gh auth login` or `GH_TOKEN`, even though the repository is public. Without a GitHub account, open the release page of the tag, copy the link of each file you need and download it with `curl -fLO <link>`. `sha256sum -c` and the `cosign` commands work on these files in the same way; `cosign verify-blob-attestation` replaces `gh attestation verify`.
@@ -346,7 +346,7 @@ Authenticate the checksums file using Cosign keyless verification against the wo
 ```sh
 cosign verify-blob \
   --bundle checksums.txt.sigstore.json \
-  --certificate-identity-regexp '^https://github[.]com/Victoroide/axiom-engine/[.]github/workflows/release[.]yml@refs/tags/v0[.]13[.]0$' \
+  --certificate-identity-regexp '^https://github[.]com/Victoroide/axiom-engine/[.]github/workflows/release[.]yml@refs/tags/v0[.]13[.]1$' \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
   checksums.txt
 ```
@@ -354,8 +354,8 @@ cosign verify-blob \
 Verify build provenance for an archive against the repository attestations using the GitHub CLI:
 
 ```sh
-gh attestation verify axiom-engine_0.13.0_linux_amd64.tar.gz --repo Victoroide/axiom-engine \
-  --cert-identity 'https://github.com/Victoroide/axiom-engine/.github/workflows/release.yml@refs/tags/v0.13.0'
+gh attestation verify axiom-engine_0.13.1_linux_amd64.tar.gz --repo Victoroide/axiom-engine \
+  --cert-identity 'https://github.com/Victoroide/axiom-engine/.github/workflows/release.yml@refs/tags/v0.13.1'
 ```
 
 Without `--cert-identity` the command proves that this repository built the file, not which release.
@@ -364,11 +364,11 @@ Verify the archive against the attached Sigstore provenance bundle using Cosign,
 
 ```sh
 cosign verify-blob-attestation \
-  --bundle axiom-engine_0.13.0.sigstore.json \
+  --bundle axiom-engine_0.13.1.sigstore.json \
   --type https://slsa.dev/provenance/v1 \
-  --certificate-identity "https://github.com/Victoroide/axiom-engine/.github/workflows/release.yml@refs/tags/v0.13.0" \
+  --certificate-identity "https://github.com/Victoroide/axiom-engine/.github/workflows/release.yml@refs/tags/v0.13.1" \
   --certificate-oidc-issuer https://token.actions.githubusercontent.com \
-  axiom-engine_0.13.0_linux_amd64.tar.gz
+  axiom-engine_0.13.1_linux_amd64.tar.gz
 ```
 
 Verify signatures, checksums, and provenance before extracting or running any release archive.
@@ -392,11 +392,11 @@ On macOS use the `darwin/arm64` target and `shasum -a 256 -c -`.
 Extract the matching platform archive and navigate into its directory:
 
 ```sh
-tar -xzf axiom-engine_0.13.0_linux_amd64.tar.gz
-cd axiom-engine_0.13.0_linux_amd64
+tar -xzf axiom-engine_0.13.1_linux_amd64.tar.gz
+cd axiom-engine_0.13.1_linux_amd64
 ```
 
-On macOS, a browser marks each file it downloads, and the system can then refuse to start the extracted programs. If your archive passed [the checks](#verify-a-release), remove the mark from the extracted directory only: `xattr -dr com.apple.quarantine ../axiom-engine_0.13.0_darwin_arm64`.
+On macOS, a browser marks each file it downloads, and the system can then refuse to start the extracted programs. If your archive passed [the checks](#verify-a-release), remove the mark from the extracted directory only: `xattr -dr com.apple.quarantine ../axiom-engine_0.13.1_darwin_arm64`.
 
 The launcher uses the native library beside it. The archive holds one, named `libbaml_cffi-x86_64-unknown-linux-gnu.so` (`linux/amd64`), `libbaml_cffi-aarch64-unknown-linux-gnu.so` (`linux/arm64`) or `libbaml_cffi-aarch64-apple-darwin.dylib` (`darwin/arm64`).
 
@@ -427,7 +427,7 @@ A service manager starts the program without the environment of your shell and o
 
 ```sh
 sudo useradd --system --no-create-home --shell /usr/sbin/nologin axiom
-sudo cp -r axiom-engine_0.13.0_linux_amd64 /opt/axiom-engine
+sudo cp -r axiom-engine_0.13.1_linux_amd64 /opt/axiom-engine
 sudo install -d -m 700 /etc/axiom
 sudo install -m 600 /dev/null /etc/axiom/axiom.env
 printf 'AXIOM_INTERNAL_TOKEN=%s\n' "$(openssl rand -hex 32)" | sudo tee -a /etc/axiom/axiom.env >/dev/null
@@ -570,7 +570,7 @@ A missing or mismatched BAML CFFI native library aborts during package initializ
 When the service starts successfully, it emits `server.started` and `server.listening`, in that order, before it serves requests (subject to `LOG_LEVEL`). With curriculum reload enabled, a `graph.reload` record reports the initial revision before these records.
 
 1. `server.started`: reports operational settings and graph metadata while omitting sensitive tokens and secret material. The last two bullets name the fields that the MCP commands ignore and leave out. Fields include:
-   - `version`: version of this build, such as `v0.13.0`. A build from an untagged commit shows the commit in it, and a build without version data, such as the image that Docker Compose builds from the source, shows `dev`. An image build takes the version from its build argument `VERSION`. `axiom-server version` prints the same value, and MCP clients see it as the server version. Every command that writes the record has it.
+   - `version`: version of this build, such as `v0.13.1`. A build from an untagged commit shows the commit in it, and a build without version data, such as the image that Docker Compose builds from the source, shows `dev`. An image build takes the version from its build argument `VERSION`. `axiom-server version` prints the same value, and MCP clients see it as the server version. Every command that writes the record has it.
    - `port`: HTTP listener port string.
    - `auth`: authentication configuration (`token`, `token+previous`, `verified` or `disabled`).
    - `llm_provider`: configured reasoning model provider (`aws-bedrock`, `openai`, `anthropic`, `google-ai`, `ollama`, or `openai-generic`).
@@ -599,7 +599,7 @@ When the service starts successfully, it emits `server.started` and `server.list
    - `axiom-server mcp-http` leaves out `port`, `swagger_enabled`, `shutdown_drain_delay` and `cors_origins_count`. There `auth` is always `verified`, and `metrics_enabled` is `true` only when `MCP_METRICS_ADDR` serves metrics. The record holds no address, host or key. After this record it writes `mcp.listening` instead of `server.listening`.
 
 ```json
-{"level":"INFO","msg":"server.started","version":"v0.13.0","port":"8080","auth":"token","llm_provider":"aws-bedrock","llm_model":"amazon.nova-micro-v1:0","swagger_enabled":true,"metrics_enabled":false,"rate_limit_max":50,"rate_limit_window":"1m0s","request_timeout":"55s","llm_timeout":"45s","llm_queue_timeout":"2s","shutdown_timeout":"1m0s","shutdown_drain_delay":"0s","llm_max_concurrency":16,"llm_max_output_tokens":4096,"max_failed_topics":10,"cors_origins_count":0,"trusted_proxies_count":0,"graph_source":"embedded","graph_tuples":20,"approved_links":0,"approved_explanations":0,"baml_version":"v0.226.3","aws_region_source":"AWS_REGION"}
+{"level":"INFO","msg":"server.started","version":"v0.13.1","port":"8080","auth":"token","llm_provider":"aws-bedrock","llm_model":"amazon.nova-micro-v1:0","swagger_enabled":true,"metrics_enabled":false,"rate_limit_max":50,"rate_limit_window":"1m0s","request_timeout":"55s","llm_timeout":"45s","llm_queue_timeout":"2s","shutdown_timeout":"1m0s","shutdown_drain_delay":"0s","llm_max_concurrency":16,"llm_max_output_tokens":4096,"max_failed_topics":10,"cors_origins_count":0,"trusted_proxies_count":0,"graph_source":"embedded","graph_tuples":20,"approved_links":0,"approved_explanations":0,"baml_version":"v0.226.3","aws_region_source":"AWS_REGION"}
 ```
 
 In default Bedrock mode, an empty `aws_region_source` produces the `llm.region.unresolved` warning at `WARN`, subject to `LOG_LEVEL`. Set `BEDROCK_REQUIRE_EXPLICIT_REGION=true` to require `AWS_REGION` before startup can succeed. See [Region Resolution](configuration.md#region-resolution).
