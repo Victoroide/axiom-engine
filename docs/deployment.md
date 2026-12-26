@@ -189,7 +189,7 @@ The container stays healthy when the model server does not answer. Plan requests
 
 ### Generic OpenAI-compatible endpoints
 
-For vLLM, LM Studio, or self-hosted model gateways. Use `openai-generic` rather than `openai` with `LLM_BASE_URL`, unless the server knows `max_completion_tokens` (see [Model provider settings](configuration.md#model-provider-settings)). For Qwen and similar models that reason before they answer, set [`LLM_REASONING_EFFORT=none`](configuration.md#reasoning-effort):
+For vLLM, LM Studio, llama.cpp, or self-hosted model gateways. Use `openai-generic` rather than `openai` with `LLM_BASE_URL`, unless the server knows `max_completion_tokens` (see [Model provider settings](configuration.md#model-provider-settings)). For Qwen and similar models that reason before they answer, set [`LLM_REASONING_EFFORT=none`](configuration.md#reasoning-effort):
 
 ```sh
 export LLM_PROVIDER=openai-generic
@@ -792,7 +792,7 @@ export AXIOM_AUTH_AUDIENCE=https://api.example/axiom
 export AXIOM_AUTH_JWKS_URL=https://identity.example/keys
 ```
 
-Configure the issuer to issue signed access tokens for the API audience, with stable tenant and caller claims and the scopes each client needs. Allow the server to reach the configured key set URL over HTTPS. Verified HTTP mode uses zero clock skew.
+Configure the issuer to issue signed access tokens for the API audience, with stable tenant and caller claims and the scopes each client needs. Allow the server to reach the configured key set URL over HTTPS. Verified HTTP mode uses zero clock skew: if the clock of the issuer is ahead, the service refuses each new token until its own clock has caught up. Synchronize both clocks.
 
 The server handles the key set as follows:
 - It loads keys on demand.
@@ -811,6 +811,19 @@ To withdraw a key, publish a set without it:
 - A set that cannot be read does not withdraw a key.
 
 Replay survives token rotation for the same issuer, tenant and caller when the new token retains `plan:generate`. The server checks the scopes in the token presented with each request. Previously issued tokens remain usable until expiration while their signing keys are accepted. Each authentication mode uses a separate replay namespace, including on deployments with shared Redis. [Configuration](configuration.md#verified-http-authentication) · [Route scopes](api.md#verified-mode)
+
+#### Settings for Keycloak
+
+Tested with Keycloak 26.8. The issuer is `https://<host>/realms/<realm>`, and the key set URL is the same address with `/protocol/openid-connect/certs` behind it. The tokens of a new client are refused until it has all of these settings:
+
+1. **Token type:** in the client under **Advanced**, turn on **Use "at+jwt" as access token header type**.
+2. **Audience:** in the client under **Client scopes**, open the dedicated scope, whose name ends with `-dedicated`, and add a mapper of the type **Audience**. Its **Included Custom Audience** is the value of `AXIOM_AUTH_AUDIENCE`. A client of `mcp-http` gets the value of `MCP_PUBLIC_URL` instead.
+3. **Tenant:** in the same place, add a mapper for the claim `tenant_id` of the type String. For a platform with one tenant, take **Hardcoded claim**. For people, take **User Attribute**, and first create the attribute in the realm settings under **User profile**, because Keycloak drops attributes that it does not know without an error.
+4. **Scopes:** create the client scopes `graph:read` and `plan:generate` with **Include in token scope** turned on, and add those that the client needs to it as **Default**.
+
+Leave `AXIOM_AUTH_CLIENT_ID_CLAIM` unset. The `sub` of a client is the ID of its service account and not its client ID, so with `azp` as the claim every token is refused.
+
+To rotate the key, add a key provider to the realm with **Active** turned off and a **Priority** above that of the old one. This publishes the key. Turn **Active** on after the wait that [key rotation](#verified-access-tokens) needs. If the provider is active at once, new tokens can be refused for up to 30 seconds.
 
 ### Remote MCP endpoint
 
