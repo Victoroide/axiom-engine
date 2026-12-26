@@ -67,8 +67,6 @@ If a dispatched topic's context expires or is canceled before the service accept
 - The first error returned by any topic determines the plan response and cancels sibling topic contexts.
 - If a canceled planner later panics, the service still logs the panic and releases its permit as the call unwinds.
 
-If the process exits before serving requests and stderr shows a BAML initialization panic, see [Native Library Failures](#native-library-failures).
-
 ## Bedrock Throttling
 
 When inbound request rates or concurrent token throughput exceed Amazon Bedrock service quotas, Bedrock returns HTTP 429 (`ThrottlingException`).
@@ -174,12 +172,12 @@ To return to startup-only loading, disable `GRAPH_RELOAD_ENABLED` and restart th
 
 ## Region and Credential Resolution
 
-AxiomEngine executes Bedrock calls via BAML's native CFFI engine, which resolves credentials through the AWS SDK for Rust provider chain. It also resolves the region through that chain unless `BEDROCK_REQUIRE_EXPLICIT_REGION=true` supplies one.
+AxiomEngine sends requests to Bedrock with the AWS SDK for Go, which looks for credentials in the order of [AWS Bedrock settings](configuration.md#aws-bedrock-settings). The region comes from the environment, the profile or the metadata of the instance, unless `BEDROCK_REQUIRE_EXPLICIT_REGION=true` fixes it at startup.
 
 ### Symptoms and Behavior
 
 - **Region source and lifetime**: Startup logs `llm.region.unresolved` when it finds no static region source. In default mode, a later call can use another region if the environment, profile file or metadata reply changes. See [Region Resolution](configuration.md#region-resolution).
-- **IMDS latency**. If a Bedrock call needs a region and the environment and selected profile provide none, the service tries IMDSv2. Lookup time depends on the metadata endpoint and the call deadline. The native credential chain can also contact metadata when it needs credentials. [AWS SDK support for IMDS credentials](https://docs.aws.amazon.com/sdkref/latest/guide/feature-imds-credentials.html).
+- **IMDS latency**. If a Bedrock call needs a region and the environment and selected profile provide none, the service tries IMDSv2. Lookup time depends on the metadata endpoint and the call deadline. The search for credentials can also contact metadata when it needs credentials. [AWS SDK support for IMDS credentials](https://docs.aws.amazon.com/sdkref/latest/guide/feature-imds-credentials.html).
 - **Credential Errors**: Missing credentials, or a profile, role or credential process that fails, give `outcome="unavailable"` and `reason="credentials"`; repeated failures open the breaker. Credentials that AWS refuses, such as an expired token, give `outcome="rejected"` with `status` 403 or `exception="AccessDeniedException"` and do not open it. Both return HTTP 502 `bad_gateway` (see [Circuit Breaker Trips](#circuit-breaker-trips)).
 
 ### Diagnostic and Mitigation Steps
@@ -188,44 +186,6 @@ AxiomEngine executes Bedrock calls via BAML's native CFFI engine, which resolves
 2. Confirm the startup record `server.started` reports the expected `aws_region_source` (`AWS_REGION`, `AWS_DEFAULT_REGION`, `profile:<name>`, or `""`).
 3. For container deployments on ECS or Kubernetes (EKS), ensure task roles or IAM Roles for Service Accounts (IRSA) provide required permissions (`bedrock:InvokeModel`) for model `amazon.nova-micro-v1:0`.
 4. For detailed credential resolution mechanics, see [Configuration: AWS Credential Resolution](configuration.md#aws-credential-resolution).
-
-## Native Library Failures
-
-The BAML CFFI dynamic library (`libbaml_cffi.so` on Linux, `libbaml_cffi.dylib` on macOS) is required for application execution.
-
-### Symptoms and Behavior
-
-- The generated Go BAML client loads the dynamic library during package initialization (`init()`), before `main()` executes.
-- If the shared library is missing from `BAML_LIBRARY_PATH`, cannot be opened, is built for another architecture, or reports another version, the process crashes immediately with a plain-text panic on standard error.
-- This failure occurs during package initialization, before the JSON logger exists, so no `server.started` or `server.failed` record is produced.
-- The image and archive builds verify the native library against the pin before packaging.
-
-### Diagnostic and Mitigation Steps
-
-The image sets `BAML_LIBRARY_PATH` to `/app/libbaml_cffi.so` and `BAML_LIBRARY_DISABLE_DOWNLOAD=true`, and the archive launcher does the same for the library beside it ([Run an archive](deployment.md#run-an-archive)). For the raw `axiom-server` binary, set `BAML_LIBRARY_PATH` to the absolute path of the native library and `BAML_LIBRARY_DISABLE_DOWNLOAD=true` to prevent runtime library downloads. Without the path, the runtime downloads the library into the cache directory under `HOME`, and without `HOME` or `XDG_CACHE_HOME` it panics with `neither $XDG_CACHE_HOME nor $HOME are defined`.
-
-Build with `BAML_DIAGNOSTIC=1` to include `axiom-baml-check`, then run it as the service user. [Run the diagnostic before startup](deployment.md#check-the-native-library-before-startup). It checks:
-- a readable regular file (it resolves symlinks and accepts libraries up to 256 MiB),
-- the expected shared-library format and CPU architecture,
-- the SHA-256 digest pinned for the bundled BAML version.
-
-It opens the file read-only, accesses no network, and leaves stdout free for the service protocol.
-
-On Linux, use an absolute path or an explicit relative path such as `./libbaml_cffi.so`. The Linux loader searches its library paths for a name without a slash, so the standalone diagnostic rejects bare names.
-
-The executable emits one JSON line on stderr with `status`, `reason`, `platform`, and `baml_version`. The line omits the path and credential values.
-
-| Exit code | `status` | `reason` |
-| --- | --- | --- |
-| `0` | `ok` | `verified` |
-| `1` | `error` | `missing_file`, `not_regular_file`, `unreadable_file`, `file_too_large`, `invalid_header`, `platform_mismatch`, or `digest_mismatch` |
-| `2` | `error` | `path_not_set`, `path_requires_slash` (Linux), `invalid_arguments`, `unsupported_platform`, or `invalid_build_pin` |
-
-The diagnostic verifies file bytes without loading the library. A missing transitive shared library, unresolved symbol, incompatible system ABI, or loader policy such as a `noexec` mount may still cause a startup failure. Inspect the server's native stderr for `libbaml_cffi` initialization errors. Run `make release-archive-smoke` against a built archive or `make container-smoke` against a built runtime image to exercise real native startup and shutdown. Pass `BAML_DIAGNOSTIC=1` to `container-smoke` for an image built with the diagnostic.
-
-In local development, `make native-baml` downloads the pinned library when `bin/` has none and verifies its SHA-256 against the Dockerfile pin. If verification fails, delete the file and rerun the target. `make baml-check` checks that the generator, Go module and Dockerfile versions agree. `make build-baml-check` builds the standalone diagnostic for a supported release platform.
-
-Use `axiom-server-launch` for extracted archives, because it [turns native diagnostics off](configuration.md#native-logging). If you enable them on a direct binary launch, use synthetic input, because they can contain prompts and responses.
 
 ## HTTP authentication
 
@@ -444,7 +404,7 @@ The counter holds what providers report and is not a bill. It has no prices. Use
 The provider may charge for tokens that the counter misses:
 
 - Calls that end in a timeout or a cancellation before the reply arrives, because the service cancels them and receives no usage.
-- Other calls without reported usage, such as provider errors and replies that the native client cannot read.
+- Other calls without reported usage, such as provider errors and replies that the service cannot read.
 - Thinking tokens of `google-ai` models, because the `output` count leaves them out.
 
 ## Access Logs and Disconnect Monitoring

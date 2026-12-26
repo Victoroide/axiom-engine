@@ -5,7 +5,7 @@ For contribution workflow, commit conventions, writing rules, and review procedu
 ## Prerequisites
 
 - **Go**: 1.27.5, matching `go.mod`.
-- **C compiler**: a standard C compiler toolchain (such as `gcc` or `clang`) with CGO enabled, required for BAML native CFFI bindings.
+- **C compiler**: only for the race detector (`make test`, `make cover`, `make test-redis`), such as `gcc` or `clang`.
 - **Docker**: Docker with BuildKit for runtime image builds and container health checks, and Docker Compose 2.24.4 or later for the long `env_file` form and `!override`.
 - **Chrome or Chromium**: required for browser end-to-end tests; the test runner detects system installations or uses `ROD_BROWSER_BIN`.
 - **ShellCheck**: required by `make lint`; `actionlint` uses it to check workflow `run:` steps, matching CI runners.
@@ -21,17 +21,15 @@ Developer and CI tools are declared with Go `tool` directives in `tools/go.mod`,
 | Tool | Directive | Description |
 | --- | --- | --- |
 | `actionlint` | `github.com/rhysd/actionlint/cmd/actionlint` | GitHub Actions workflow linter |
-| `goimports` | `golang.org/x/tools/cmd/goimports` | Import organizer and formatter |
 | `govulncheck` | `golang.org/x/vuln/cmd/govulncheck` | Go vulnerability scanner |
 | `swag` | `github.com/swaggo/swag/cmd/swag` | Swagger 2.0 generator |
 
-Dependabot checks `/tools` weekly with a three-day cooldown. Its allowlist in `.github/dependabot.yml` selects the four tool-provider modules below, `golang.org/x/image` and the three direct dependencies of the native inventory tool (`go-containerregistry`, `klauspost/compress` and `jsonschema`), including the indirect Go requirements of the providers. Transitive libraries update with their parent tools instead of getting separate PRs. Keep the allowlist synchronized with the `tool` directives when adding or removing a tool.
+Dependabot checks `/tools` weekly with a three-day cooldown. Its allowlist in `.github/dependabot.yml` selects the three tool-provider modules below and `golang.org/x/image`, including the indirect Go requirements of the providers. Transitive libraries update with their parent tools instead of getting separate PRs. Keep the allowlist synchronized with the `tool` directives when adding or removing a tool.
 
 | Tool package | Dependabot module name |
 | --- | --- |
 | `github.com/rhysd/actionlint/cmd/actionlint` | `github.com/rhysd/actionlint` |
 | `github.com/swaggo/swag/cmd/swag` | `github.com/swaggo/swag` |
-| `golang.org/x/tools/cmd/goimports` | `golang.org/x/tools` |
 | `golang.org/x/vuln/cmd/govulncheck` | `golang.org/x/vuln` |
 
 Run a pinned tool from the repository root with `go tool` (replace `<tool>` with a tool name and `[args...]` with its arguments):
@@ -47,11 +45,11 @@ go -C tools get -tool <package>@<version>
 go -C tools mod tidy
 ```
 
-Go marks the four provider requirements as indirect, so each allow rule keeps `dependency-type: all`. After an update, inspect the resolved dependency graph and run `go -C tools tool govulncheck -scan package -show verbose tool ./...`, `make tidy-check`, `make generate-check`, and `make lint`. Commit justified generated output with the tool upgrade. If a parent-tool release cannot fix an affected transitive dependency, document an explicit override and inspect it before committing; do not suppress alerts with permanent ignore comments.
+Go marks the three provider requirements as indirect, so each allow rule keeps `dependency-type: all`. After an update, inspect the resolved dependency graph and run `go -C tools tool govulncheck -scan package -show verbose tool ./...`, `make tidy-check`, `make generate-check`, and `make lint`. Commit justified generated output with the tool upgrade. If a parent-tool release cannot fix an affected transitive dependency, document an explicit override and inspect it before committing; do not suppress alerts with permanent ignore comments.
 
 `tools/go.mod` pins an explicit `golang.org/x/net` override to fix GO-2026-7051 and GO-2026-7052, which `swag` reaches through `go-openapi/spec`, `go-openapi/jsonreference`, and `purell`. Because `.github/dependabot.yml` allows only the modules named above, this transitive security fix requires an explicit requirement. After updating parent tools, check the selected version with `go -C tools list -m golang.org/x/net` and repeat the tools vulnerability scan before changing the override.
 
-`golangci-lint` runs via `go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)` at the version pinned in `Makefile`, following upstream guidance. `make tools-baml` installs `baml-cli` into `bin/` at the version declared in `baml_src/generators.baml`. CI restores Go caches keyed by both manifests; see [Go caches](#go-caches).
+`golangci-lint` runs via `go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@$(GOLANGCI_LINT_VERSION)` at the version pinned in `Makefile`, following upstream guidance. CI restores Go caches keyed by both manifests; see [Go caches](#go-caches).
 
 ### Pins without Dependabot
 
@@ -60,8 +58,7 @@ Update these by hand, and run the check beside each one:
 - `golangci-lint`: `GOLANGCI_LINT_VERSION` in `Makefile`. Check: `make lint`.
 - Docker in the release workflow: `version` of `docker/setup-docker-action`, twice in `.github/workflows/release.yml`. Check: run the Release workflow with `dry_run`.
 - Redis image of the tests: `redis@sha256:` under `services` in `.github/workflows/ci.yml` and `release.yml`. Check: `make test-redis` against a container of the new image.
-- CycloneDX schemas: the tag and four digests in `scripts/native-inventory-schema.sh`, and the directory name in `scripts/test-release-archive.sh`. Check: `make release-archive-test`.
-- Minimum macOS version of the archive: `MACOS_MINIMUM` in `Makefile`. Check: after `make build`, `vtool -show-build bin/axiom-server` reports it as `minos`. At each Go update, compare it with the lowest macOS version in the Go release notes.
+- Lowest macOS version of the archive: the linker of Go writes it. At each Go update, compare the version in `README.md` with the Go release notes. Check: after `make build`, `vtool -show-build bin/axiom-server` reports it as `minos`.
 
 ## Make targets
 
@@ -69,9 +66,7 @@ Run `make help` to list available Makefile targets:
 
 | Target | Description |
 | --- | --- |
-| `baml-check` | Check generator, module, and native-library pins agree. |
-| `build` | Build the stripped service binary with CGO. |
-| `build-baml-check` | Build the standalone diagnostic for this release platform. |
+| `build` | Build the stripped, static service binary. |
 | `clean` | Remove local binaries and coverage artifacts. |
 | `container-smoke` | Check runtime responses, log privacy, and shutdown. |
 | `container-smoke-test` | Verify rejection of unsafe runtime images. |
@@ -80,14 +75,11 @@ Run `make help` to list available Makefile targets:
 | `diagrams-check` | Check diagram geometry, sources, and generated SVGs. |
 | `docker-build` | Build the non-root runtime image. |
 | `fmt` | Format maintained Go source files. |
-| `fuzz` | Fuzz parsers and output policy across five sequential targets without the native library (`FUZZTIME` defaults to `30s`). |
-| `generate` | Regenerate and format the BAML client. |
+| `fuzz` | Fuzz parsers and output policy across five sequential targets (`FUZZTIME` defaults to `30s`). |
 | `generate-check` | Fail if committed generated code is stale. |
 | `help` | List available targets. |
 | `lint` | Vet build variants and check Go code and workflow files. |
-| `native-baml` | Download and verify the pinned native library for this host. |
-| `release-archive` | Package the service and verified native library for this host. |
-| `release-archive-runtime-test` | Check standard archive packaging and runtime behavior without downloading CycloneDX schemas. |
+| `release-archive` | Package the service for this host. |
 | `release-archive-smoke` | Check an extracted archive's liveness and clean shutdown. |
 | `release-archive-test` | Check archive contents, repeatability, and runtime behavior. |
 | `run` | Run the service using the current environment. |
@@ -97,64 +89,9 @@ Run `make help` to list available Makefile targets:
 | `test-redis` | Run the contract and tenant quota tests against a real Redis. |
 | `tidy-check` | Fail if module metadata is not tidy. |
 | `toolchain-check` | Check Go versions in modules, the image, and documentation. |
-| `tools-baml` | Install the generator version declared in `generators.baml`. |
 | `vuln` | Check reachable Go vulnerabilities. |
 
 ## Regenerating code
-
-### BAML client
-
-The BAML client in `baml_client/` is generated from `baml_src/`. Regenerate it with:
-
-```sh
-make generate
-```
-
-`make generate` runs these steps in order (where `<version>` is the version in `baml_src/generators.baml`):
-
-1. Runs `make baml-check` to verify `baml_src/generators.baml`, `ARG BAML_LIB_VERSION` in [Dockerfile](../Dockerfile), and `github.com/boundaryml/baml` in [go.mod](../go.mod) all specify `<version>`.
-2. Runs `make native-baml` to download and verify the host native library against checksums pinned in [Dockerfile](../Dockerfile).
-3. Compiles `baml-cli` into `bin/baml-cli-<version>` via `make tools-baml`.
-4. Runs `bin/baml-cli-<version> generate --from baml_src`.
-5. Formats generated files with `gofmt -w baml_client`.
-6. Cleans and sorts imports with `goimports -w baml_client`.
-
-### BAML upgrade
-
-Dependabot surfaces `github.com/boundaryml/baml` updates in a first-match `baml` group evaluated before general version grouping rules, with a three-day default cooldown (`cooldown.default-days: 3`) across all ecosystems. Because Dependabot updates only `go.mod` and `go.sum`, its PR fails `make baml-check` in `Test with race detection`, `Check generated code`, and `Test API docs in browser`, and fails the Dockerfile version check in `Build service and runtime image`.
-
-Do not push to the Dependabot branch. Open a separate PR with the coordinated update below and include `Supersedes #<number>` in its description. Leave the Dependabot PR open until the replacement merges so Dependabot closes it on its next run. Close it manually with a link to the merged PR only if it remains open after the next weekly run.
-
-Upgrade BAML dependencies and native CFFI binaries in this order (replace `<version>` with the BAML release version without a `v` prefix, and `<asset-name>` with each of the four native library filenames listed in the `native-baml` target of `Makefile`):
-
-1. Update `baml_src/generators.baml`, `ARG BAML_LIB_VERSION`, and all four native checksums (`ARG BAML_LIB_SHA256_AMD64`, `ARG BAML_LIB_SHA256_ARM64`, `ARG BAML_LIB_SHA256_DARWIN_AMD64`, `ARG BAML_LIB_SHA256_DARWIN_ARM64`) in [Dockerfile](../Dockerfile). Download all four assets, hash each with `shasum -a 256`, strip the `sha256:` prefix from GitHub's digest, and compare (GitHub digests check upload/transport integrity, not publisher integrity; native CFFI assets have no checksum sidecars or signatures):
-   ```sh
-   gh api repos/BoundaryML/baml/releases/tags/<version> --jq '.assets[] | select(.name == "<asset-name>") | .digest'
-   ```
-2. Update the Go module and run `go mod tidy` immediately after `go get` so stale `go.sum` entries do not fail `make tidy-check`:
-   ```sh
-   go get github.com/boundaryml/baml@v<version>
-   go mod tidy
-   ```
-3. Clear cached native binaries, verify parity, and regenerate client code (`rm -f bin/libbaml_cffi.*` must run before `make native-baml`, because a cached library from the old version fails checksum validation rather than being replaced):
-   ```sh
-   rm -f bin/libbaml_cffi.*
-   make native-baml
-   make baml-check
-   make generate
-   ```
-4. Run the test suite and verify the container image:
-   ```sh
-   make test
-   make docker-build container-smoke
-   ```
-5. Run classifier message-table, fake Bedrock adapter contract, and retry attempt tests with the verified native library (use `bin/libbaml_cffi.so` on Linux):
-   ```sh
-   BAML_LIBRARY_PATH="$PWD/bin/libbaml_cffi.dylib" \
-   BAML_LIBRARY_DISABLE_DOWNLOAD=true BAML_LOG=off \
-   go test -race -count=1 -run 'Classif|Adapter|Attempts' ./internal/llm
-   ```
-   `internal/llm/classify_test.go`, `internal/llm/adapter_contract_test.go`, and `internal/llm/retry_contract_test.go` pin error classes, statuses, context cancellation normalization, and SDK attempt counts so upstream behavior changes are caught before merging.
 
 ### Swagger documentation
 
@@ -210,7 +147,7 @@ make diagrams-check
 #### Placing cards and circles
 
 - **Canvas**: at most 840 px wide and 800 px tall (920 px for `seed-graph`). Each SVG must stay under 250 KB, and all six combined under 600 KB.
-- **Cards**: 184 px wide and at least 56 px tall, growing by 20 px per extra detail line, with at least 24 px between cards. In `system-components`, cards sit on four columns (x = 16, 224, 432, 640) and 96 px layers starting at y = 88; the last layer holds the edge-less shared band.
+- **Cards**: 184 px wide and at least 56 px tall, growing by 20 px per extra detail line, with at least 24 px between cards. In `system-components`, cards sit on three columns (x = 16, 224, 432) and 96 px layers starting at y = 88; the last layer holds the edge-less shared band.
 - **Circles**: every seed circle has the same radius, the smallest fitting the longest wrapped label with 4 px padding (46 px). Centers sit at x = 78 + 136 × n with at least 40 px between circles in a column; each group keeps 16 px between its dashed border and its circles on the left, right, and bottom below a 28 px title band.
 - **Connector geometry**: orthogonal segments with corners rounded up to 6 px and 8 px arrowheads stopping 5 px before the target. The visible line before the arrowhead is at least 24 px for dashed edges and circle-to-circle edges, and at least 10 px otherwise.
 - **Connector clearance**: 16 px canvas margins, node clearance, 12 px between parallel or collinear segments, a 600 px edge length limit, no crossings, overlaps, or shared ports, and no edge passing through a group it does not belong to.
@@ -218,7 +155,7 @@ make diagrams-check
 #### Checks against the code
 
 - **Routes**: every GET and POST registration in `internal/server` and `internal/api` must appear on its `request-path` card with complete method and path, and every displayed route must be registered.
-- **Imports**: `system-components` draws the transitive reduction of imports between displayed packages (an arrow is drawn only when no longer chain implies it, and reachability matches real imports). Every non-test package needs a card or an explicit exclusion (`docs`, `test/...`, and generated `baml_client` subpackages); `internal/config`, `internal/telemetry`, and `internal/domain` are imported throughout and form the edge-less band.
+- **Imports**: `system-components` draws the transitive reduction of imports between displayed packages (an arrow is drawn only when no longer chain implies it, and reachability matches real imports). Every non-test package needs a card or an explicit exclusion (`docs`, `test/...` and `evaluation/...`); `internal/config`, `internal/telemetry`, and `internal/domain` are imported throughout and form the edge-less band.
 - **Seed curriculum**: topics, `depends_on` and `is_a` relations, and subtitle counts come from `internal/graph/seed.json`, and each group must be one connected component.
 
 #### Text, theme and motion
@@ -287,7 +224,7 @@ Run the full unit and contract suite with race detection:
 make test
 ```
 
-`make test` verifies the native BAML library and exports `BAML_LIBRARY_PATH` and `BAML_LIBRARY_DISABLE_DOWNLOAD=true`. `internal/llm` tests stop with an error when either is missing: without them the runtime may download the library and leave an idle connection that triggers goroutine leak detection. When running `go test` directly, run `make native-baml` first and set both variables as in [BAML upgrade](#baml-upgrade).
+`make test` needs a C compiler for the race detector. Without one, run `CGO_ENABLED=0 go test ./...`, on macOS also with `-race`.
 
 Run unit tests with statement coverage:
 
@@ -303,7 +240,7 @@ Each package suite runs under `make test` (or `go test -race <path>`):
   - Settings: each name in `.env.example` must occur in the code, and each setting in the code must be in the example or in a short list in `test/docs/env_example_test.go`.
 - `internal/config`: validates environment variables, timeouts, ports, log levels, CIDR proxy allowlists, origin URLs, learner history limits (`MAX_MASTERED_TOPICS`), and resource link settings (`RESOURCE_LINK_CHECK`, `RESOURCE_LINK_TIMEOUT`).
 - `internal/graph`: tests graph construction, cycle-safe BFS, topological sort, prerequisites, JSON parsing, cognitive shadow states with and without learner history, and that a topic without evidence is never `mastered`.
-- `internal/llm`: tests BAML adapter translation, context cancellation propagation, error wrapping, and prompt exclusion of mastered prerequisites.
+- `internal/llm`: tests the requests to each provider, reading of replies, context cancellation propagation, error wrapping, and prompt exclusion of mastered prerequisites.
 - `internal/service`: tests pipeline orchestration, deduplication, unknown topic rejection, VARK and learner history validation, mastered prerequisite exclusion while keeping full prerequisite chains, removal of generated mastered items (`_meta.items_skipped_mastered`), the count of missing prerequisites (`_meta.prerequisites_missing`), progress callbacks, breaker transitions, and outbound resource link checks (HEAD with GET fallback on 405/501, redirect limits, shared deadlines, bounded concurrency, proxy/cookie exclusion, non-public dial refusals, `_meta.resources_unreachable`).
 - `internal/idempotency`: tests the bounded in-memory store, reservation lifecycle, TTL expiration, evicting expired before oldest entries, keeping running reservations, and concurrent access.
 - `internal/server` and `internal/api`: tests Fiber v3 routing, constant-time token checks, local and Redis IP rate limits, request IDs, access logging, panic recovery, error envelopes, learner history validation (contradictions, mastery limits, repeated/comma-separated/empty query params, `unassessed` state), link-check wiring, idempotency replay/mismatch/conflict, SSE contracts (sequence, JSON errors before streaming, upstream errors, deadlines), and real TCP disconnect cancellation with permit release after planner return.
@@ -365,15 +302,13 @@ Seven tests in `internal/service/reasoning_test.go` run inside `testing/synctest
 
 Server, lifecycle, and real-transport tests stay on wall-clock time because constructing a Fiber app inside a `synctest` bubble blocks process-wide framework loops and deadlocks bubble exit.
 
-### Native provider contract tests
+### Provider contract tests
 
-`internal/llm` exercises the generated BAML client and native CFFI runtime against loopback Bedrock Converse, OpenAI Chat Completions (shared by OpenAI, Ollama, and `openai-generic`), Anthropic Messages, and Google AI GenerateContent fixtures, using loopback endpoints and dummy credentials where required.
+`internal/llm` sends requests to loopback Bedrock Converse, OpenAI Chat Completions (shared by OpenAI, Ollama, and `openai-generic`), Anthropic Messages, and Google AI GenerateContent fixtures, using loopback endpoints and dummy credentials where required.
 
-Run `make native-baml`, then execute the adapter contracts (use `bin/libbaml_cffi.so` on Linux):
+Run the adapter contracts:
 
 ```sh
-BAML_LIBRARY_PATH="$PWD/bin/libbaml_cffi.dylib" \
-BAML_LIBRARY_DISABLE_DOWNLOAD=true BAML_LOG=off \
 go test -race -count=1 -run Adapter ./internal/llm
 ```
 
@@ -390,7 +325,7 @@ Setup isolates AWS config and credentials with empty temporary files (`AWS_CONFI
 
 Tests run serially because the adapter reads process environment variables. The matrix checks validated items, empty output, malformed envelopes/content, finish reasons, HTTP failures, closed connections without response, and attempt counts. It also checks that cancellation before dispatch, including during adapter setup, prevents inference. Deadline cases verify caller deadline expiration, with return and disconnect both occurring between the deadline and 250 ms after it.
 
-HTTP and MCP contracts check public error envelopes, breaker exclusions, learner identifier omission from upstream requests, and unknown-status diagnostic omission from public errors and spans even with content capture enabled. A loopback receiver confirms configured native export credentials do not cause the adapter to export traces, while a direct native call with those credentials would export the diagnostic.
+HTTP and MCP contracts check public error envelopes, breaker exclusions, learner identifier omission from upstream requests, and unknown-status diagnostic omission from public errors and spans even with content capture enabled.
 
 ### Swagger contract tests
 
@@ -414,7 +349,7 @@ Transport execution:
 
 - **In-process**: standard cases run via Fiber's `app.Test`.
 - **Ephemeral TCP listeners**: parser-level 400 (`bad_request`), 408 (`request_timeout`), 413 (`payload_too_large`), and 431 (`request_header_fields_too_large`) bind `127.0.0.1:0` and shut down explicitly with no fixed ports or sleeps, because `app.Test` masks low-level parser errors. Every operation tests oversized body/headers and a 200 ms read timeout; slow-client cases send incomplete requests over raw TCP and read with `http.ReadResponse`, and malformed requests exercise all three probes.
-- **Panic recovery**: HTTP 500 cases exercise route-handler recovery, while the reasoning service recovers planner panics in the executing goroutine. `TestPlannerPanicReturnsInternalError` checks HTTP 500 `internal_error` and a succeeding follow-up request; panic tests also check correlation, redaction in logs/traces/output, and permit release under concurrent failures and cancellation. Native init failures abort before `main`; see [Native Library Failures](operations.md#native-library-failures).
+- **Panic recovery**: HTTP 500 cases exercise route-handler recovery, while the reasoning service recovers planner panics in the executing goroutine. `TestPlannerPanicReturnsInternalError` checks HTTP 500 `internal_error` and a succeeding follow-up request; panic tests also check correlation, redaction in logs/traces/output, and permit release under concurrent failures and cancellation.
 
 ### HTTP connection tests
 
@@ -497,9 +432,7 @@ Test an existing image by passing `IMAGE` (replace `axiom-ci` with the target ta
 make container-smoke IMAGE=axiom-ci
 ```
 
-Pass `BAML_DIAGNOSTIC=1` to both `docker-build` and `container-smoke` to build the Dockerfile target `runtime-with-baml-check` and test the diagnostic against both the bundled library and a missing path in a read-only container without network access. For `runtime-inventory` images, run `make container-smoke RELEASE_NATIVE_INVENTORY=true`, which requires `/app/baml-native.cdx.json` to be a regular file with mode `0644`.
-
-For both variants, the script verifies the server entrypoint is PID 1, `/app` files and modes match, and the `mcp` argument writes newline-delimited JSON-RPC on stdout. Service checks run in order:
+The script verifies the server entrypoint is PID 1, `/app` files and modes match, the image sets no `BAML_` variable, and the `mcp` argument writes newline-delimited JSON-RPC on stdout. Service checks run in order:
 
 1. Compiles `test/fakebedrock/cmd/fakebedrock`.
 2. Starts the HTTP stub in `ok` mode on an ephemeral port serving Bedrock Converse routes.
@@ -509,7 +442,7 @@ For both variants, the script verifies the server entrypoint is PID 1, `/app` fi
 6. Calls `GET /health` and asserts HTTP 200.
 7. Calls unauthenticated `POST /api/v1/adaptive-plan` and asserts HTTP 401 Unauthorized.
 8. Calls authenticated `POST /api/v1/adaptive-plan` with valid learner input and asserts HTTP 200 with generated plan items.
-9. Stops with `docker stop --time 30`, asserts exit code 0, and verifies logs are exclusively JSON objects without `student-42` or raw native `[BAML` records.
+9. Stops with `docker stop --time 30`, asserts exit code 0, and verifies logs are exclusively JSON objects without `student-42`.
 10. Restarts the stub in `throttle` mode and a fresh container, asserting authenticated plan requests return HTTP 503 `service_unavailable` with `Retry-After: 5`.
 11. Stops the container and verifies clean shutdown and JSON log privacy.
 12. Runs with `GRAPH_FILE=/usr/share/axiom-engine/graphs/computer-science.json`, verifying 130 topics (including `SQL` and `TCP`), the next topics, the study order for `Transactions`, the topic to check for `HTTPS`, plan generation, clean shutdown, and private JSON logs.
@@ -522,27 +455,23 @@ Temporary files, fixtures, and containers clean up on exit or failure. Every fai
 
 [Release archives](deployment.md#release-archives) lists the files of an archive. `tools/third-party-licenses` writes `THIRD_PARTY_LICENSES` from the module list of the built binary and the module cache, for the archives and for the image, and stops for a module without a license file that it recognizes.
 
-- `make release-archive`: builds the service, verifies the native library, and creates a deterministic `.tar.gz` archive (requires GNU tar; `brew install gnu-tar` on macOS).
-- `make release-archive-smoke`: clears inherited internal tokens, `BAML_LOG`, `HOME` and the two `BAML_LIBRARY_*` settings, so the launcher must find the library beside it, launches the server, checks `/livez` via `./axiom-server-launch healthcheck`, and asserts exit 0 on `SIGTERM`.
-- `make release-archive-test`: verifies default members/modes, repeatable packaging, offline launch (including paths with spaces), the library lookup of the launcher (beside it, a set path, two files, none, with and without `HOME`), native log privacy on success/failure, rejected log levels, stdio framing, argument/signal forwarding, and invalid version, non-numeric timestamp, and missing library failures.
-  - Also builds the opt-in diagnostic archive (`0755` binary verifying the bundled library and rejecting a one-byte change) and validates the optional native inventory against the archive digest, shipped library, and pinned CycloneDX schema.
-- `CGO_ENABLED=0 go test ./cmd/axiom-baml-check`: runs diagnostic unit tests across all release platform fixtures.
+- `make release-archive`: builds the service and creates a deterministic `.tar.gz` archive (requires GNU tar; `brew install gnu-tar` on macOS).
+- `make release-archive-smoke`: clears inherited internal tokens, `HOME` and `XDG_CACHE_HOME`, starts the program, checks `/livez` via `./axiom-server healthcheck`, asserts exit 0 on `SIGTERM`, and compares the version that `axiom-server-launch` prints.
+- `make release-archive-test`: verifies members and modes, repeatable packaging, that a build of every package from the start gives the same program, that the license file names each module, that the Linux program needs no shared library, start and stop through `axiom-server-launch`, inherited settings, and the errors for an invalid version and a non-numeric timestamp.
 
 Packaging variables (used only during build, packaging, and testing; no runtime configuration):
 
-- `BAML_DIAGNOSTIC`: `0` (default) or `1` to build `axiom-baml-check` with CGO disabled and bundle it into the service, archive, or image.
 - `RELEASE_VERSION`: archive version string (default `dev`).
 - `RELEASE_DIR`: output directory (default `$(BIN_DIR)/release`).
 - `SOURCE_DATE_EPOCH`: archive entry timestamp (default HEAD commit timestamp via `git log -1 --format=%ct`).
-- `RELEASE_NATIVE_INVENTORY=true`: adds the native library inventory; omit for the standard five-file archive.
 
 Optional test variables: `RELEASE_TEST_DIR` (scratch directory, default `TMPDIR` or `/tmp`) and `RELEASE_SMOKE_PORT` (local smoke port, default `8080`).
 
-In CI, `workflow_dispatch` dry runs accept any non-tag ref, name archives `dev-<12-character commit>`, build and smoke-test all three platforms, and produce checksums without signing or publishing. Enabling `native_inventory` builds and verifies inventories in all three archives and both exported OCI images; workflow artifacts are retained for one day.
+In CI, `workflow_dispatch` dry runs accept any non-tag ref, name archives `dev-<12-character commit>`, build and smoke-test all three platforms, and produce checksums without signing or publishing. Workflow artifacts are retained for one day.
 
 ### Fuzz and property tests
 
-Five Go native fuzz targets in `internal/graph`, `internal/config`, `internal/api`, and `internal/service` run without the native BAML library (`FUZZTIME` defaults to `30s`):
+Five Go native fuzz targets in `internal/graph`, `internal/config`, `internal/api`, and `internal/service` (`FUZZTIME` defaults to `30s`):
 
 ```sh
 make fuzz
@@ -594,7 +523,7 @@ make lint
 `make lint` stops early if `shellcheck` is not on PATH. It runs:
 
 - `shellcheck` on every shell script in the repository, listed in the `lint` target of `Makefile`. `go test ./test/ci` fails if any shell script is missing.
-- `./scripts/test-release-inventory-workflow.sh` and `./scripts/test-release-provenance.sh`.
+- `./scripts/test-release-workflow.sh` and `./scripts/test-release-provenance.sh`.
 - `go vet ./...`, `go vet -tags e2e ./...`, and `go -C tools vet ./...`.
 - `golangci-lint`, with the linters that `.golangci.yml` enables, on the root and `tools` modules.
 - `go tool -modfile=tools/go.mod actionlint` on the workflows. Invalid workflow syntax or expressions fail the required `Lint` check.
@@ -624,7 +553,7 @@ make toolchain-check
 ```
 
 - `tidy-check`: runs `go mod tidy` and `go -C tools mod tidy` and fails on diffs in `go.mod`, `go.sum`, `tools/go.mod`, or `tools/go.sum`.
-- `generate-check`: regenerates BAML and Swagger files and fails on modified or untracked files.
+- `generate-check`: regenerates the Swagger files and fails on modified or untracked files.
 - `toolchain-check`: prints all seven Go version sites and fails if any is missing or differs from root `go.mod`.
 
 ## Continuous integration jobs
@@ -638,28 +567,28 @@ Runs on push to `main` and on pull requests. Every job except the parts in `race
 - **`lint`** (`Lint`): runs `make lint` and `make diagrams-check`.
 - **`race`** (`Test with race detection (<part>)`): four jobs side by side. Each runs `make cover PART=<part>` with race detection and `-count=1`, so no earlier test result is reused, with a Redis service container pinned by digest, and uploads its `coverage.out` as the workflow artifact `coverage-<part>`. `mcp` tests `internal/mcpserver`; `server-a` and `server-b` share the tests of `internal/server` by one name pattern in the `Makefile`; `rest` tests every other package, so a new package needs no change, and then runs `make test-redis`.
 - **`test`** (`Test with race detection`): waits for `race`, always runs, and fails unless every part succeeded.
-- **`generated`** (`Check generated code`): runs `make tools-baml generate-check tidy-check toolchain-check`.
+- **`generated`** (`Check generated code`): runs `make generate-check tidy-check toolchain-check`.
 - **`vulnerabilities`** (`Check reachable vulnerabilities`): runs `make vuln` and fails on reachable vulnerabilities.
 - **`image`** (`Build service and runtime image`): builds and loads `axiom-ci` via pinned `docker/setup-buildx-action` and `docker/build-push-action`, then runs `make container-smoke container-smoke-test IMAGE=axiom-ci`.
   - No host service build runs here because Docker compiles `./cmd/server` and required `Analyze Go` runs `make build` on every push to `main` and PR; Go remains installed so the smoke script can compile its Bedrock fixture.
-  - Uses GitHub Actions layer cache (`ci-runtime`, PR read-only, `main` push exports `mode=max`) with provenance and SBOM disabled. `.dockerignore` excludes root Markdown, `scripts`, and `tools` for layer reuse; code edits compile cold because BuildKit cache mounts are not exported, and native library downloads stay uncached (1 s overhead).
+  - Uses GitHub Actions layer cache (`ci-runtime`, PR read-only, `main` push exports `mode=max`) with provenance and SBOM disabled. `.dockerignore` excludes root Markdown, `scripts`, and `tools` for layer reuse; code edits compile cold because BuildKit cache mounts are not exported.
 - **`browser`** (`Test API docs in browser`): requires preinstalled `google-chrome`, exports `ROD_BROWSER_BIN`, runs `make test-e2e` with `E2E_ARTIFACTS_DIR=${{ runner.temp }}/browser-artifacts`, and on failure uploads `browser-failure` from `${{ runner.temp }}/browser-artifacts` (retains artifacts for 14 days, warns if no files exist).
 
 #### Go caches
 
-CI disables the automatic `actions/setup-go` cache and restores/saves caches explicitly using keys from `scripts/ci-go-cache.sh` (to print them, run `./scripts/ci-go-cache.sh modules` or `./scripts/ci-go-cache.sh test` from the repository root after Go is set up; `lint` also needs `GOLANGCI_LINT_CACHE`). Every key includes runner OS, architecture, image (`ImageOS`), resolved Go version, and a digest of `go.mod`, `go.sum`, `tools/go.mod`, and `tools/go.sum`. Build caches also include C compiler version and the `Dockerfile` BAML native library version and checksums because CGO compiles against them.
+CI disables the automatic `actions/setup-go` cache and restores/saves caches explicitly using keys from `scripts/ci-go-cache.sh` (to print them, run `./scripts/ci-go-cache.sh modules` or `./scripts/ci-go-cache.sh test` from the repository root after Go is set up; `lint` also needs `GOLANGCI_LINT_CACHE`). Every key includes runner OS, architecture, image (`ImageOS`), resolved Go version, and a digest of `go.mod`, `go.sum`, `tools/go.mod`, and `tools/go.sum`. Build caches also include the C compiler version, because the race detector builds with cgo.
 
 | Cache | Key prefix | Restored / saved by | Holds |
 | --- | --- | --- | --- |
-| Modules | `go-modules-v1-` | every job except `test`, and `verify` of `release.yml` / `lint` | Go module cache |
-| Race and coverage build | `go-build-v1-test-` | `race` and `verify` of `release.yml` / the `rest` part of `race` | Go build cache |
-| Vet and lint build | `go-build-v1-lint-` | `lint` and `verify` of `release.yml` / `lint` | Go build cache and `golangci-lint` cache (`$RUNNER_TEMP/golangci-lint` via `GOLANGCI_LINT_CACHE`) |
+| Modules | `go-modules-v2-` | every job except `test`, and `verify` of `release.yml` / `lint` | Go module cache |
+| Race and coverage build | `go-build-v2-test-` | `race` and `verify` of `release.yml` / the `rest` part of `race` | Go build cache |
+| Vet and lint build | `go-build-v2-lint-` | `lint` and `verify` of `release.yml` / `lint` | Go build cache and `golangci-lint` cache (`$RUNNER_TEMP/golangci-lint` via `GOLANGCI_LINT_CACHE`) |
 
 - **Who writes**: every run restores; only a succeeding push to `refs/heads/main` saves on an exact-key miss. Pull requests (including forks) and failing jobs never write caches, though PRs read entries saved on `main` ([cache scope rules](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching)). GitHub caches are immutable, so a new key writes a new entry.
 - **Cold and evicted caches**: misses only slow runs; every check still runs, and only public module sources, compiled packages, and lint analysis results are cached (never workspace files, `bin/`, or credentials).
 - **Modules**: these jobs share one entry written by `lint` (which downloads the most modules) and restore exact keys only, because Go never prunes the module cache and fallback would retain outdated versions; a dependency update therefore downloads once and saves a fresh entry from `main`. The key includes the `Makefile` `golangci-lint` version downloaded via `go run`.
 - **Build caches**: `race` and `lint` keep separate non-overlapping prefixes because race/coverage, vet, and lint builds have different compiler inputs. Keys end with the ISO week, so the first push to `main` each week saves a fresh entry that picks up changes since the last one. Go drops build entries unused for five days, so a restored entry does not grow without bound.
-  - Until that fresh entry exists, a restore falls back first to the same manifests, then to any manifests with the same toolchain and job variant: runner, Go version, compiler, native library pins, and (for `lint`) `golangci-lint` version and `.golangci.yml`.
+  - Until that fresh entry exists, a restore falls back first to the same manifests, then to any manifests with the same toolchain and job variant: runner, Go version, compiler, and (for `lint`) `golangci-lint` version and `.golangci.yml`.
 - **Resetting**: raise `generation` in `scripts/ci-go-cache.sh` to start every cache over, for example after a corrupt save.
 
 `go test ./test/ci` (run in `make test`) verifies this cache policy, the key script, save guards, separate keys, job commands, required check names, and removal of the host build.
@@ -693,9 +622,9 @@ This workflow uses `pull_request`, so GitHub reads its definition from the pull 
 
 ### `release.yml`
 
-Runs on pushed `v*` tags and `workflow_dispatch` (input `dry_run`, default `true`). Enable `native_inventory` on a manual run or set repository variable `RELEASE_NATIVE_INVENTORY` to `true` for pushed tags to verify CycloneDX inventories and pinned native bytes in each checksummed archive and select the `runtime-inventory` image target.
+Runs on pushed `v*` tags and `workflow_dispatch` (input `dry_run`, default `true`).
 
-Dry runs verify images from the OCI export; publishing jobs run in the `release` environment and fetch images by pushed digest from the registry. `merge` waits for every archive to pass verification, checks the staged index digest and platform manifests before setting the version tags, and passes that digest to `attest`, `sign` and `publish-release`.
+Dry runs verify images from the OCI export; publishing jobs run in the `release` environment and fetch images by pushed digest from the registry. `merge` waits for every archive to pass verification, checks that the index has both platforms before it sets the version tags, and passes that digest to `attest`, `sign` and `publish-release`.
 
 A release commit updates `CHANGELOG.md`, `CITATION.cff`, and the install examples in `README.md` and `docs/deployment.md` together, checked by `test/docs/install_version_test.go`.
 
@@ -703,10 +632,9 @@ A release commit updates `CHANGELOG.md`, `CITATION.cff`, and the install example
   - Checks that publishing runs use a `v*` tag on `main`, and stops via `scripts/release-state.sh` if that tag is already published.
   - Checks `CHANGELOG.md` via `scripts/release-notes.sh` (using `CITATION.cff` on non-tag dry runs).
   - Runs `make lint test` with the same Redis service container in every mode. It restores the module, race and lint caches that `ci.yml` saved on `main` (see [Go caches](#go-caches)). No job of a release saves a cache, because no other branch or tag could read it.
-  - Runs with inventories also build and smoke-test the default amd64 image; without them, `build` or `dry-run` tests that image.
-- **`archives`**: builds and smoke-tests native archives on `ubuntu-24.04` (`linux/amd64`), `ubuntu-24.04-arm` (`linux/arm64`), and `macos-15` (`darwin/arm64`, whose image has GNU tar), running `release-archive-runtime-test` by default or `release-archive-test` with inventory enabled.
+- **`archives`**: builds and smoke-tests the archives on `ubuntu-24.04` (`linux/amd64`), `ubuntu-24.04-arm` (`linux/arm64`), and `macos-15` (`darwin/arm64`, whose image has GNU tar), running `release-archive-test`.
 - **`checksums`**: hashes all three archives into `checksums.txt` and verifies SHA-256 digests.
-- **`dry-run`** (when not publishing): installs Docker CE pinned in `.github/workflows/release.yml`, builds natively on `ubuntu-latest` (amd64) and `ubuntu-24.04-arm` (arm64) into a containerd image store for `make container-smoke`, and exports an OCI archive with SBOM and provenance. The job fails unless this SBOM names the service with the version of the build, which is `v0.0.0-dev-<commit>` without a tag. With inventories off, amd64 uses `make docker-build-release` (which runs the `docker-build` recipe with both exports) and smoke-tests the default image once; archive and checksum artifacts stay for one day and nothing is pushed or signed.
+- **`dry-run`** (when not publishing): installs Docker CE pinned in `.github/workflows/release.yml`, builds natively on `ubuntu-latest` (amd64) and `ubuntu-24.04-arm` (arm64) into a containerd image store for `make container-smoke`, and exports an OCI archive with SBOM and provenance. The job fails unless this SBOM names the service with the version of the build, which is `v0.0.0-dev-<commit>` without a tag. amd64 uses `make docker-build-release` (which runs the `docker-build` recipe with both exports) and smoke-tests the default image once; archive and checksum artifacts stay for one day and nothing is pushed or signed.
 - **`build`** (publishing): installs Docker CE pinned in `.github/workflows/release.yml`, builds and loads each native image, runs `make container-smoke`, logs in, pushes `ghcr.io/victoroide/axiom-engine:<commit SHA>-<arch>` with up to three tries, confirms pushed digest equals built digest, and uploads the digest artifact. Both architectures build natively, without QEMU.
 - **`merge`**, **`attest`**, **`sign`**, **`release`**: after `checksums` passes, merges both digests into one index tagged `<tag>` and `<version>` with `docker buildx imagetools create`, attests and keylessly signs that digest, and creates a draft GitHub release, marked as a prerelease for a tag with a hyphen, with notes from `scripts/release-notes.sh`, a short introduction for new readers followed by the changelog section (refreshing notes on a single existing draft, and stopping via `scripts/release-state.sh` if published or duplicated).
 - **`publish-archives`** (publishing): signs `checksums.txt` keylessly with Cosign (`checksums.txt.sigstore.json`), checks via `scripts/release-state.sh` that the release is a single draft, and uploads archives, checksums, and signature bundle with `--clobber`.

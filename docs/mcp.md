@@ -6,13 +6,13 @@ AxiomEngine provides a Model Context Protocol (MCP) server running over standard
 
 ## Server Execution
 
-For an extracted archive, run the `mcp` subcommand through the launcher in the extracted directory (see [Run an extracted archive](../README.md#run-an-extracted-archive)).
+For an extracted archive, run the `mcp` subcommand in the extracted directory (see [Run an extracted archive](../README.md#run-an-extracted-archive)).
 
 ```sh
-./axiom-server-launch mcp
+./axiom-server mcp
 ```
 
-For a source build, copy `scripts/axiom-server-launch` beside the built `axiom-server` in `bin/`, where `make native-baml` writes the library (`libbaml_cffi.dylib` on macOS, `libbaml_cffi.so` on Linux). The launcher uses that library. Then run the launcher from that directory.
+For a source build, run `make build`, then `bin/axiom-server mcp`.
 
 ### Architecture and Transport
 
@@ -46,7 +46,7 @@ export AXIOM_AUTH_AUDIENCE=https://api.example/axiom AXIOM_AUTH_JWKS_URL=https:/
 export AXIOM_TENANT_QUOTA_ENABLED=true REDIS_URL=redis://redis.internal:6379
 export MCP_PUBLIC_URL=https://mcp.example/mcp MCP_BIND_ADDR=192.0.2.10:8443
 export MCP_TLS_CERT_FILE=/etc/axiom/tls.crt MCP_TLS_KEY_FILE=/etc/axiom/tls.key
-./axiom-server-launch mcp-http
+./axiom-server mcp-http
 ```
 
 #### Resource and audience
@@ -136,20 +136,18 @@ The endpoint also answers clients that open with `initialize`, in revision 2025-
 
 ## Client Configuration
 
-Six of the seven tools read only the curriculum and need no model provider. For them, run `axiom-server-launch mcp` from an extracted release archive:
+Six of the seven tools read only the curriculum and need no model provider. For them, run `axiom-server mcp` from an extracted release archive:
 
 ```json
 {
   "mcpServers": {
     "axiom-engine": {
-      "command": "/absolute/path/axiom-server-launch",
+      "command": "/absolute/path/axiom-server",
       "args": ["mcp"]
     }
   }
 }
 ```
-
-Use the launcher as the client command, because native diagnostics can appear on stdout and disrupt JSON-RPC framing. It [switches them off](configuration.md#native-logging), and it uses the native library beside it ([Run an archive](deployment.md#run-an-archive)).
 
 With the image, set `command` to `docker` and `args` to `["run", "--rm", "-i", "axiom-engine:local", "mcp"]`, without `env`. Build that image first, or write the name of the published one ([Container image](deployment.md#container-image)).
 
@@ -161,7 +159,7 @@ For your own curriculum, add `"GRAPH_FILE": "/absolute/path/course.json"` to `en
 {
   "mcpServers": {
     "axiom-engine": {
-      "command": "/absolute/path/axiom-server-launch",
+      "command": "/absolute/path/axiom-server",
       "args": ["mcp"],
       "env": {
         "LLM_PROVIDER": "openai",
@@ -177,7 +175,7 @@ With the image, keep the provider settings in `env` and add `"-e", "NAME"` to `a
 
 The file then holds your key, so let only your user read it.
 
-To see whether the model fits before you use it, run `axiom-server-launch check-model` with the same settings in the environment: it makes [one model call](configuration.md#model-provider-settings) and prints its result, with the reason of a failure. An assistant shows only a short error, because the reason is in the log of the server.
+To see whether the model fits before you use it, run `axiom-server check-model` with the same settings in the environment: it makes [one model call](configuration.md#model-provider-settings) and prints its result, with the reason of a failure. An assistant shows only a short error, because the reason is in the log of the server.
 
 The TypeScript client gives up after 60 seconds unless a request sets a longer `timeout`, and the default `REQUEST_TIMEOUT` of 55 seconds stays below that. If you raise it for a slow model, check the limit of your client.
 
@@ -433,7 +431,7 @@ docker run --rm -i \
   axiom-engine:local mcp
 ```
 
-The container image preconfigures `BAML_LIBRARY_PATH=/app/libbaml_cffi.so`, `BAML_LIBRARY_DISABLE_DOWNLOAD=true`, and `BAML_LOG=off`. Do not pass `-t` (`--tty`), because allocating a TTY corrupts JSON-RPC framing.
+Do not pass `-t` (`--tty`), because allocating a TTY corrupts JSON-RPC framing.
 
 ### Remote endpoint in Docker
 
@@ -474,10 +472,10 @@ Inspect and run tools interactively with the official MCP Inspector. It passes o
 ```sh
 npx @modelcontextprotocol/inspector \
   -e AWS_REGION=us-east-1 \
-  /absolute/path/axiom-server-launch mcp
+  /absolute/path/axiom-server mcp
 ```
 
-Use the [library of your platform](deployment.md#run-an-archive) and the settings of your [model provider](configuration.md#model-provider-settings). To keep an API key out of the shell history, pass it from a variable, for example `-e OPENAI_API_KEY="$OPENAI_API_KEY"`. While the Inspector runs, the key is still visible in the process list, so do not do this on a machine that you share.
+Use the settings of your [model provider](configuration.md#model-provider-settings). To keep an API key out of the shell history, pass it from a variable, for example `-e OPENAI_API_KEY="$OPENAI_API_KEY"`. While the Inspector runs, the key is still visible in the process list, so do not do this on a machine that you share.
 
 The command above starts the local server. For the remote endpoint, give the URL and the token. With `--protocol-era auto`, the version in the [table](#connect-an-assistant-over-https) uses revision 2026-07-28 instead of an older one:
 

@@ -70,7 +70,7 @@ func buildDiagrams(root string, fonts *fontSet) (result []diagram, err error) {
 		}
 		switch d.Name {
 		case "request-path":
-			shared := []string{"reasoning/graph", "reasoning/guard", "guard/baml", "baml/provider", "reasoning/traces"}
+			shared := []string{"reasoning/graph", "reasoning/guard", "guard/planner", "planner/provider", "reasoning/traces"}
 			err = schedule(d, append([]string{"client/router", "router/api", "api/handlers", "handlers/replay", "handlers/reasoning"}, shared...), append([]string{"mcp/reasoning"}, shared...))
 		case "system-components":
 			err = schedule(d, []string{"entry/server", "server/api", "api/service", "service/graph"})
@@ -97,7 +97,7 @@ func addEdge(d *diagram, from, to string) {
 
 func requestPath() diagram {
 	d := diagram{Name: "request-path", Title: "AxiomEngine request path", Subtitle: "HTTP AND MCP FLOWS",
-		Description: "HTTP clients pass through Fiber middleware and the protected API to JSON or SSE plan handlers. JSON supports Idempotency-Key replay in memory or Redis. MCP over stdio calls the same ReasoningService implementation directly. The service validates input, extracts graph context, generates topics with concurrency and circuit-breaker limits, then merges and validates output. The graph uses an embedded seed or GRAPH_FILE. The BAML registry selects Amazon Bedrock by default, or OpenAI, Anthropic, Google, Ollama or an OpenAI-compatible provider. Public probes and optional Swagger and metrics bypass API authentication. Topic routes read the graph. Optional OTLP and LangSmith exporters receive traces. Motion follows an HTTP request, then an MCP request."}
+		Description: "HTTP clients pass through Fiber middleware and the protected API to JSON or SSE plan handlers. JSON supports Idempotency-Key replay in memory or Redis. MCP over stdio calls the same ReasoningService implementation directly. The service validates input, extracts graph context, generates topics with concurrency and circuit-breaker limits, then merges and validates output. The graph uses an embedded seed or GRAPH_FILE. The model adapter sends the prompts to Amazon Bedrock by default, or OpenAI, Anthropic, Google, Ollama or an OpenAI-compatible provider. Public probes and optional Swagger and metrics bypass API authentication. Topic routes read the graph. Optional OTLP and LangSmith exporters receive traces. Motion follows an HTTP request, then an MCP request."}
 	addNode(&d, "client", "HTTP client", "JSON or SSE response")
 	addNode(&d, "router", "Fiber router", "Request ID · logs · recover", "Security headers · CORS")
 	addNode(&d, "probes", "Public endpoints", "GET /health · /livez · /readyz", "/swagger · /metrics (opt.)")
@@ -109,7 +109,7 @@ func requestPath() diagram {
 	addNode(&d, "reasoning", "ReasoningService", "Validate · subgraph · fan-out", "Merge · validate output")
 	addNode(&d, "graph", "Knowledge graph", "In memory · embedded seed", "Override with GRAPH_FILE")
 	addNode(&d, "guard", "Planner protection", "Concurrency limit", "Circuit breaker · timeout")
-	addNode(&d, "baml", "BAML planner", "Provider registry", "Per-topic generation")
+	addNode(&d, "planner", "Model adapter", "Writes the prompts", "Reads the study items")
 	addNode(&d, "provider", "Configured provider", "Amazon Bedrock (default)", "OpenAI · Anthropic · Google", "Ollama · OpenAI-compatible")
 	addNode(&d, "traces", "Trace export", "OTLP · LangSmith", "Optional exporters")
 	routes := map[string][]string{
@@ -120,7 +120,7 @@ func requestPath() diagram {
 	for i := range d.Nodes {
 		d.Nodes[i].Routes = routes[d.Nodes[i].ID]
 	}
-	for _, pair := range [][2]string{{"client", "router"}, {"router", "probes"}, {"router", "api"}, {"api", "handlers"}, {"api", "topics"}, {"handlers", "replay"}, {"handlers", "reasoning"}, {"topics", "graph"}, {"mcp", "reasoning"}, {"reasoning", "graph"}, {"reasoning", "guard"}, {"guard", "baml"}, {"baml", "provider"}, {"reasoning", "traces"}} {
+	for _, pair := range [][2]string{{"client", "router"}, {"router", "probes"}, {"router", "api"}, {"api", "handlers"}, {"api", "topics"}, {"handlers", "replay"}, {"handlers", "reasoning"}, {"topics", "graph"}, {"mcp", "reasoning"}, {"reasoning", "graph"}, {"reasoning", "guard"}, {"guard", "planner"}, {"planner", "provider"}, {"reasoning", "traces"}} {
 		addEdge(&d, pair[0], pair[1])
 	}
 	return d
@@ -128,19 +128,18 @@ func requestPath() diagram {
 
 func systemComponents() diagram {
 	d := diagram{Name: "system-components", Title: "AxiomEngine packages", Subtitle: "PACKAGE IMPORTS",
-		Description: "Go package imports reduced to direct arrows that are not implied by a longer chain. From cmd/server, HTTP packages lead through internal/server and internal/api to the reasoning service. The HTTP server imports the MCP package for the remote endpoint and internal/auth to verify access tokens. MCP and the LLM adapter import the reasoning service. The adapter imports baml_client. The API imports idempotency storage, and the service imports the graph and metrics. The standalone cmd/axiom-baml-check command checks the native library. The transitive closure of these arrows equals the non-shared imports among the packages shown. The docs and test packages are excluded, along with generated baml_client support packages whose imports are represented by baml_client. The edge-less band contains config, telemetry and domain, which are imported throughout. Motion follows cmd/server to internal/server, internal/api, internal/service and internal/graph."}
+		Description: "Go package imports reduced to direct arrows that are not implied by a longer chain. From cmd/server, HTTP packages lead through internal/server and internal/api to the reasoning service. The HTTP server imports the MCP package for the remote endpoint and internal/auth to verify access tokens. MCP and the LLM adapter import the reasoning service. The API imports idempotency storage, and the service imports the graph and metrics. The transitive closure of these arrows equals the non-shared imports among the packages shown. The docs and test packages are excluded. The edge-less band contains config, telemetry and domain, which are imported throughout. Motion follows cmd/server to internal/server, internal/api, internal/service and internal/graph."}
 	for _, n := range []struct{ id, pkg, detail string }{
-		{"entry", "cmd/server", "Startup · HTTP or stdio"}, {"server", "internal/server", "Fiber · middleware"}, {"api", "internal/api", "JSON · SSE · topic routes"}, {"mcp", "internal/mcpserver", "Stdio and remote tools"}, {"service", "internal/service", "Reasoning · Planner interface"}, {"graph", "internal/graph", "Seed · prerequisite paths"}, {"llm", "internal/llm", "BAML provider adapter"}, {"baml", "baml_client", "Generated typed client"}, {"idempotency", "internal/idempotency", "Memory or Redis replay"}, {"metrics", "internal/metrics", "Prometheus metrics"}, {"auth", "internal/auth", "Access token verifier"},
-		{"diagnostic", "cmd/axiom-baml-check", "Native library verification"},
+		{"entry", "cmd/server", "Startup · HTTP or stdio"}, {"server", "internal/server", "Fiber · middleware"}, {"api", "internal/api", "JSON · SSE · topic routes"}, {"mcp", "internal/mcpserver", "Stdio and remote tools"}, {"service", "internal/service", "Reasoning · Planner interface"}, {"graph", "internal/graph", "Seed · prerequisite paths"}, {"llm", "internal/llm", "Requests to the model"}, {"idempotency", "internal/idempotency", "Memory or Redis replay"}, {"metrics", "internal/metrics", "Prometheus metrics"}, {"auth", "internal/auth", "Access token verifier"},
 		{"config", "internal/config", "Shared startup settings"}, {"telemetry", "internal/telemetry", "Shared tracing · OTLP export"}, {"domain", "internal/domain", "Shared request / graph types"},
 	} {
 		addNode(&d, n.id, n.pkg, n.detail)
 		d.Nodes[len(d.Nodes)-1].Package = n.pkg
 	}
-	for _, pair := range [][2]string{{"entry", "server"}, {"entry", "llm"}, {"server", "api"}, {"server", "auth"}, {"server", "mcp"}, {"api", "service"}, {"api", "idempotency"}, {"mcp", "service"}, {"llm", "service"}, {"llm", "baml"}, {"service", "graph"}, {"service", "metrics"}} {
+	for _, pair := range [][2]string{{"entry", "server"}, {"entry", "llm"}, {"server", "api"}, {"server", "auth"}, {"server", "mcp"}, {"api", "service"}, {"api", "idempotency"}, {"mcp", "service"}, {"llm", "service"}, {"service", "graph"}, {"service", "metrics"}} {
 		addEdge(&d, pair[0], pair[1])
 	}
-	d.Labels = []label{{Text: "Arrows show direct imports not implied by a longer chain. config, telemetry and domain are imported throughout.", X: 16, Y: 568, Size: 12, Kind: "muted"}}
+	d.Labels = []label{{Text: "Arrows show direct imports not implied by a longer chain. The last row is imported throughout.", X: 16, Y: 568, Size: 12, Kind: "muted"}}
 	return d
 }
 
