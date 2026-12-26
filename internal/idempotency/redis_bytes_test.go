@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -163,6 +164,99 @@ func TestRedisOrdersPlansByItsOwnClock(t *testing.T) {
 	}
 	if at, err := server.ZScore(storedKey, members[1]); err != nil || at != 1_800_000_000_123 {
 		t.Errorf("stored at %v, %v", at, err)
+	}
+}
+
+// afterPipeline learns from each pipeline whether it stored a response, and the keys of the
+// responses it dropped. The request goes on after that.
+type afterPipeline func(stored bool, dropped []string)
+
+func (f afterPipeline) DialHook(next redis.DialHook) redis.DialHook          { return next }
+func (f afterPipeline) ProcessHook(next redis.ProcessHook) redis.ProcessHook { return next }
+func (f afterPipeline) ProcessPipelineHook(next redis.ProcessPipelineHook) redis.ProcessPipelineHook {
+	return func(ctx context.Context, commands []redis.Cmder) error {
+		err := next(ctx, commands)
+		stored, dropped := false, []string{}
+		for _, command := range commands {
+			if args := command.Args(); len(args) > 3 {
+				script := fmt.Sprint(args[1])
+				stored = stored || strings.Contains(script, "'response', ARGV[2]")
+				if strings.Contains(script, "return redis.call('DEL'") {
+					dropped = append(dropped, fmt.Sprint(args[3]))
+				}
+			}
+		}
+		f(stored, dropped)
+		return err
+	}
+}
+
+// All requests have stored their plans before the first one drops, so all of them have been
+// told the same old plans.
+func TestRedisDropsEachPlanOnce(t *testing.T) {
+	const small, large = 300, 16
+	server, store := newTestRedis(t, small*(entryBytes+200))
+	for i := range small {
+		storeInRedis(t, store, fmt.Sprint(i), 60)
+	}
+	var stored sync.WaitGroup
+	stored.Add(large)
+	var mu sync.Mutex
+	drops := map[string]int{}
+	store.client.AddHook(afterPipeline(func(isStored bool, dropped []string) {
+		if isStored {
+			stored.Done()
+			stored.Wait()
+		}
+		mu.Lock()
+		defer mu.Unlock()
+		for _, key := range dropped {
+			drops[key]++
+		}
+	}))
+	var requests sync.WaitGroup
+	for i := range large {
+		requests.Go(func() { storeInRedis(t, store, fmt.Sprint("large", i), 10_000) })
+	}
+	requests.Wait()
+	twice := 0
+	for _, times := range drops {
+		if times > 1 {
+			twice++
+		}
+	}
+	if len(drops) < small/2 || twice != 0 {
+		t.Errorf("%d plans dropped, %d of them more than once", len(drops), twice)
+	}
+	if counted, err := server.ZScore(storedKey, "bytes"); err != nil || int(counted) > store.maxBytes {
+		t.Errorf("%v bytes are counted, %v", counted, err)
+	}
+}
+
+func TestRedisKeepsAPlanWhoseRequestEndsWhileItWaits(t *testing.T) {
+	_, store := newTestRedis(t, 100_000)
+	storeInRedis(t, store, "old", 60_000)
+	reservation, _, err := store.Begin(t.Context(), "new", "body")
+	if err != nil {
+		t.Fatal(err)
+	}
+	store.dropping <- struct{}{} // Another request drops.
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	store.client.AddHook(afterPipeline(func(stored bool, _ []string) {
+		if stored {
+			cancel()
+		}
+	}))
+	if err := store.Complete(ctx, "new", reservation.Token, Response{Status: 200, Body: make([]byte, 60_000)}); err != nil {
+		t.Errorf("the plan was not stored: %v", err)
+	}
+	<-store.dropping
+	storeInRedis(t, store, "next", 1)
+	for key, want := range map[string]State{"old": Acquired, "new": Replay, "next": Replay} {
+		if _, state, err := store.Begin(t.Context(), key, "body"); err != nil || state != want {
+			t.Errorf("%s: %v, %v", key, state, err)
+		}
 	}
 }
 
