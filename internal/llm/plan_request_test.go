@@ -15,8 +15,8 @@ import (
 )
 
 // The file holds what the service sends to each provider for a request with a
-// learning style. Such a request must keep its prompt to the byte. The library
-// writes the fields of a body in a random order, so only their values count.
+// learning style. Such a request must keep its prompt to the byte. Of the other
+// fields only the values count, not their order.
 func TestLearningStyleRequestBodies(t *testing.T) {
 	data, err := os.ReadFile("testdata/learning_style_requests.json")
 	if err != nil {

@@ -228,7 +228,7 @@ func assertDestinationContent(t *testing.T, name string, r *tracereceiver.Receiv
 }
 
 func TestHTTPTraceContentFollowsDestinationList(t *testing.T) {
-	bedrockEndpoint(t, "ok") // Keep native clients off the network if a provider default leaks in.
+	bedrockEndpoint(t, "ok") // No call leaves this machine if a provider default leaks in.
 	both := map[string]string{"TRACING_ENABLED": "true", "LANGSMITH_TRACING": "true"}
 	with := func(extra map[string]string) map[string]string {
 		env := map[string]string{}

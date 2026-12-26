@@ -64,7 +64,7 @@ Answer in JSON using this schema:
 
 // writePrompt returns the whole prompt for one topic, which every provider gets as the
 // only message. Names stand in it as they are in the curriculum. The input limits of
-// internal/service count these lines, and baml_src has the same text for Bedrock.
+// internal/service count these lines.
 func writePrompt(r service.TopicRequest) string {
 	var b strings.Builder
 	b.WriteString(promptStart)

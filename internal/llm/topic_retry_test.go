@@ -22,8 +22,8 @@ import (
 	"github.com/Victoroide/axiom-engine/internal/service"
 )
 
-// The text of a failed call decides whether the topic gets a second one, so this
-// needs the native client. The settings are the defaults.
+// The reply of a failed call decides whether the topic gets a second one. The settings
+// are the defaults.
 func TestSecondTryOfTopic(t *testing.T) {
 	const (
 		functions = `{"topic":"Functions","priority":1,"prerequisite_chain":[],"explanation":"First","resources":[]}`
@@ -119,7 +119,7 @@ func TestSecondTryOfTopic(t *testing.T) {
 	}
 }
 
-// The native client words its errors differently for each provider.
+// Each provider has names of its own for the end of a reply.
 func TestSecondTryByProvider(t *testing.T) {
 	complete := strings.TrimSuffix(validPlan, "}]}") + `},{"topic":"Functions","priority":1,"prerequisite_chain":[],"explanation":"First.","resources":[]}]}`
 	names := map[string][3]string{"aws-bedrock": {"end_turn", "max_tokens", "guardrail_intervened"}, "anthropic": {"end_turn", "max_tokens", "refusal"}, "google-ai": {"STOP", "MAX_TOKENS", "SAFETY"}}

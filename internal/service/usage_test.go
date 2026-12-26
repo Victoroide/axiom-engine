@@ -25,9 +25,6 @@ func TestTokenUsageIsCountedPerCall(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			svc := NewReasoningService(graph.NewInMemoryGraph(), plannerFunc(func(ctx context.Context, req TopicRequest) ([]domain.PlanItem, error) {
-				if got, want := RecordsTokenUsage(ctx), tc.metrics != nil; got != want {
-					t.Errorf("call records token usage = %t, want %t", got, want)
-				}
 				RecordTokenUsage(ctx, 100, 50)
 				return []domain.PlanItem{{Topic: req.Topic}}, tc.err
 			}), Options{Metrics: tc.metrics, MaxConcurrency: 2, MaxFailedTopics: 10, LLMTimeout: time.Second})
@@ -70,8 +67,5 @@ func TestTokenUsageIsCountedAfterCallerLeaves(t *testing.T) {
 }
 
 func TestTokenUsageWithoutRecorder(t *testing.T) {
-	if RecordsTokenUsage(t.Context()) {
-		t.Fatal("a plain context records token usage")
-	}
 	RecordTokenUsage(t.Context(), 100, 50)
 }

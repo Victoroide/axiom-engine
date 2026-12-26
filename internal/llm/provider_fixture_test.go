@@ -45,7 +45,7 @@ type providerRequest struct{ body, headers, target string }
 
 func newProviderFixture(t *testing.T, provider, mode string) *providerFixture {
 	t.Helper()
-	// Native clients read process environment on each call. Keep these tests serial.
+	// The clients read the environment of the process. Keep these tests serial.
 	settings := config.LLM{Provider: provider, Model: fixtureModel}
 	if provider != "aws-bedrock" && provider != "ollama" {
 		settings.APIKey = fixtureKey
@@ -322,4 +322,77 @@ func completionResponse(provider, text, finish string, empty bool) string {
 		return fmt.Sprintf(envelope, content, finish)
 	}
 	return fmt.Sprintf(envelope, content)
+}
+
+func promptMessages(provider, body string) []promptMessage {
+	var request map[string]any
+	if json.Unmarshal([]byte(body), &request) != nil {
+		return []promptMessage{{"user", body}}
+	}
+	messages := make([]promptMessage, 0)
+	appendMessage := func(role string, value any) {
+		if role == "" {
+			role = "user"
+		}
+		if role == "model" {
+			role = "assistant"
+		}
+		if text := promptText(value); text != "" {
+			messages = append(messages, promptMessage{role, text})
+		}
+	}
+	switch provider {
+	case "aws-bedrock", "anthropic":
+		appendMessage("system", request["system"])
+		for _, value := range messageList(request["messages"]) {
+			appendMessage(messageRole(value), value["content"])
+		}
+	case "openai", "ollama", "openai-generic":
+		for _, value := range messageList(request["messages"]) {
+			appendMessage(messageRole(value), value["content"])
+		}
+	case "google-ai":
+		appendMessage("system", request["systemInstruction"])
+		for _, value := range messageList(request["contents"]) {
+			appendMessage(messageRole(value), value["parts"])
+		}
+	default:
+		return []promptMessage{{"user", body}}
+	}
+	return messages
+}
+
+func messageRole(value map[string]any) string { role, _ := value["role"].(string); return role }
+
+func messageList(value any) []map[string]any {
+	values, _ := value.([]any)
+	messages := make([]map[string]any, 0, len(values))
+	for _, value := range values {
+		if message, ok := value.(map[string]any); ok {
+			messages = append(messages, message)
+		}
+	}
+	return messages
+}
+
+func promptText(value any) string {
+	switch value := value.(type) {
+	case string:
+		return value
+	case map[string]any:
+		if text, ok := value["text"].(string); ok {
+			return text
+		}
+		return promptText(value["parts"])
+	case []any:
+		parts := make([]string, 0, len(value))
+		for _, part := range value {
+			if text := promptText(part); text != "" {
+				parts = append(parts, text)
+			}
+		}
+		return strings.Join(parts, "\n")
+	default:
+		return ""
+	}
 }

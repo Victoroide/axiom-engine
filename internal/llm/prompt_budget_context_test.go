@@ -101,7 +101,7 @@ func checkMistralContext(t *testing.T, text, wantDigest string, inputTokens, out
 	t.Logf("Ollama input %d tokens plus %d completion tokens = %d of %d", inputTokens, outputTokens, total, contextTokens)
 }
 
-func checkMaximumRender(t *testing.T, planner *BAML, budget config.PromptBudget, bodies func() []string, provider, topic string, outputTokens, capBytes, renderBytes, edgeCount int) string {
+func checkMaximumRender(t *testing.T, planner *Planner, budget config.PromptBudget, bodies func() []string, provider, topic string, outputTokens, capBytes, renderBytes, edgeCount int) string {
 	t.Helper()
 	// Multi-byte names fill the budget without requiring JSON escapes. The only
 	// difference between the accounted and rendered curriculum is the line break.
@@ -138,7 +138,7 @@ func checkMaximumRender(t *testing.T, planner *BAML, budget config.PromptBudget,
 	return text
 }
 
-func generatePromptFixture(t *testing.T, planner *BAML, budget config.PromptBudget, edges []domain.GraphTuple, req domain.AdaptivePlanRequest) (domain.PlanResponse, error) {
+func generatePromptFixture(t *testing.T, planner *Planner, budget config.PromptBudget, edges []domain.GraphTuple, req domain.AdaptivePlanRequest) (domain.PlanResponse, error) {
 	t.Helper()
 	data, err := json.Marshal(edges)
 	if err != nil {

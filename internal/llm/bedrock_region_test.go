@@ -16,7 +16,7 @@ import (
 	"github.com/Victoroide/axiom-engine/internal/service"
 )
 
-func TestNativeBedrockRegion(t *testing.T) {
+func TestBedrockRegion(t *testing.T) {
 	metadata := isolateRegionFixtures(t)
 	for _, tc := range []struct {
 		name, strict, region, alternate, profile, want, wantNext string
@@ -117,7 +117,7 @@ func signedForRegion(request providerRequest, region string) bool {
 
 // A selected profile gives the region. If the profile that it names as its source is
 // missing, the call fails instead of using other credentials.
-func TestNativeBedrockDeclaredProfileRegion(t *testing.T) {
+func TestBedrockDeclaredProfileRegion(t *testing.T) {
 	metadata := isolateRegionFixtures(t)
 	const selected = "[profile local]\nregion = eu-west-2\n"
 	for _, tc := range []struct {
@@ -169,7 +169,7 @@ func TestNativeBedrockDeclaredProfileRegion(t *testing.T) {
 	}
 }
 
-func TestNativeNonBedrockIgnoresRegion(t *testing.T) {
+func TestNonBedrockIgnoresRegion(t *testing.T) {
 	metadata := isolateRegionFixtures(t)
 	for _, provider := range providers {
 		if provider == "aws-bedrock" {
@@ -199,9 +199,9 @@ func TestNativeNonBedrockIgnoresRegion(t *testing.T) {
 	}
 }
 
-// A rejected IMDSv2 token stops the native lookup before it reaches Bedrock,
+// A rejected IMDSv2 token stops the lookup before it reaches Bedrock,
 // and a later call recovers without a restart.
-func TestNativeBedrockIMDSTokenRejection(t *testing.T) {
+func TestBedrockIMDSTokenRejection(t *testing.T) {
 	metadata := isolateRegionFixtures(t)
 	fixture := newProviderFixture(t, "aws-bedrock", "ok")
 	t.Setenv("AWS_EC2_METADATA_DISABLED", "false")

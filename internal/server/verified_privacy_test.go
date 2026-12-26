@@ -64,7 +64,7 @@ func TestVerifiedIdentityPrivacy(t *testing.T) {
 	t.Cleanup(func() { otel.SetTracerProvider(previous); _ = tp.Shutdown(t.Context()) })
 	logs := make(chan []byte, 64)
 	logger := slog.New(telemetry.LogHandler(slog.NewJSONHandler(streamLogWriter{records: logs}, nil)))
-	app := New(cfg, Dependencies{Graph: graph.NewInMemoryGraph(), Planner: llm.New(cfg.LLM), Logger: logger})
+	app := New(cfg, Dependencies{Graph: graph.NewInMemoryGraph(), Planner: llm.NewForVersion("", cfg.LLM), Logger: logger})
 	headers := map[string]string{"Authorization": "Bearer " + token, "X-Tenant-ID": suppliedTenant, "X-Subject": suppliedCaller}
 	for _, path := range []string{wirePlan, wireStream} {
 		input := strings.Replace(wireTopicBody, "student-42", learner, 1)

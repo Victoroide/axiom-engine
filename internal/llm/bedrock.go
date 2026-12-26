@@ -166,6 +166,20 @@ func answerStatus(err error) int {
 	return response.HTTPStatusCode()
 }
 
+// bedrockExceptions are the names that a log record can show, by their lower case.
+var bedrockExceptions = map[string]string{
+	"accessdeniedexception":         "AccessDeniedException",
+	"internalserverexception":       "InternalServerException",
+	"modelerrorexception":           "ModelErrorException",
+	"modelnotreadyexception":        "ModelNotReadyException",
+	"modeltimeoutexception":         "ModelTimeoutException",
+	"resourcenotfoundexception":     "ResourceNotFoundException",
+	"servicequotaexceededexception": "ServiceQuotaExceededException",
+	"serviceunavailableexception":   "ServiceUnavailableException",
+	"throttlingexception":           "ThrottlingException",
+	"validationexception":           "ValidationException",
+}
+
 // bedrockFailure returns the class of a failed call. The errors of the SDK stay out,
 // because they contain request identifiers and can contain accounts and roles.
 func bedrockFailure(err error) error {
