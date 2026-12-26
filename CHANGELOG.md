@@ -27,6 +27,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - `validate-graph` warns about two names that differ only in character width or in the script of their digits (`similar_names`). It no longer warns about names that differ only in a Chinese numeral from 一 to 十, such as `一次函数` and `二次函数`.
 - The input schemas of the MCP tools name one type for each argument, for example `array` instead of `null` or `array`, because some clients accept only one. An optional argument can still be `null`, and a required list still cannot, with a new error text. The part of the tool list that a model reads is 99 bytes shorter.
 
+### Fixed
+
+- After a reply that was cut at `LLM_MAX_OUTPUT_TOKENS`, an extra field with the name `items` in an item no longer makes the service ask for the whole plan again.
+
 ## [0.13.1] - 2026-12-26
 
 ### Changed

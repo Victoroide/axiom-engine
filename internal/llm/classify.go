@@ -130,7 +130,8 @@ func cutReply(message string) string {
 	return text[:max(strings.LastIndexByte(text, '\n'), 0)]
 }
 
-var itemList = regexp.MustCompile(`"items"\s*:\s*\[`)
+// itemList finds a list for items. One of words is in an item.
+var itemList = regexp.MustCompile(`"items"\s*:\s*(\[)\s*(?:\{|$)`)
 
 // maxItemLevels is far above the three levels of an item with links.
 const maxItemLevels = 32
@@ -139,12 +140,23 @@ const maxItemLevels = 32
 // one that began. The start of an item shows that the one before it is complete.
 // It ends at the first text that is not strict JSON.
 func closeItems(reply string) string {
-	lists := itemList.FindAllStringIndex(reply, -1)
-	if len(lists) == 0 {
+	plan, end := "", 0
+	// A model can write a draft before its plan. A list in an item is part of that item.
+	for _, list := range itemList.FindAllStringSubmatchIndex(reply, -1) {
+		if start := list[2]; start >= end {
+			kept, read := completeItems(reply[start:])
+			plan, end = reply[start:start+kept], start+read
+		}
+	}
+	if plan == "" {
 		return ""
 	}
-	// A model can write a draft before its plan.
-	list := reply[lists[len(lists)-1][1]-1:]
+	return `{"items":` + plan + "]}"
+}
+
+// completeItems returns where the items of a list that are complete end, and how far the
+// list was read.
+func completeItems(list string) (kept, read int) {
 	decoder := json.NewDecoder(strings.NewReader(list))
 	kept, complete := 1, 1
 	for level := 0; level <= maxItemLevels+1; {
@@ -168,7 +180,7 @@ func closeItems(reply string) string {
 			break
 		}
 	}
-	return `{"items":` + list[:kept] + "]}"
+	return kept, int(decoder.InputOffset())
 }
 
 // quotesReply reports whether an error of the native client ends with a reply
