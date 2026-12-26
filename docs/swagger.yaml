@@ -187,8 +187,9 @@ definitions:
         example: 1
         type: integer
       resources_unreachable:
-        description: ResourcesUnreachable counts sanitized resources of the LLM removed
-          by HTTP link checks.
+        description: |-
+          ResourcesUnreachable counts the links of the model that the link check removed from
+          the items of the plan, including those above the limit for one plan.
         example: 1
         type: integer
       subgraph_tuples:

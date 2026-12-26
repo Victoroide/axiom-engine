@@ -133,7 +133,7 @@ sequenceDiagram
 
    With `service.WithProgress`, the service first reports the topics without a model call, and then calls the progress callback concurrently as each other topic completes. It delivers `domain.TopicProgress` with the topic name, request index, and generated item count, and it leaks no state across calls.
 5. **Merge and deduplication**: `mergeAndDeduplicate` in `internal/service/pipeline.go` walks the per-topic results in request order. It tracks visited topic names in a map and drops duplicate concept recommendations.
-6. **Output policy enforcement**: `sanitizeOutput` in `internal/service/output.go` enforces the URL, text, length, and VARK resource policies before graph validation. Before that, each topic of the plan with an [approved explanation](knowledge-graph.md#approved-explanations) gets an empty item instead of that of the model (`internal/service/approved_explanations.go`), and the service removes the links of the model from topics with [approved links](knowledge-graph.md#approved-links) (`internal/service/approved_links.go`), or from all topics with `RESOURCE_LINK_APPROVED_ONLY=true`. See the [response contract](api.md#response-contract). With `RESOURCE_LINK_CHECK=true`, both HTTP plan routes and the MCP `generate_study_plan` tool, over stdio and in `mcp-http`, then check links, as described in [Resource link checks](#resource-link-checks).
+6. **Output policy enforcement**: `sanitizeOutput` in `internal/service/output.go` enforces the URL, text, length, and VARK resource policies before graph validation. Before that, each topic of the plan with an [approved explanation](knowledge-graph.md#approved-explanations) gets an empty item instead of that of the model (`internal/service/approved_explanations.go`), and the service removes the links of the model from topics with [approved links](knowledge-graph.md#approved-links) (`internal/service/approved_links.go`), or from all topics with `RESOURCE_LINK_APPROVED_ONLY=true`. See the [response contract](api.md#response-contract).
 7. **Prerequisite ordering and hallucination validation**: `validateAgainstGraph` in `internal/service/pipeline.go` verifies every study item against the knowledge graph.
    - It keeps only requested canonical topics and their transitive prerequisites (`GetPrerequisiteChain`). It drops non-existent topics, items outside this closure, and items that match mastered topics.
    - When items are dropped, the service logs a `stage.validation` warning with `request_id` and `items_dropped`.
@@ -142,15 +142,17 @@ sequenceDiagram
    - Each validated item gets its trusted prerequisite chain from the graph (`GetPrerequisiteChain`), not the chain that the planner invented.
    - Validated items follow the requested topics in request order, each after its prerequisites in the order of its `prerequisite_chain`. A concept keeps its first place. The order of the items in the planner's reply has no effect.
    - Sequential priorities (1, 2, 3...) are assigned after sorting.
+   - With `RESOURCE_LINK_CHECK=true`, both HTTP plan routes and the MCP `generate_study_plan` tool, over stdio and in `mcp-http`, then check the links of the items that are left, as described in [Resource link checks](#resource-link-checks).
    - Last, the items get the approved explanations and links of their topics, unchanged, and the fields that name the origin (`addApprovedLinks`). These texts and links pass neither the output policy nor the link check, and never go to the model provider.
 8. **Response construction**: The service assembles the final `domain.PlanResponse` with `student_id` and `course_id` echoed from the original HTTP request, the validated and sorted study items, and internal telemetry metrics: `subgraph_tuples`, `topics_processed`, `items_generated`, `items_after_validation`, `items_dropped`, `items_skipped_mastered` when non-zero, `prerequisites_missing` when non-zero, `resources_unreachable` when non-zero, `llm_latency_ms`, and `total_latency_ms`.
 
 ### Resource Link Checks
 
-These rules apply when `RESOURCE_LINK_CHECK=true`, after output sanitization, to the links of the model:
+These rules apply when `RESOURCE_LINK_CHECK=true`, after graph validation, to the links of the model in the items of the plan. No request goes to the links of an item that was dropped, nor to any link when the plan fails:
 
-- Each server's checker shares eight permits across plan requests and checks each distinct sanitized URL once per request.
-- The budget (`RESOURCE_LINK_TIMEOUT`) includes time in the queue, hostname resolution, `HEAD`, a fallback `GET` with `Range: bytes=0-0` on 405 or 501, and up to three redirects across both methods. A status that arrives after the budget expires counts as a timeout.
+- Each server's checker shares eight permits across plan requests and checks each distinct address once per request. Links that differ only after `#` have the same address. Any other difference, such as a capital letter in the host, makes another one.
+- One plan has at most `MAX_FAILED_TOPICS` × (`LLM_MAX_PREREQUISITES` + 1) × 3 checked links, 390 by default. That is every link of the largest plan that the calls ask for. A value of `LLM_MAX_PREREQUISITES` below 12 counts as 12. Links above the limit are dropped without a request and count as unreachable.
+- The budget (`RESOURCE_LINK_TIMEOUT`) includes time in the queue, hostname resolution, `HEAD`, a fallback `GET` with `Range: bytes=0-0` on 405 or 501, and up to three redirects across both methods, so one link causes at most five requests. A status that arrives after the budget expires counts as a timeout.
 - A permit stays occupied until hostname resolution, dialing, and socket cleanup finish, but for resolution at most until the check's budget expires. The resolver can end its last queries after that. The caller can return on cancellation before the permit is free, and a canceled check skips connection attempts after resolution returns.
 - Checks use no environment proxy, cookies, or credentials, identify as `User-Agent: axiom-engine`, and allow `http` and `https` on ports 80 and 443.
 - The dialer validates resolved socket addresses at each connection and redirect, and refuses non-public IPv4, IPv6, mapped IPv4, and special-purpose or translation addresses.
@@ -324,7 +326,7 @@ The service exposes these Prometheus metrics:
   - `validation`: removed because the topic is unknown to the graph, outside the requested prerequisite closure, or matches a mastered topic.
 - `axiom_plan_resources_dropped_total`: Counter of recommended study resources removed by output policy validation.
 - `axiom_plan_prerequisites_missing_total`: Counter of prerequisites that were requested from the model and have no item in the returned plan. Each distinct prerequisite counts once per plan.
-- `axiom_resource_links_checked_total{result}`: Counter of one outcome per distinct sanitized URL in each plan request when `RESOURCE_LINK_CHECK=true`. The fixed `result` labels are:
+- `axiom_resource_links_checked_total{result}`: Counter of one outcome per distinct address in each plan request when `RESOURCE_LINK_CHECK=true`. The fixed `result` labels are:
   - `ok`: successful 2xx response.
   - `status`: non-2xx response or excess redirects.
   - `timeout`: deadline expiration or cancellation, including while queued.

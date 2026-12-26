@@ -2963,7 +2963,7 @@ const docTemplate = `{
                     "example": 1
                 },
                 "resources_unreachable": {
-                    "description": "ResourcesUnreachable counts sanitized resources of the LLM removed by HTTP link checks.",
+                    "description": "ResourcesUnreachable counts the links of the model that the link check removed from\nthe items of the plan, including those above the limit for one plan.",
                     "type": "integer",
                     "example": 1
                 },
