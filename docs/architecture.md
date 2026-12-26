@@ -248,7 +248,7 @@ For other providers these settings are ignored, and the client configures no ret
 
 The service itself repeats a model call in one case only: the model wrote a reply, and it cannot be used. That is a reply that is not the requested JSON, one cut at `LLM_MAX_OUTPUT_TOKENS`, or one without an item for its topic.
 
-The service reads replies itself. It finds the plan in other text and code blocks, and repairs what small models often get wrong: brackets, commas, quotes, comments and a missing end. An item counts if it has a topic, a number as priority and an explanation, and if the reply does not end within one of its values. If a reply has several plans, the last one with the most items counts. A single item in the text after a plan is only an example, and a list in a field of an item is part of that item.
+The service reads replies itself. It finds the plan in other text and code blocks, and repairs what small models often get wrong: brackets, commas, quotes, comments and a missing end. Between fields it also reads `，` and `：`, the Arabic comma `،`, and no-break and full-width spaces. In a text they stay as they are. An item counts if it has a topic and an explanation, and if the reply does not end within one of its values. An explanation can also be a list of texts. An item without a number as priority never costs one that has a number. So an object with a topic and an explanation around such items is only their group. If a reply has several plans, the last one with the most items counts; items without a number decide only between plans with the same number of others. A single item in the text after a plan is only an example, and a list in a field of an item is part of that item.
 
 For a second try, all of these must be true:
 
@@ -259,7 +259,7 @@ For a second try, all of these must be true:
 If the first reply has items that can be used, the service keeps them and asks only for what is missing: the topic and the prerequisites without an item. There are two such cases:
 
 - **No item for the topic:** All items of the reply count.
-- **Cut at `LLM_MAX_OUTPUT_TOKENS`:** All items of its last `items` list count except the last one that began. A list inside an item is part of that item. The last item does not count, because nothing shows whether it is complete. Text that is not valid JSON ends the list earlier. If nothing is missing, there is no second call and the plan goes on, but not with `LLM_MAX_RETRIES_PER_PLAN=0`. The log and `axiom_llm_calls_total` still show the first call as failed.
+- **Cut at `LLM_MAX_OUTPUT_TOKENS`:** All items of its last `items` list count except the last one that began, because nothing shows whether it is complete. A list inside an item is part of that item. Text that is not valid JSON ends the list earlier. If nothing is missing, there is no second call and the plan goes on, but not with `LLM_MAX_RETRIES_PER_PLAN=0`. The log and `axiom_llm_calls_total` still show the first call as failed.
 
 Of a [divided topic](configuration.md#long-topics), only the call with the nearest prerequisites must explain the topic; each other call needs an item for at least one of its prerequisites. The same holds for every call of a topic with an [approved explanation](knowledge-graph.md#approved-explanations). All checks run on both replies together, so the second one need not repeat what the first one had. If no item of the first reply counts, the service sends the same request again.
 

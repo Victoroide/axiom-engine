@@ -7,8 +7,10 @@ import (
 	"math/rand/v2"
 	"reflect"
 	"runtime"
+	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/Victoroide/axiom-engine/internal/domain"
 	"github.com/Victoroide/axiom-engine/internal/service"
@@ -65,6 +67,9 @@ func TestReadPlanFindsPlan(t *testing.T) {
 		{"an example after a plan without its last bracket", strings.TrimSuffix(replyPlan, "}") + "\nEach item looks like " + replyFirst + ".", both},
 		{"an example after a plan with one item", `{"items": [` + replyFirst + "]}\nExample:\n" + replySecond, []domain.PlanItem{first}},
 		{"a longer plan with another name after it", `{"items": [` + replyFirst + "]}\nBetter:\n" + `{"plan": [` + replyFirst + "," + replySecond + "]}", both},
+		{"an outline without priorities before it", `{"items": [` + strings.Repeat(`{"topic": "X", "explanation": "x"},`, 3) + "]}\nThe plan:\n" + replyPlan, both},
+		{"an object without a priority before it", `Each has the form {"topic": "X", "explanation": "x"}.` + "\n" + `{"items": [` + replySecond + "]}", onlySecond},
+		{"an object without a priority after it", `{"items": [` + replySecond + "]}\n" + `More at {"topic": "X", "explanation": "x"}.`, onlySecond},
 		{"a list that ends before its last item", `{"items": [` + replyFirst + "]},\n" + replySecond + "]}", both},
 		{"a draft without its end", `{"items": [` + replyFirst + "\n\nFinal plan:\n" + `{"items": [` + replySecond + "]}", onlySecond},
 		{"a draft with an item without its end", `{"items": [` + strings.TrimSuffix(replyFirst, "]}") + "\n\nFinal plan:\n" + `{"items": [` + replySecond + "]}", onlySecond},
@@ -108,6 +113,13 @@ func TestReadPlanRepairs(t *testing.T) {
 		{"a comma too many", `"Then B",`, `"Then B",,`},
 		{"a comma at the end", "}]}\n", "},],},\n"},
 		{"a comma before the first item", "[\n", "[,\n"},
+		{"a backslash before a key", `"topic": "B"`, `\"topic": "B"`},
+		{"a comma of Chinese text", `"Then B",`, `"Then B"，`},
+		{"a comma of Arabic text", `"priority": 2,`, `"priority": 2،`},
+		{"such commas in a list", `["Ñandú [1]", "A"]`, `["Ñandú [1]"，"A"، ]`},
+		{"such a comma between two items", "},\n", "}，\n"},
+		{"a colon of Chinese text", `"priority": 2`, `"priority"：2`},
+		{"spaces of other scripts", `"priority": 2`, "\u3000\"priority\"\u00a0:\u3000\u00a02"},
 		{"no comma between two items", "},\n", "}\n"},
 		{"no comma between two fields", `"B", "pri`, `"B" "pri`},
 		{"no comma after a number", `2, "pre`, `2 "pre`},
@@ -122,10 +134,12 @@ func TestReadPlanRepairs(t *testing.T) {
 		{"a text without its last quote", `"Then B"`, `"Then B`},
 		{"the last text of an item without its last quote", `"video"`, `"video`},
 		{"single quotes", `"Then B"`, `'Then B'`},
+		{"an address without quotes", `"https://example.com/a?b=1&c=2"`, `https://example.com/a?b=1&c=2`},
 		{"a name without quotes", `"A"]`, `A]`},
 		{"a name with brackets without quotes", `["Ñandú [1]", "A"]`, `[Ñandú [1], A]`},
 		// Comments and other text.
 		{"a comment after a value", "[]},\n", "[]}, // the first, \"easy\" item }\n"},
+		{"a comment after a text", `"Then B",`, `"Then B" /* "easy" */,`},
 		{"a comment after a number", `2, "pre`, "2 // last\n, \"pre"},
 		{"a comment between two marks", `"priority": 2`, `/* "priority": 3 */ "priority": 2`},
 		{"an unknown field", `"priority": 2`, `"level": {"a": [3]}, "priority": 2`},
@@ -167,10 +181,15 @@ func TestReadPlanKeepsOtherItems(t *testing.T) {
 		change          func(*domain.PlanItem) // of the second item; none if it is left out
 	}{
 		{"no topic", `"topic": "B", `, ``, nil},
-		{"no priority", `"priority": 2, `, ``, nil},
+		{"no priority", `"priority": 2, `, ``, func(i *domain.PlanItem) { i.Priority = 0 }},
 		{"no explanation", `"explanation": "Then B", `, ``, nil},
 		{"null as topic", `"topic": "B"`, `"topic": null`, nil},
-		{"a word as priority", `"priority": 2`, `"priority": "second"`, nil},
+		{"a word as priority", `"priority": 2`, `"priority": "second"`, func(i *domain.PlanItem) { i.Priority = 0 }},
+		{"a priority that is too large", `"priority": 2`, `"priority": 99999999999999999999`, func(i *domain.PlanItem) { i.Priority = 0 }},
+		{"an explanation in parts", `"Then B"`, `["Then", "\"B\"", null, 'C']`, func(i *domain.PlanItem) { i.Explanation = `Then "B" C` }},
+		{"an explanation without a text", `"Then B"`, `[null]`, nil},
+		{"a topic in parts", `"topic": "B"`, `"topic": ["B", "C"]`, nil},
+		{"marks of other scripts in a text", `"Then B"`, "\"\u3000「B」，然后：C\u00a0D،\"", func(i *domain.PlanItem) { i.Explanation = "\u3000「B」，然后：C\u00a0D،" }},
 		{"no title", `"title": "T", `, ``, func(i *domain.PlanItem) { i.Resources = []domain.Resource{} }},
 		{"no link", `"url": "https://example.com/a?b=1&c=2", `, ``, func(i *domain.PlanItem) { i.Resources = []domain.Resource{} }},
 		{"no type", `, "resource_type": "video"`, ``, func(i *domain.PlanItem) { i.Resources = []domain.Resource{} }},
@@ -183,6 +202,8 @@ func TestReadPlanKeepsOtherItems(t *testing.T) {
 		{"an item in a text", `"Then B"`, `"Write {"topic": "X", "priority": 9, "explanation": "y"} here"`, func(i *domain.PlanItem) {
 			i.Explanation, i.Resources = `Write {"topic": "X`, []domain.Resource{}
 		}},
+		{"escapes with capital digits", `"Then B"`, `"\u00E9 \uD83E\uDDEE"`, func(i *domain.PlanItem) { i.Explanation = "é 🧮" }},
+		{"addresses as names", `"A"]`, `https://example.com/a, B]`, func(i *domain.PlanItem) { i.PrerequisiteChain = []string{"Ñandú [1]", "https://example.com/a", "B"} }},
 		{"numbers as names", `"A"]`, `1.50, true]`, func(i *domain.PlanItem) { i.PrerequisiteChain = []string{"Ñandú [1]", "1.50", "true"} }},
 		{"a chain without a list", `["Ñandú [1]", "A"]`, `"A"`, func(i *domain.PlanItem) { i.PrerequisiteChain = []string{"A"} }},
 	} {
@@ -197,6 +218,95 @@ func TestReadPlanKeepsOtherItems(t *testing.T) {
 			got, err := readPlan(reply)
 			if err != nil || !reflect.DeepEqual(got, want) {
 				t.Errorf("error %v, items = %+v\nwant %+v", err, got, want)
+			}
+		})
+	}
+}
+
+// Commas, colons and spaces of other scripts are marks between fields, but more often they
+// stand in a text, also after a quote that the model did not escape.
+func TestReadPlanKeepsMarksInTexts(t *testing.T) {
+	first, second := replyItems()
+	const field, short = `"explanation": "Then B"`, `"Then B", `
+	for _, tc := range []struct{ name, old, with, want string }{
+		{"a colon after an open quote", field, `"explanation": "所谓"递归"，意思是：函数"`, `所谓"递归"，意思是：函数`},
+		{"a bracket after a comma", field, `"explanation": "所谓"递归"，(见下)函数"`, `所谓"递归"，(见下)函数`},
+		{"a new line after a comma", field, "\"explanation\": \"所谓\"递归\"，\n函数\"", "所谓\"递归\"，\n函数"},
+		{"a comma of ASCII", field, `"explanation": "所谓"递归", 意思是：函数"`, `所谓"递归", 意思是：函数`},
+		{"a colon of ASCII", field, `"explanation": "ما يسمى "العودية"، وتعني: دالة"`, `ما يسمى "العودية"، وتعني: دالة`},
+		{"two words in quotes", field, `"explanation": "所谓"递归"，"迭代"：都是函数"`, `所谓"递归"，"迭代"：都是函数`},
+		{"a number after a colon", field, `"explanation": "所谓"递归"，步骤：3 步"`, `所谓"递归"，步骤：3 步`},
+		{"the name of a field", field, `"explanation": "字典的"items"：全部内容"`, `字典的"items"：全部内容`},
+		{"no quotes", field, `"explanation": 递归，意思是：函数`, `递归，意思是：函数`},
+		{"no last quote after a colon", short, "\"例如：\n", "例如："},
+		{"no last quote after a comma", short, "\"例如，\n", "例如，"},
+		{"no last quote after a space", short, "\"例如\u3000,\n", "例如\u3000"},
+		{"no last quote before such a colon", `"Then B", "resources":`, "\"例如\n\"resources\"：", "例如"},
+		{"the name of a field without a colon", field, `"explanation": "所谓"递归"，"topic" 都是函数"`, `所谓"递归"，"topic" 都是函数`},
+		{"no quotes at all", `"explanation": "Then B", "resources":`, `explanation：递归，resources：`, "递归"},
+		{"another field", field, `"explanation": "递归"，"note"："n"`, "递归"},
+		{"a field without quotes", field, `explanation: 递归，"note"：1`, "递归"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			want := second
+			want.Explanation = tc.want
+			reply := changeReply(t, replyPlan, tc.old, tc.with)
+			if got, err := readPlan(reply); err != nil || !reflect.DeepEqual(got, []domain.PlanItem{first, want}) {
+				t.Errorf("error %v, items = %+v\nwant %+v", err, got, want)
+			}
+		})
+	}
+	reply := changeReply(t, replyPlan, `"Ñandú [1]", "A"]`, `"所谓"函数"，变量", "A"]`)
+	second.PrerequisiteChain = []string{`所谓"函数"，变量`, "A"}
+	if got, err := readPlan(reply); err != nil || !reflect.DeepEqual(got, []domain.PlanItem{first, second}) {
+		t.Errorf("error %v, items = %+v\nwant %+v", err, got, second)
+	}
+}
+
+// An item without a number as priority counts, but it never costs one that has a number.
+func TestReadPlanPrefersItemsWithNumber(t *testing.T) {
+	const (
+		a, b     = `{"topic": "A", "priority": 1, "explanation": "a"}`, `{"topic": "B", "priority": 2, "explanation": "b"}`
+		c, d     = `{"topic": "C", "explanation": "c"}`, `{"topic": "D", "explanation": "d"}`
+		overview = `"topic": "G", "explanation": "g"`
+	)
+	for name, tc := range map[string]struct{ reply, want string }{
+		"no number at all":            {`{"items": [` + c + ", " + d + "]}", "C D"},
+		"some":                        {`{"items": [` + c + ", " + a + ", " + d + ", " + b + "]}", "A B C D"},
+		"a group":                     {`{"items": [{` + overview + `, "lessons": [` + a + ", " + b + "]}, " + c + "]}", "A B C"},
+		"a group without a number":    {`{"items": [{` + overview + `, "lessons": [` + c + ", " + d + "]}]}", "G"},
+		"a described plan":            {`{` + overview + `, "items": [` + a + ", " + b + "]}", "A B"},
+		"a described plan, after it":  {`{"items": [` + a + ", " + b + "], " + overview + "}", "A B"},
+		"a described plan, own field": {`{` + overview + `, "plan": [` + a + ", " + b + "]}", "A B"},
+		"objects as names":            {`{"items": [{"topic": "A", "priority": 1, "prerequisite_chain": [` + c + `], "explanation": "a"}, ` + b + "]}", "A B"},
+		"objects as links":            {`{"items": [{"topic": "A", "priority": 1, "explanation": "a", "resources": [` + c + "]}, " + b + "]}", "A B"},
+		"empty texts":                 {`{"items": [{"topic": "C", "explanation": ""}, ` + d + `, {"topic": "E", "explanation": [" "]}]}`, "D"},
+		"without a list":              {c + "\n" + d, "C D"},
+		"a shorter list later":        {`{"items": [` + c + ", " + d + "]} or [" + c + "]", "C D"},
+		"fewer numbers later":         {"[" + a + ", " + b + "] or [" + c + ", " + a + ", " + d + "]", "A B"},
+		"a link with all fields":      {`{"items": [{"topic": "A", "priority": 1, "explanation": "a", "resources": [{"title": "t", "url": "u", "resource_type": "video", ` + b[1:] + "]}]}", "A"},
+		"an example before items":     {"As in " + c + ":\n" + a + "\n" + b, "A B"},
+		"a list between items":        {a + "\n[" + c + "]\n" + b, "A B"},
+		"an example after a plan":     {`{"items": [` + c + ", " + d + "]}\nAs in " + a, "C D"},
+		"a list after a plan":         {`{"items": [` + a + `]} or {"items": [` + c + ", " + d + "]}", "A"},
+		"zero in the last plan":       {`{"items": [` + b + `]} or {"items": [` + strings.Replace(a, "1", "0", 1) + "]}", "A"},
+		"zero before another plan":    {`{"items": [` + strings.Replace(a, "1", "0", 1) + `]} or {"items": [` + c + "]}", "A"},
+		"a word before a number":      {`{"items": [` + strings.Replace(a, "1", `"high"`, 1) + ", " + b + ", " + strings.Replace(a, `"a"`, `"better"`, 1) + "]}", "B A=better A"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			items, err := readPlan(tc.reply)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got []string
+			for _, item := range items {
+				if item.Explanation != strings.ToLower(item.Topic) {
+					item.Topic += "=" + item.Explanation
+				}
+				got = append(got, item.Topic)
+			}
+			if strings.Join(got, " ") != tc.want {
+				t.Errorf("items %s, want %s, of %s", got, tc.want, tc.reply)
 			}
 		})
 	}
@@ -224,10 +334,13 @@ func TestReadPlanKeepsItemsAroundOtherLists(t *testing.T) {
 		return strings.Join(names, " ")
 	}
 	for name, field := range map[string]string{
-		"a list of words":   `, "checklist": {"items": ["x"]}`,
-		"a list of links":   `, "resources": {"items": [{"title": "T", "url": "u", "resource_type": "video"}]}`,
-		"a list in an item": `, "items": ["x"]`,
-		"a whole plan":      `, "next": ` + plan(item("X", ""), item("Y", ""), item("Z", ""), item("V", ""), item("W", "")),
+		"a list of words":          `, "checklist": {"items": ["x"]}`,
+		"a list of links":          `, "resources": {"items": [{"title": "T", "url": "u", "resource_type": "video"}]}`,
+		"a list in an item":        `, "items": ["x"]`,
+		"an item":                  `, "next": ` + item("X", ""),
+		"items":                    `, "items": [` + item("X", "") + ", " + item("Y", "") + "]",
+		"a link with other fields": `, "resources": [{"title": "T", "url": "u", "resource_type": "video", "topic": "X", "explanation": "x", "next": ` + item("Y", "") + "}]",
+		"a whole plan":             `, "next": ` + plan(item("X", ""), item("Y", ""), item("Z", ""), item("V", ""), item("W", "")),
 	} {
 		for place, items := range map[string][]string{
 			"first":                    {item("A", field), item("B", ""), item("C", "")},
@@ -250,6 +363,22 @@ func TestReadPlanKeepsItemsAroundOtherLists(t *testing.T) {
 					}
 				}
 			})
+		}
+	}
+}
+
+// An object that is no item can hold some, whatever the name of the field.
+func TestReadPlanFindsItemsInGroups(t *testing.T) {
+	first, second := replyItems()
+	for _, reply := range []string{
+		`{"items": [{"topic": "G", "lessons": [` + replyFirst + `]}, {"topic": "H", "lessons": [` + replySecond + `]}]}`,
+		`{"items": [{"topic": "G", "items": [` + replyFirst + "," + replySecond + `]}]}`,
+		`{"items": [{"lesson": ` + replyFirst + `}, {"lesson": ` + replySecond + `}]}`,
+		`{"first": [` + replyFirst + `], "second": ` + replySecond + `}`,
+		`{"items": [{"topic": "G", "lessons": [` + replyFirst + ", " + replySecond + `, {"topic": "C", "explanation": "c`,
+	} {
+		if got, err := readPlan(reply); err != nil || !reflect.DeepEqual(got, []domain.PlanItem{first, second}) {
+			t.Errorf("error %v, items = %+v\nof %s", err, got, reply)
 		}
 	}
 }
@@ -313,7 +442,7 @@ func TestReadPlanOfCutReplies(t *testing.T) {
 	}
 }
 
-// Valid JSON means the same to every reader.
+// Valid JSON means the same to every reader, whatever other fields it has.
 func TestReadPlanMatchesJSON(t *testing.T) {
 	random := rand.New(rand.NewPCG(5, 6))
 	pieces := []string{
@@ -327,31 +456,73 @@ func TestReadPlanMatchesJSON(t *testing.T) {
 		}
 		return b.String()
 	}
-	type link struct {
-		Title        string `json:"title"`
-		URL          string `json:"url"`
-		ResourceType string `json:"resource_type"`
-		Priority     int    `json:"priority"` // not a field of a link
-		Explanation  string `json:"explanation"`
+	encode := func(value any) string {
+		raw, err := json.Marshal(value)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(raw)
+	}
+	// An object has other fields between its own ones, also with names that the plan
+	// has elsewhere, and in them whole items, links and lists.
+	names := []string{"topic", "title", "items", "explanation", "priority", "resources", "url", "resource_type", "prerequisite_chain", "", ""}
+	var other func(level int) string
+	object := func(level int, own ...string) string {
+		fields, has := make([]string, 0, len(own)), map[string]bool{}
+		for i := 0; i < len(own); i += 2 {
+			fields, has[own[i]] = append(fields, encode(own[i])+":"+own[i+1]), true
+		}
+		for range random.IntN(4) {
+			name := names[random.IntN(len(names))]
+			if name == "" {
+				name = "a " + text()
+			}
+			if !has[name] {
+				fields, has[name] = slices.Insert(fields, random.IntN(len(fields)+1), encode(name)+":"+other(level+1)), true
+			}
+		}
+		return "{" + strings.Join(fields, ",") + "}"
+	}
+	link := func(level int, l domain.Resource) string {
+		return object(level, "title", encode(l.Title), "url", encode(l.URL), "resource_type", encode(l.ResourceType))
+	}
+	other = func(level int) string {
+		kind := random.IntN(10)
+		if level > 4 {
+			kind %= 5
+		}
+		switch kind {
+		case 5:
+			return "[" + other(level+1) + "," + other(level+1) + "]"
+		case 6:
+			return object(level)
+		case 7:
+			return "[" + link(level, domain.Resource{Title: text(), URL: text(), ResourceType: text()}) + "]"
+		case 8:
+			return object(level, "topic", encode(text()), "explanation", encode(text()))
+		case 9:
+			return `{"items":[` + object(level, "topic", encode(text()), "priority", "1", "explanation", encode(text())) + "]}"
+		case 0:
+			return []string{"1.5", "null", "true", "[]", "{}"}[random.IntN(5)]
+		}
+		return encode(text())
 	}
 	for range 5000 {
 		count := 1 + random.IntN(4)
-		want, items := make([]domain.PlanItem, 0, count), make([]any, 0, count)
+		want, items := make([]domain.PlanItem, 0, count), make([]json.RawMessage, 0, count)
 		for range count {
 			item := domain.PlanItem{Topic: text(), Priority: random.IntN(20), Explanation: text(), PrerequisiteChain: []string{}, Resources: []domain.Resource{}}
 			for range random.IntN(4) {
 				item.PrerequisiteChain = append(item.PrerequisiteChain, text())
 			}
 			linkCount := random.IntN(3)
-			links := make([]link, 0, linkCount)
+			links := make([]string, 0, linkCount)
 			for range linkCount {
-				l := link{text(), text(), text(), 1, text()}
-				links = append(links, l)
-				item.Resources = append(item.Resources, domain.Resource{Title: l.Title, URL: l.URL, ResourceType: l.ResourceType})
+				l := domain.Resource{Title: text(), URL: text(), ResourceType: text()}
+				item.Resources, links = append(item.Resources, l), append(links, link(1, l))
 			}
 			want = append(want, item)
-			// A map has its fields in the order of their names, so the unknown ones stand anywhere.
-			items = append(items, map[string]any{"topic": item.Topic, "priority": item.Priority, "prerequisite_chain": item.PrerequisiteChain, "explanation": item.Explanation, "resources": links, "title": text(), "url": text(), "a " + text(): text(), "z " + text(): []any{text(), 1.5, nil, map[string]any{"b " + text(): text()}}, "next": map[string]any{"items": []any{text(), map[string]any{"topic": text(), "priority": 1, "explanation": text()}}}})
+			items = append(items, json.RawMessage(object(1, "topic", encode(item.Topic), "priority", encode(item.Priority), "prerequisite_chain", encode(item.PrerequisiteChain), "explanation", encode(item.Explanation), "resources", "["+strings.Join(links, ",")+"]")))
 		}
 		reply, err := json.Marshal(map[string]any{"items": items, "note " + text(): text()})
 		if err != nil {
@@ -400,13 +571,21 @@ func checkRead(t *testing.T, reply string) {
 	}
 	plain := r.unescape(reply)
 	check := func(text string) {
+		if utf8.ValidString(reply) && !utf8.ValidString(text) {
+			t.Errorf("%q is no whole text of %.500q", text, reply)
+		}
 		if !strings.Contains(reply, text) && !strings.Contains(plain, text) {
 			t.Errorf("%q does not stand in %.500q", text, reply)
 		}
 	}
 	for _, item := range r.best {
 		check(item.Topic)
-		check(item.Explanation)
+		if utf8.ValidString(reply) && !utf8.ValidString(item.Explanation) {
+			t.Errorf("%q is no whole text of %.500q", item.Explanation, reply)
+		}
+		if !inOrder(reply, item.Explanation) && !inOrder(plain, item.Explanation) {
+			t.Errorf("the words of %q do not stand in %.500q", item.Explanation, reply)
+		}
 		for _, name := range item.PrerequisiteChain {
 			check(name)
 		}
@@ -416,6 +595,19 @@ func checkRead(t *testing.T, reply string) {
 			check(link.ResourceType)
 		}
 	}
+}
+
+// inOrder reports whether the words of a text stand in another one in their order. An
+// explanation can be joined from a list, with other marks between its parts.
+func inOrder(in, text string) bool {
+	for _, word := range strings.Fields(text) {
+		_, rest, found := strings.Cut(in, word)
+		if !found {
+			return false
+		}
+		in = rest
+	}
+	return true
 }
 
 // Lists in lists hold each name once, not once for each level.
@@ -442,12 +634,14 @@ var replyPieces = []string{
 	`{"items":[`, `{"items":`, `"topic":`, "topic: ", `"topic" `, `"topic: `, `{"topic":"A",`, `"title":`, `{"topic":"","priority":1,"explanation":""},`, `{a:b,,,,,,,!`,
 	strings.Repeat(" ", 250), strings.Repeat(",", 250), `"topic"` + strings.Repeat(" ", 250), `",` + strings.Repeat(" ", 250),
 	strings.Repeat("[a,", 30) + "url" + strings.Repeat("_", 3000) + ":", "\\\"\n",
+	strings.Repeat("[", 30) + "a," + strings.Repeat("b", 250) + ":", strings.Repeat("{a:", 29) + "1,{" + strings.Repeat(" ", 250) + "topic:",
+	"\"a\": \"b\n", `",'",",`, `，"a"：`, `"，"a"：1`, "：\n", "，", "\u3000", `\'url:,`, `\'"url":,`, `a\'"a",`,
 }
 
 // The same piece again and again, at each place of a plan.
 func TestReadPlanStepsOfLongReplies(t *testing.T) {
 	const item = `{"items": [{"topic": "A", "priority": 1, "explanation": `
-	for _, start := range []string{"", "{a: ", "{a: 1,", item, item + `"`, item + `"x", "prerequisite_chain": [`, item + `"x", "resources": [{"title": "`} {
+	for _, start := range []string{"", "{a: ", "{a: 1,", "{a: '\n", item, item + `"`, item + `"x", "prerequisite_chain": [`, item + `"x", "resources": [{"title": "`} {
 		for _, piece := range replyPieces {
 			checkRead(t, start+strings.Repeat(piece, 1<<16/len(piece)))
 		}

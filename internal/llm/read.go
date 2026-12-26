@@ -1,6 +1,7 @@
 package llm
 
 import (
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"math"
@@ -19,6 +20,8 @@ const (
 	maxLevels = 32
 	// maxAhead is how far the reader looks before it decides what a character means.
 	maxAhead = 256
+	// noNumber is the priority of an item without one until its plan is chosen.
+	noNumber = math.MinInt
 )
 
 // parsingError begins the error of a reply that cannot be read, as in the native client.
@@ -28,7 +31,8 @@ var errNoPlan = errors.New("the reply has no plan")
 
 // readPlan returns the items of the plan in a reply. A model can write text or a code
 // block around the plan, or a draft before it, so the last plan with the most items
-// counts. An item needs a topic, a priority and an explanation.
+// counts. An item needs a topic and an explanation. One without a number as priority never
+// takes the place of others: it only decides between plans with the same number of them.
 //
 // Valid JSON is read as it is. In other text the reader repairs what models get wrong:
 // brackets of the wrong kind, missing or too many, commas, quotes, comments and a
@@ -38,24 +42,51 @@ func readPlan(reply string) ([]domain.PlanItem, error) {
 	if r.read(); !r.found {
 		return nil, &service.UpstreamError{Class: service.ErrInvalidOutput, Reason: service.ReasonUnreadableReply, Repeatable: strings.TrimSpace(reply) != "", Err: fmt.Errorf("%s %w", parsingError, errNoPlan)}
 	}
-	return append([]domain.PlanItem{}, r.best...), nil
+	items, others := []domain.PlanItem{}, []domain.PlanItem{}
+	for _, item := range r.best {
+		if withoutNumber(item) {
+			item.Priority = 0
+			others = append(others, item)
+		} else {
+			items = append(items, item)
+		}
+	}
+	return append(items, others...), nil // of two items with one topic, the first counts
 }
+
+// marks has the commas, colons and spaces of other scripts. What stands for each one is
+// as long as it, so a position is the same in both texts.
+var marks = strings.NewReplacer("，", ",  ", "،", ", ", "：", ":  ", "\u00a0", "  ", "\u3000", "   ")
 
 // reader moves over the text once. Every look at a character goes through char, so
 // steps shows that the work grows with the length of the text and not faster.
 type reader struct {
 	text  string
+	plain string // the same text with the marks of ASCII, to look at
 	at    int
 	steps int
 
-	plans [][]domain.PlanItem // the first one is for items without a list
-	plan  int                 // the one that gets the next item
-	best  []domain.PlanItem   // the last one with the most items
-	found bool                // an item, or a list for items
-	apart bool                // other text stands after the last value
-	open  bool                // more must follow, so a text that ends here was cut
-	noEnd [2]bool             // no string with this quote ends in the rest of the text
+	plans   []planItems       // the first one is for items without a list
+	plan    int               // the one that gets the next item
+	numbers int               // how many items with a number as priority were read
+	best    []domain.PlanItem // of the last plan with the most items
+	found   bool              // an item, or a list for items
+	apart   bool              // other text stands after the last value
+	open    bool              // more must follow, so a text that ends here was cut
+	links   bool              // the value is read for the links of an item
+	noEnd   bool              // a string had no closing quote, so each one ends with its line
+
+	// Each level that ends at a key or an item looks at the same one.
+	keyAt, itemAt int
+	lastKey       key
 }
+
+type planItems struct {
+	items   []domain.PlanItem
+	numbers int // how many items have a number as priority
+}
+
+func withoutNumber(item domain.PlanItem) bool { return item.Priority == noNumber }
 
 // part is what a value adds to an item. An object with a link adds one, and a list
 // adds the texts and links in it.
@@ -68,13 +99,14 @@ type part struct {
 
 func (r *reader) char(at int) byte {
 	r.steps++
-	if at < len(r.text) {
-		return r.text[at]
+	if at < len(r.plain) {
+		return r.plain[at]
 	}
 	return 0
 }
 
 func (r *reader) read() {
+	r.plain = marks.Replace(r.text)
 	r.newPlan()
 	for r.at < len(r.text) {
 		c := r.char(r.at)
@@ -90,24 +122,30 @@ func (r *reader) read() {
 		if c == '[' || example {
 			r.newPlan()
 		}
-		plan := r.plan
-		if r.value(1, nil); example && len(r.plans[plan]) == 1 {
-			r.plans[plan] = nil
+		at := r.plan
+		if r.value(1, nil); example && len(r.plans[at].items) == 1 {
+			r.numbers -= r.plans[at].numbers
+			r.plans[at] = planItems{}
 		}
-		for len(r.plans) > 1 && len(r.plans[len(r.plans)-1]) == 0 {
-			r.plans = r.plans[:len(r.plans)-1]
+		// A list without a number does not stand between the items that have one.
+		for last := len(r.plans) - 1; last > 0 && (len(r.plans[last].items) == 0 || r.plans[last].numbers == 0 && r.numbers > 0); last-- {
+			r.plans = r.plans[:last]
 		}
 	}
-	for _, plan := range r.plans {
-		if len(plan) >= len(r.best) {
-			r.best = plan
+	most := 0
+	for i, p := range r.plans {
+		if i == 0 && p.numbers > 0 {
+			p.items = slices.DeleteFunc(p.items, withoutNumber) // they are examples in the text
+		}
+		if p.numbers > most || p.numbers == most && len(p.items) >= len(r.best) {
+			r.best, most = p.items, p.numbers
 		}
 	}
 }
 
 func (r *reader) newPlan() {
 	r.plan = len(r.plans)
-	r.plans = append(r.plans, nil)
+	r.plans = append(r.plans, planItems{})
 }
 
 // value reads the value that begins here. In a list, that list is given: one inside it
@@ -173,18 +211,45 @@ func (r *reader) list(level int, l *part) {
 // object keeps an object that is a whole item and returns one that is a whole link.
 // Items stand in the order in which they began.
 func (r *reader) object(level int) part {
-	plan, plans, first := r.plan, len(r.plans), len(r.plans[r.plan])
-	fields := r.fields(level)
-	outer, atEnd := plan, r.at >= len(r.text)
-	if level == 1 && r.plan != plan { // the list for items in this object ended too early
-		plan, plans, first = r.plan, len(r.plans), len(r.plans[r.plan])
+	plan, plans, first, links, numbers := r.plan, len(r.plans), len(r.plans[r.plan].items), r.links, r.numbers
+	fields, aside := r.fields(level)
+	outer, own, atEnd := plan, r.plan, r.at >= len(r.text)
+	if level == 1 && own != plan { // the list for items in this object ended too early
+		plan, plans, first = own, len(r.plans), len(r.plans[own].items)
 	}
-	r.plan = outer
+	r.plan, r.links = outer, links
+	topic, explanation := fields["topic"], fields["explanation"].joined()
+	if len(topic.names) == 1 {
+		topic = topic.joined()
+	}
+	title, url, kind := fields["title"], fields["url"], fields["resource_type"]
+	isLink := title.isText && url.isText && kind.isText
+	priority := whole(fields["priority"].joined().text)
+	isItem := topic.isText && explanation.isText && (!links || !isLink)
+	if priority == noNumber {
+		// Around items with a number it is a group of them, and an empty text explains nothing.
+		isItem = isItem && r.numbers == numbers && strings.TrimSpace(explanation.text) != ""
+	}
+	if plan > 0 && !atEnd && (isItem || isLink) {
+		// Plans and items in other fields are part of this object.
+		r.plans = r.plans[:plans]
+		items := r.plans[plan].items
+		r.steps += len(items) - first
+		r.plans[plan].items = items[:first+len(slices.DeleteFunc(items[first:], withoutNumber))]
+	} else if aside > 0 {
+		r.steps += len(r.plans[aside].items)
+		r.plans[own].items = append(r.plans[own].items, r.plans[aside].items...)
+		r.plans[own].numbers += r.plans[aside].numbers
+		r.plans[aside] = planItems{}
+	}
 	if atEnd && r.open {
 		return part{} // the text ends within this object
 	}
-	topic, explanation := fields["topic"].single(), fields["explanation"].single()
-	if priority, ok := whole(fields["priority"].single().text); ok && topic.isText && explanation.isText {
+	if isItem {
+		if priority != noNumber {
+			r.numbers++
+			r.plans[plan].numbers++
+		}
 		item := domain.PlanItem{Topic: topic.text, Priority: priority, Explanation: explanation.text, PrerequisiteChain: []string{}, Resources: []domain.Resource{}}
 		chain := fields["prerequisite_chain"]
 		if chain.isText {
@@ -192,32 +257,29 @@ func (r *reader) object(level int) part {
 		}
 		item.PrerequisiteChain = append(item.PrerequisiteChain, chain.names...)
 		item.Resources = append(item.Resources, fields["resources"].links...)
-		if plan > 0 && !atEnd {
-			r.plans = r.plans[:plans] // a plan in a field of this item is not another one
-		}
-		r.steps += len(r.plans[plan]) - first
-		r.plans[plan] = slices.Insert(r.plans[plan], first, item)
+		r.steps += len(r.plans[plan].items) - first
+		r.plans[plan].items = slices.Insert(r.plans[plan].items, first, item)
 		r.found = true
 	}
-	title, url, kind := fields["title"], fields["url"], fields["resource_type"]
-	if title.isText && url.isText && kind.isText {
+	if isLink {
 		return part{links: []domain.Resource{{Title: title.text, URL: url.text, ResourceType: kind.text}}}
 	}
 	return part{}
 }
 
 // fields reads the values of an object up to its end, or up to the next object if the
-// brackets between the two are missing.
-func (r *reader) fields(level int) map[string]part {
-	fields, begin := map[string]part{}, ""
+// brackets between the two are missing. It also returns the plan with the items in other
+// fields. In links and names there are items only if a bracket before them is missing.
+func (r *reader) fields(level int) (fields map[string]part, aside int) {
+	fields, begin, link := map[string]part{}, "", r.links
 	for r.skip() {
 		c := r.char(r.at)
 		if closes(c) {
 			r.at++
 			r.open = false
 			// The next field of this object follows, so the bracket is one too many.
-			next, ok := r.ahead(r.at, c == ']')
-			if key := r.known(next); ok && key.is == withColon && key.name != "topic" && key.name != "title" && begin != "" {
+			next, _ := r.ahead(r.at, c == ']')
+			if key := r.known(next); key.is == withColon && key.name != "topic" && key.name != "title" && begin != "" {
 				continue
 			}
 			break
@@ -228,8 +290,9 @@ func (r *reader) fields(level int) map[string]part {
 		}
 		switch {
 		case c == '{' && r.beginsItem(r.at):
-			return fields // the closing bracket is missing
+			return fields, aside // the closing bracket is missing
 		case c == '{' || c == '[':
+			r.links = true
 			links := fields["resources"] // their list ended too early
 			links.links = append(links.links, r.value(level+1, nil).links...)
 			fields["resources"] = links
@@ -247,11 +310,22 @@ func (r *reader) fields(level int) map[string]part {
 		if c := r.char(r.at); c == ',' || closes(c) || r.known(r.at).is == withColon {
 			continue // the value is missing
 		}
-		if c := r.char(r.at); key.name == "items" && (c == '{' || c == '[') && !fields["topic"].isText {
+		plan := r.plan
+		switch c := r.char(r.at); {
+		case c != '{' && c != '[':
+		case key.name == "items" && !fields["topic"].isText:
 			r.newPlan()
-			r.found = true
+			r.found, plan = true, r.plan
+		case link || key.name != "resources" && key.name != "prerequisite_chain":
+			if aside == 0 {
+				r.newPlan()
+				aside = r.plan
+			}
+			r.plan = aside
 		}
+		r.links = key.name == "resources"
 		v := r.value(level+1, nil)
+		r.plan = plan
 		if begin == "" {
 			begin = key.name
 		}
@@ -260,31 +334,33 @@ func (r *reader) fields(level int) map[string]part {
 			fields[key.name] = v
 		}
 	}
-	return fields
+	return fields, aside
 }
 
 func (p part) isEmpty() bool { return !p.isText && len(p.names)+len(p.links) == 0 }
 
-// single returns the text of a list with only one.
-func (p part) single() part {
-	if !p.isText && len(p.names) == 1 {
-		return part{text: p.names[0], isText: true}
+// joined returns the texts of a list as one.
+func (p part) joined() part {
+	if !p.isText && len(p.names) > 0 {
+		return part{text: strings.Join(p.names, " "), isText: true}
 	}
 	return p
 }
 
 // whole reads the first number in a text, as in "1", 1.0, "1st" or "Priority 1".
-func whole(s string) (int, bool) {
+func whole(s string) int {
 	if n, err := strconv.ParseFloat(strings.TrimSpace(s), 64); err == nil && math.Abs(n) < 1<<53 {
-		return int(math.Round(n)), true
+		return int(math.Round(n))
 	}
 	noDigit := func(c rune) bool { return c < '0' || c > '9' }
 	s = strings.TrimLeftFunc(s, noDigit)
 	if end := strings.IndexFunc(s, noDigit); end >= 0 {
 		s = s[:end]
 	}
-	n, err := strconv.Atoi(s)
-	return n, err == nil
+	if n, err := strconv.Atoi(s); err == nil {
+		return n
+	}
+	return noNumber
 }
 
 func closes(c byte) bool { return c == '}' || c == ']' }
@@ -312,7 +388,7 @@ func (r *reader) skip() bool {
 func (r *reader) space() bool {
 	for r.at < len(r.text) {
 		c := r.char(r.at)
-		if !isSpace(c) && !r.comment(r.at) {
+		if !isSpace(c) && (c != '/' || !r.comment(r.at)) {
 			return true
 		}
 		r.at++
@@ -335,19 +411,18 @@ func (r *reader) space() bool {
 }
 
 func (r *reader) comment(at int) bool {
-	next := r.char(at + 1)
-	return r.char(at) == '/' && (next == '/' || next == '*')
+	return r.char(at) == '/' && (r.char(at+1) == '/' || r.char(at+1) == '*')
 }
 
 // ahead returns the first character at or after a position that is not white space or,
-// if commas is set, a comma. It gives up after maxAhead characters.
-func (r *reader) ahead(at int, commas bool) (int, bool) {
+// if commas is set, a comma. After maxAhead characters it gives up and returns a space.
+func (r *reader) ahead(at int, commas bool) (int, byte) {
 	for end := at + maxAhead; at < end; at++ {
 		if c := r.char(at); !isSpace(c) && (!commas || c != ',') {
-			return at, true
+			return at, c
 		}
 	}
-	return at, false
+	return at, ' '
 }
 
 const (
@@ -401,12 +476,12 @@ func (r *reader) known(at int) key {
 	if closed {
 		at++
 	}
-	switch next, ok := r.ahead(at, false); {
-	case !ok:
+	switch next, c := r.ahead(at, false); {
+	case c == ' ':
 		return key{is: maybeKey, name: name}
-	case r.char(next) == ':' && opened && !closed:
+	case c == ':' && opened && !closed:
 		return key{lostQuote, name, next + 1}
-	case r.char(next) == ':':
+	case c == ':':
 		return key{withColon, name, next + 1}
 	case opened && closed:
 		return key{withoutColon, name, at}
@@ -416,6 +491,13 @@ func (r *reader) known(at int) key {
 
 // key reads any key at a position.
 func (r *reader) key(at int) key {
+	if at != r.keyAt {
+		r.keyAt, r.lastKey = at, r.anyKey(at)
+	}
+	return r.lastKey
+}
+
+func (r *reader) anyKey(at int) key {
 	k := r.known(at)
 	if k.is != noKey && k.is != lostQuote {
 		return k
@@ -442,11 +524,11 @@ func (r *reader) key(at int) key {
 		if c != quote {
 			continue
 		}
-		next, ok := r.ahead(i+1, false)
-		if !ok {
+		next, c := r.ahead(i+1, false)
+		if c == ' ' {
 			break
 		}
-		if r.char(next) == ':' {
+		if c == ':' {
 			return key{is: withColon, end: next + 1}
 		}
 		return k
@@ -459,9 +541,14 @@ func (r *reader) key(at int) key {
 
 // beginsItem reports whether an object at a position begins with its topic.
 func (r *reader) beginsItem(at int) bool {
-	next, _ := r.ahead(at+1, false)
-	k := r.known(next)
-	return k.name == "topic" && k.is == withColon
+	if at != r.itemAt {
+		next, _ := r.ahead(at+1, false)
+		if k := r.known(next); k.name != "topic" || k.is != withColon {
+			return false
+		}
+		r.itemAt = at
+	}
+	return true
 }
 
 // otherKey moves over text where a key must stand and reports whether a colon follows.
@@ -487,6 +574,9 @@ text:
 		}
 	}
 	r.at = min(r.at, len(r.text))
+	if r.text[r.at-1] == '\\' && isQuote(r.char(r.at)) {
+		r.at++ // no key begins with this quote, and the search for its end would be long
+	}
 	if !r.space() || r.char(r.at) != ':' {
 		r.apart = true
 		return false
@@ -500,38 +590,29 @@ text:
 func (r *reader) quoted(inList bool) string {
 	quote := r.text[r.at]
 	r.at++
-	kind := 0
-	if quote == '\'' {
-		kind = 1
-	}
-	for {
-		end := r.at
-	line:
-		for ; end < len(r.text); end++ {
-			switch c := r.char(end); {
-			case c == '\\':
-				end++
-			case c == '\n' && r.noEnd[kind]:
-				break line
-			case c == '"', c == quote:
-				// A key can begin here, and then the closing quote before it is missing.
-				if k := r.known(end); k.is == withColon {
-					if text, ok := r.cut(end, k.name == "topic" || k.name == "title"); ok {
-						return text
-					}
-				}
-				if c == quote && r.ends(end+1, inList) {
-					r.open = false
-					return r.take(end, end+1)
+	line := len(r.text) // where the string ends if its closing quote is missing
+	for end := r.at; end < len(r.text) && (line == len(r.text) || !r.noEnd); end++ {
+		switch c := r.char(end); c {
+		case '\\':
+			end++
+		case '\n':
+			line = min(line, end)
+		case '"', quote:
+			// A key can begin here, and then the closing quote before it is missing.
+			if k := r.known(end); k.is == withColon && (r.text[k.end-1] == ':' || r.hasValue(k)) {
+				if text, ok := r.cut(end, k.name == "topic" || k.name == "title"); ok {
+					return text
 				}
 			}
+			if c == quote && r.ends(end+1, inList) {
+				r.open = false
+				return r.take(end, end+1)
+			}
 		}
-		if r.noEnd[kind] {
-			text, _ := r.cut(min(end, len(r.text)), true)
-			return text
-		}
-		r.noEnd[kind] = true // then the string ends with its line
 	}
+	r.noEnd = true
+	text, _ := r.cut(line, true)
+	return text
 }
 
 // cut takes a string without a closing quote, up to the next key or the end of the text.
@@ -542,7 +623,8 @@ func (r *reader) cut(next int, brackets bool) (string, bool) {
 	end, begins, between := next, false, next == len(r.text) || r.char(next) == '\n'
 strip:
 	for ; end > r.at; end-- {
-		switch c := r.char(end - 1); {
+		r.steps++
+		switch c := r.text[end-1]; {
 		case c == ',', c == '\n', brackets && closes(c):
 			between = true
 		case (c == '{' || c == '[') && (brackets || !between):
@@ -573,16 +655,13 @@ func (r *reader) take(end, next int) string {
 
 // ends reports whether a string can end before a position.
 func (r *reader) ends(at int, inList bool) bool {
-	next, ok := r.ahead(at, false)
-	if !ok || next >= len(r.text) {
-		return true
-	}
-	switch c := r.char(next); {
-	case closes(c), r.comment(next):
+	next, c := r.ahead(at, false)
+	switch {
+	case next >= len(r.text), c == ' ', closes(c), c == '/' && r.comment(next):
 		return true
 	case c == ',':
-		_, ends := r.comma(next)
-		return inList || ends
+		after, ends := r.comma(next)
+		return ends || inList && (r.text[next] == ',' || isQuote(r.char(after)))
 	case isQuote(c) && inList:
 		return true
 	case c == '{':
@@ -597,13 +676,24 @@ func (r *reader) ends(at int, inList bool) bool {
 // bracket or a new line, and otherwise it belongs to a text. It also returns where the
 // commas and the space after it end.
 func (r *reader) comma(at int) (int, bool) {
-	next, ok := r.ahead(at, true)
-	c := r.char(next)
+	next, c := r.ahead(at, true)
 	r.steps += next - at
-	if !ok || !isQuote(c) && !isWord(c) || strings.IndexByte(r.text[at:next], '\n') >= 0 {
+	mark := r.text[at] != ','
+	if !mark && (!isQuote(c) && !isWord(c) || strings.IndexByte(r.text[at:next], '\n') >= 0) {
 		return next, true
 	}
-	return next, r.key(next).is != noKey
+	k := r.key(next)
+	if !mark && (k.is != withColon || r.text[k.end-1] == ':') {
+		return next, k.is != noKey
+	}
+	// A text in another script has such commas and colons too, so more must show the end.
+	return next, closes(c) || k.is == withColon && (k.name != "" || isQuote(c) && r.hasValue(k))
+}
+
+// hasValue reports whether a value that is no word without quotes follows a key.
+func (r *reader) hasValue(k key) bool {
+	_, c := r.ahead(k.end, false)
+	return k.is == withColon && (isQuote(c) || c == '{' || c == '[' || c >= '0' && c <= '9')
 }
 
 // bare reads a value without quotes. In a list it ends at a comma, and in an object
@@ -662,19 +752,11 @@ func (r *reader) unescape(s string) string {
 			continue
 		}
 		i++
+		if known := strings.IndexByte(`ntrbf"'\/`, s[i]); known >= 0 {
+			b.WriteByte("\n\t\r\b\f\"'\\/"[known])
+			continue
+		}
 		switch s[i] {
-		case 'n':
-			b.WriteByte('\n')
-		case 't':
-			b.WriteByte('\t')
-		case 'r':
-			b.WriteByte('\r')
-		case 'b':
-			b.WriteByte('\b')
-		case 'f':
-			b.WriteByte('\f')
-		case '"', '\'', '\\', '/':
-			b.WriteByte(s[i])
 		case 'u':
 			code, ok := hexCode(s[i+1:])
 			if !ok {
@@ -699,22 +781,9 @@ func (r *reader) unescape(s string) string {
 
 // hexCode reads the four digits of a character code.
 func hexCode(s string) (rune, bool) {
-	if len(s) < 4 {
+	code, err := hex.DecodeString(s[:min(4, len(s))])
+	if err != nil || len(code) != 2 {
 		return 0, false
 	}
-	var code rune
-	for _, digit := range s[:4] {
-		switch {
-		case digit >= '0' && digit <= '9':
-			digit -= '0'
-		case digit >= 'a' && digit <= 'f':
-			digit -= 'a' - 10
-		case digit >= 'A' && digit <= 'F':
-			digit -= 'A' - 10
-		default:
-			return 0, false
-		}
-		code = code<<4 | digit
-	}
-	return code, true
+	return rune(code[0])<<8 | rune(code[1]), true
 }

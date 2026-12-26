@@ -26,10 +26,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Topic names can contain the joiners U+200C and U+200D between letters, which Persian and Indic scripts need. Older versions refuse a curriculum with such names. The error for other invisible characters in a curriculum says that they can be deleted.
 - `validate-graph` warns about two names that differ only in character width or in the script of their digits (`similar_names`). It no longer warns about names that differ only in a Chinese numeral from 一 to 十, such as `一次函数` and `二次函数`.
 - The input schemas of the MCP tools name one type for each argument, for example `array` instead of `null` or `array`, because some clients accept only one. An optional argument can still be `null`, and a required list still cannot, with a new error text. The part of the tool list that a model reads is 99 bytes shorter.
+- More items of small models count. An item without a priority, or with a word there, is no longer lost: the service writes its own number. An explanation can be a list of texts, and between fields `，`, `：`, the Arabic comma and full-width spaces are read too.
 
 ### Fixed
 
 - After a reply that was cut at `LLM_MAX_OUTPUT_TOKENS`, an extra field with the name `items` in an item no longer makes the service ask for the whole plan again.
+- An item in an extra field of another item is no longer an item of the plan.
 
 ## [0.13.1] - 2026-12-26
 
