@@ -196,7 +196,7 @@ func Load(getenv func(string) string) (Config, error) {
 		return Config{}, fmt.Errorf("SHUTDOWN_TIMEOUT must be at least 11s")
 	}
 	if c.LLMTimeout > c.RequestTimeout {
-		return Config{}, fmt.Errorf("LLM_TIMEOUT must not exceed REQUEST_TIMEOUT")
+		return Config{}, fmt.Errorf("LLM_TIMEOUT must not exceed REQUEST_TIMEOUT; without LLM_TIMEOUT, REQUEST_TIMEOUT must be at least 15s")
 	}
 	if v := getenv("LOG_LEVEL"); v != "" {
 		switch strings.ToLower(v) {

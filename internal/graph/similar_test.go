@@ -9,6 +9,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 )
@@ -220,7 +221,7 @@ func TestSimilarNamesAreFastForTheLimitOfTopics(t *testing.T) {
 		small, large := namesGraph(t, names[:len(names)/factor]...), namesGraph(t, names...)
 		var growth float64
 		for range 3 { // another program can slow down one run, but hardly three
-			growth = float64(timeOfSimilarNames(large)) / float64(timeOfSimilarNames(small))
+			growth = float64(timeOfSimilarNames(t, large)) / float64(timeOfSimilarNames(t, small))
 			t.Logf("%s: %d times the names took %.1f times as long", name, factor, growth)
 			if growth <= limit {
 				break
@@ -232,11 +233,21 @@ func TestSimilarNamesAreFastForTheLimitOfTopics(t *testing.T) {
 	}
 }
 
-func timeOfSimilarNames(g *InMemoryGraph) time.Duration {
+// timeOfSimilarNames returns the time of the processor. By the clock, other programs slow
+// down a long run more than a short one.
+func timeOfSimilarNames(t *testing.T, g *InMemoryGraph) time.Duration {
+	t.Helper()
+	used := func() time.Duration {
+		var usage syscall.Rusage
+		if err := syscall.Getrusage(syscall.RUSAGE_SELF, &usage); err != nil {
+			t.Fatal(err)
+		}
+		return time.Duration(usage.Utime.Nano() + usage.Stime.Nano())
+	}
 	runtime.GC() // what came before must not be collected during the measurement
-	start := time.Now()
+	start := used()
 	g.SimilarNames()
-	return time.Since(start)
+	return used() - start
 }
 
 func TestSimilarNamesNeedLittleMemoryForLongNames(t *testing.T) {

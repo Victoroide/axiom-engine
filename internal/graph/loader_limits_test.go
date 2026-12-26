@@ -112,7 +112,7 @@ func TestDecodeStopsAtInvalidTuple(t *testing.T) {
 	input := `[{"subject":"A","relation":"nope","object":"B"},` + strings.Repeat(validTupleJSON+",", curriculumTupleLimit) + validTupleJSON + "]"
 	r := strings.NewReader(input)
 	g, err := Decode(r)
-	if g != nil || err == nil || err.Error() != `tuple 0 at line 1 has unsupported relation "nope"` {
+	if g != nil || err == nil || err.Error() != `tuple 0 at line 1 has unsupported relation "nope", use depends_on or is_a` {
 		t.Fatalf("expected first tuple rejection, got %v", err)
 	}
 	if n := len(input) - r.Len(); n > 4096 {

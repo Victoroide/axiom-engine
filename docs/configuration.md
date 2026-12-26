@@ -124,6 +124,8 @@ For `aws-bedrock`, the proxies, the authorities of the system, TLS 1.2 and HTTP/
 
 The service reads these variables once at startup, and for `aws-bedrock` again [after a minute](#aws-bedrock-settings).
 
+What a provider stores depends on its terms and on your account. The requests hold names of topics and, if one is given, the learning style, but [no learner identifiers](../SECURITY.md#data-handling). Google stores the requests and replies of projects with billing that were created since 26 October 2026, by default for up to 55 days; you can turn this off on the Logs page of Google AI Studio. Without billing, Google may use them to improve its products, except in the European Economic Area, Switzerland and the United Kingdom.
+
 ### Planner and request limit settings
 
 | Variable | Default | Meaning and bounds |
@@ -138,7 +140,7 @@ The service reads these variables once at startup, and for `aws-bedrock` again [
 | `LLM_OLLAMA_CONTEXT_TOKENS` | `4096` | Integer at least `LLM_MAX_OUTPUT_TOKENS` plus `662`, which is `2710` by default. Provisioned Ollama context that bounds the topic budget when `LLM_PROVIDER=ollama`. Set the same context on the Ollama server. |
 | `LLM_QUEUE_TIMEOUT` | `min(2s, LLM_TIMEOUT / 2)` (`2s` with the default `LLM_TIMEOUT`) | Positive duration less than `LLM_TIMEOUT` when set. Maximum wait for a topic's concurrency permit. See the notes below. |
 | `LLM_REASONING_EFFORT` | `none` for `ollama`, `default` for every other provider | `default`, `none`, `minimal`, `low`, `medium` or `high`, in lower case. How much a model reasons before it answers. `default` sends nothing, so the model decides. See [Reasoning effort](#reasoning-effort). |
-| `LLM_TIMEOUT` | `45s`, or `REQUEST_TIMEOUT` minus `5s` if that is less, but at least `15s` | Positive duration. Maximum wait for an individual planner result after dispatch. Must fit within `REQUEST_TIMEOUT`. See the notes below. |
+| `LLM_TIMEOUT` | `45s`, or `REQUEST_TIMEOUT` minus `5s` if that is less, but at least `15s` | Positive duration. Maximum wait for an individual planner result after dispatch. Must fit within `REQUEST_TIMEOUT`, so a `REQUEST_TIMEOUT` below `15s` needs `LLM_TIMEOUT` too. See the notes below. |
 | `MAX_FAILED_TOPICS` | `10` | Positive integer. Maximum unique failed topics accepted in a single adaptive plan or cognitive graph request, and unique `target_topics` in a next-topics request. It also limits the model calls of a plan: a failed topic needs one, a [long topic](#long-topics) several, and a topic without a missing text [none](knowledge-graph.md#approved-explanations). `LLM_MAX_RETRIES_PER_PLAN` can add more. A study order accepts as many `target_topics`, and a topic check as many `failed_topics`, as the larger of this value and `MAX_MASTERED_TOPICS`. |
 | `MAX_MASTERED_TOPICS` | `500` | Positive integer. Maximum unique mastered topics accepted in a single adaptive plan, cognitive graph, next-topics, study-order or topic-check request. It is also the maximum of unique `target_topics` in a study-order request and of unique `failed_topics` in a topic-check request, unless `MAX_FAILED_TOPICS` is higher. With `MAX_FAILED_TOPICS`, it also sets the [body limit of `mcp-http`](mcp.md#limits). |
 
@@ -179,7 +181,7 @@ The value of `LLM_REASONING_EFFORT` goes unchanged into the field that the provi
 - A model that does not know the value answers with an error. The plan then fails, and the log shows `planner.failed` with the outcome `rejected` and `status` 400. The service does not try again without the field, so choose another value or `default`. After a change, [`axiom-server check-model`](#model-provider-settings) shows with one call whether the model takes the value.
 - Claude models that always think refuse `none`, so every plan fails: Opus 5.5 and 5.6, Sonnet 5.5 and 5.6, and Fable. Use `low` for them. Haiku 5.5 accepts `none`. Haiku 4.5 knows no level and does not think by default, so leave `default` there.
 - Other limits on the pages of the providers in December 2026: GPT-6 Luna accepts `none` but not `minimal`, and GPT-6.1 Sol neither of them. Gemini 3.8 Flash refuses `minimal`, and Gemini 2.5 every value except `default`.
-- Mistral sends the reply of a model that reasons as a list of parts, which the service cannot read yet: every plan fails with `unreadable_reply`. Set `none` for Mistral Small and Medium. Mistral Large 4 does not accept `none`, so it does not work yet.
+- Mistral Small and Medium accept `none`. Mistral Large 4 accepts only `low`, `medium` and `high`, so leave `default` there or set `low`.
 - Ollama knows `none` from version 0.12.4 on. Versions from 0.11.5 to 0.12.3 can refuse it: update Ollama, or set `LLM_REASONING_EFFORT=default`. A model that cannot stop reasoning, such as gpt-oss, uses its lowest level instead. Many versions refuse `minimal`.
 - Only `none` was tried, with local models. The other values, and the fields for OpenAI, Anthropic and Google, follow the documentation of the providers.
 
@@ -421,7 +423,7 @@ A receiver gets only the values below, each capped at 32 KiB on a UTF-8 boundary
 
 - Downstream model calls (`chat <model>`):
   - `gen_ai.prompt.N.role` and `gen_ai.prompt.N.content`: rendered prompt messages parsed from the underlying model request body across all supported providers (Bedrock, OpenAI, Anthropic, Google AI, Ollama, generic).
-  - `gen_ai.completion.0.role` (`assistant`) and `gen_ai.completion.0.content`: the raw model completion payload from the Boundary ML collector.
+  - `gen_ai.completion.0.role` (`assistant`) and `gen_ai.completion.0.content`: the reply of the model as it came.
 - Plan request spans (`POST /api/v1/adaptive-plan`, `/api/v1/adaptive-plan/stream`, `tools/call generate_study_plan`):
   - `input.value`: JSON payload containing `failed_topics` and `vark_profile`.
   - `output.value`: JSON payload containing the validated study `items`.
@@ -432,7 +434,7 @@ Other rules:
 - The copy for a receiver without consent has all content attributes and GenAI message events removed, including content-named attributes on the resource and instrumentation scope (for example one set through `OTEL_RESOURCE_ATTRIBUTES`).
   - The content attributes are `gen_ai.prompt`, `gen_ai.completion`, `gen_ai.input.messages`, `gen_ai.output.messages`, `gen_ai.system_instructions`, `gen_ai.tool.definitions`, `gen_ai.tool.call.arguments`, `gen_ai.tool.call.result`, `axiom.topic`, and every attribute that starts with `gen_ai.prompt.`, `gen_ai.completion.`, `input.` or `output.`.
   - Structural service, scope, parent, timing and status data stay. Spans are not written to disk.
-- When no receiver is allowed, the service does not build prompts, completions, input or output JSON, or topic text. While tracing is on, it still reads token counts from the model call collector, because they are structure and not content.
+- When no receiver is allowed, the service does not build prompts, completions, input or output JSON, or topic text. While tracing is on, it still reads the token counts of each reply, because they are structure and not content.
 - Credentials, principal claims and learner identifiers (`student_id`, `course_id`) are never added to spans. HTTP authorization headers, internal tokens and provider API keys are never captured in span attributes or logged.
 - The setting is read at startup. Remove the list, or set `TRACING_CAPTURE_CONTENT=false`, and restart to stop future capture. Content already sent stays at the receiver.
 
