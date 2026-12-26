@@ -680,7 +680,7 @@ Standard JSON lines for these records are at most 1024 bytes including the newli
 Each dispatched model call that fails emits one `WARN` record `planner.failed`, on both the HTTP API and MCP. The plan can [still succeed](architecture.md#second-try-of-a-topic). The record never includes provider text, prompts, or replies. Its fields are `request_id`, `topic` capped at 128 characters, `duration_ms`, and:
 
 - `outcome`: `throttled`, `unavailable`, `rejected`, `invalid_output`, `deadline`, or `error`.
-- At most one detail: `reason` (`connection`, `credentials`, `tls`, `token_limit`, `unfinished_reply`, or `unreadable_reply`), `exception` (one of the known Bedrock exception names), or `status` (the provider HTTP status when neither of these applies).
+- At most one detail: `reason` (`connection`, `credentials`, `proxy`, `tls`, `token_limit`, `unfinished_reply`, or `unreadable_reply`), `exception` (one of the known Bedrock exception names), or `status` (the provider HTTP status when neither of these applies). With the reason `proxy`, `status` is the HTTP status with which a proxy refused to open the connection to an `https://` model address, and nothing else of its answer is logged. The outcome follows that status: `throttled` for 429, `unavailable` for 408 and 5xx, and `rejected` for every other one.
 
 Canceled calls, recovered panics, queue timeouts, calls rejected by an open circuit breaker, and replies that omit a requested topic write no `planner.failed`.
 
@@ -691,9 +691,9 @@ Other records of a failed or changed plan, each with a `request_id`:
 - `stage.output`, a warning: `resources_dropped` when the output policy drops resources.
 
 In verified mode and in `axiom-server mcp-http`, each failed key refresh emits an `auth.key_refresh_failed` record, at most one every 30 seconds per process. Its level is `WARN` while cached keys are usable and `ERROR` when none are. It omits the key set URL, the issuer, key IDs and tokens, and contains:
-- `error_class`: `timeout`, `connection` (no connection opened), `tls` (a connection opened but the TLS handshake failed, for example because the certificate cannot be verified), `status` (an HTTP status other than 200) or `key_set` (not a valid key set, or one without a usable key).
+- `error_class`: `timeout`, `connection` (no connection opened), `proxy` (a proxy refused to open the connection), `tls` (a connection opened but the TLS handshake failed, for example because the certificate cannot be verified), `status` (an HTTP status other than 200) or `key_set` (not a valid key set, or one without a usable key).
 - `keys_valid_seconds`: how long the cached keys remain usable, `0` without usable keys.
-- `status`: the HTTP status of the key set URL, only for the class `status`.
+- `status`: the HTTP status of the key set URL for the class `status`, or of the proxy for the class `proxy`.
 
 ```json
 {"level":"WARN","msg":"auth.key_refresh_failed","error_class":"status","keys_valid_seconds":300,"status":502}
