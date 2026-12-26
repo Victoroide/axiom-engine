@@ -486,7 +486,14 @@ With `net-http`, a client disconnect cancels the request ([Go request context do
 - A prohibited trailer name in an initial HTTP/1 `Trailer` header is rejected before the body is read. When the declaration reaches application error handling, the response is JSON 400 with a generated request ID and quota remains available.
 - Fiber also uses the application envelope for malformed or oversized HTTP headers and incomplete headers that time out.
 
-The service checks the caller of such a request as always. In verified mode, it charges the address and the tenant only when the method and path name a protected operation and the token grants its scope; in shared mode, it charges the address only when the internal token is valid. The answer, the access record and the metrics keep the status of the parser, also when the caller has no valid token or no quota left.
+The service checks the caller of such a request as always. In verified mode, it charges the address and the tenant only when the method and path name a protected operation and the token grants its scope; in shared mode, it charges the address only when the internal token is valid. The answer, the access record and the metrics keep the status of the parser, also when the caller has no valid token or no quota left. Longer bodies without a valid token are the exception:
+
+Over HTTP/1.1, both listeners check the token before they read a body that is longer than 4 KiB or chunked:
+
+- Without a valid token, the service reads at most 4 KiB. Once it knows that the body is longer, it gives the same answer as to a complete request, for example 401, and closes the connection as after a 413. Paths that do not exist or that need no token, such as `/health`, get their usual answer in the same way.
+- So a chunked body over 64 KiB gets 401 instead of 413, because its size is not known before its end. A `Content-Length` over 64 KiB still gets 413.
+- An error in the first 4 KiB of a chunked body, or in a body that declares at most 4 KiB, keeps the status of the parser. An error later in the body has no effect on the answer. With `fiber`, the size that a chunk declares counts, even if the chunk has not arrived; `net-http` counts what has arrived.
+- The body is read as before if the token is valid but lacks the scope, if no keys are available to check it, or with `AXIOM_AUTH_DISABLED=true`.
 
 Over HTTP/2, `net-http` makes these checks before it reads the body. A request without a valid token, scope or quota gets its answer at once, also if the body would fail later. So does a request for a path that does not exist or that needs no token, such as `/health`. Two cases differ: a declared length over 64 KiB still gets 413, and in verified mode a request that announces a credential as a trailer gets 401.
 

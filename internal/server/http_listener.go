@@ -36,7 +36,7 @@ func newHTTPServer(app *fiber.App, drain context.Context) *http.Server {
 	protocols.SetHTTP2(true)
 	protocols.SetUnencryptedHTTP2(true)
 	base := api.WithPeerCancellation(drain)
-	bridge := &httpBridge{dispatch: fiberServer.Handler, reject: fiberServer.ErrorHandler, limit: int64(cfg.BodyLimit), logger: fiberServer.Logger}
+	bridge := &httpBridge{dispatch: fiberServer.Handler, reject: fiberServer.ErrorHandler, received: fiberServer.HeaderReceived, limit: int64(cfg.BodyLimit), logger: fiberServer.Logger}
 	return &http.Server{
 		Handler:      bridge,
 		ReadTimeout:  cfg.ReadTimeout,
@@ -91,6 +91,7 @@ func (p *httpTLSPeer) ConnectionState() tls.ConnectionState { return *p.state }
 type httpBridge struct {
 	dispatch fasthttp.RequestHandler
 	reject   func(*fasthttp.RequestCtx, error)
+	received func(*fasthttp.RequestHeader) fasthttp.RequestConfig // Can be nil.
 	logger   fasthttp.Logger
 	limit    int64
 }
@@ -179,9 +180,19 @@ func (h *httpBridge) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		writeHTTPResponse(w, r.Method, &fctx.Response, exchange.buffer[:])
 		return
 	}
+	limit := h.limit
+	if h.received != nil && r.Body != http.NoBody {
+		if r.ContentLength < 0 {
+			// net/http has removed Transfer-Encoding from the headers.
+			req.Header.SetContentLength(-1)
+		}
+		if lower := h.received(&req.Header).MaxRequestBodySize; lower > 0 {
+			limit = int64(lower)
+		}
+	}
 	socket := exchange.peer.socket
 	before := socket.readFailure()
-	err := readHTTPBody(req, r, h.limit, exchange.buffer[:])
+	err := readHTTPBody(req, r, limit, exchange.buffer[:])
 	if err == nil && r.ProtoMajor == 1 && r.ContentLength < 0 && len(r.Trailer) != 0 {
 		err = validateHTTP1Trailers(r.Trailer, nil)
 	}

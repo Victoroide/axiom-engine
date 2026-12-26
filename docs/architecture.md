@@ -195,7 +195,7 @@ Defaults and bounds of each setting are in [Configuration](configuration.md#envi
 | Max failed topics | `MAX_FAILED_TOPICS` | Bounds the topics of one plan, and its model calls without second tries. More topics return 400 `validation_error`, more calls 422 `curriculum_context_too_large`. |
 | Max mastered topics | `MAX_MASTERED_TOPICS` | Bounds accepted learner history topics. The targets of a study order and the failed topics of a topic check call no model, so the larger of this limit and `MAX_FAILED_TOPICS` bounds them. Exceeding it returns 400 `validation_error`. |
 | Rate limiting | `RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW`, `REDIS_URL` | Sliding-window IP limiter on `/api/v1`, after authentication. Exceeding it returns 429 `rate_limit_exceeded`. See [Rate Limiting](api.md#rate-limiting). |
-| Request body limit | fixed, 64 KiB (65,536 bytes) | Fiber application body limit. Exceeding it returns 413 `payload_too_large`. |
+| Request body limit | fixed, 64 KiB (65,536 bytes) | Fiber application body limit. Exceeding it returns 413 `payload_too_large`. Without a valid token, a chunked body gets 401. |
 | Request timeout | `REQUEST_TIMEOUT` | Bounds total HTTP request processing in the reasoning pipeline. Exceeding it returns 504 `gateway_timeout`. |
 | Resource link check | `RESOURCE_LINK_CHECK` | Enables outbound HTTP reachability checks in HTTP, stdio MCP and `mcp-http` plan generation. |
 | Resource link timeout | `RESOURCE_LINK_TIMEOUT` | Per-link budget for queue wait and outbound checks, which end at the latest 500 ms before `REQUEST_TIMEOUT`. |

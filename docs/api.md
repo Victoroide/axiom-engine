@@ -192,7 +192,7 @@ Every endpoint below inherits the matching common responses and lists only its o
 All HTTP endpoints (`/livez`, `/readyz`, `/health`, `/swagger/*`, and all `/api/v1/*` routes) can return:
 - **400 Bad Request**: Malformed HTTP request (`bad_request`, details `Bad Request`, no `Retry-After`). Endpoints with payload or query validation list their route-specific 400 errors; `GET /api/v1/topics` and `GET /api/v1/topics/{topic}/path` have no route-specific 400 errors.
 - **408 Request Timeout**: Request not read within the 10 s read timeout (`request_timeout`, details `Request Timeout`, no `Retry-After`).
-- **413 Payload Too Large**: Request body exceeds 64 KiB (`payload_too_large`, no `Retry-After`).
+- **413 Payload Too Large**: Request body exceeds 64 KiB (`payload_too_large`, no `Retry-After`). Without a valid token, a chunked body of that size gets the answer of a complete request instead, for example 401. See [Responses written by the application](configuration.md#responses-written-by-the-application).
 - **431 Request Header Fields Too Large**: Inbound request headers exceed the server limit (`request_header_fields_too_large`, no `Retry-After`).
 
 Protected `/api/v1/*` routes also share these responses (probes `/livez`, `/readyz`, `/health` and `/swagger/*` bypass authentication and rate limiting and never return 401, 403, or 429):
