@@ -14,6 +14,12 @@ func TestMain(m *testing.M) {
 		main()
 		os.Exit(0)
 	}
+	// No test reads the AWS files of the person who runs it.
+	for _, key := range []string{"AWS_CONFIG_FILE", "AWS_SHARED_CREDENTIALS_FILE"} {
+		if err := os.Setenv(key, os.DevNull); err != nil {
+			panic(err)
+		}
+	}
 	os.Exit(m.Run())
 }
 

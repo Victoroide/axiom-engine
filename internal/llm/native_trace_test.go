@@ -68,7 +68,7 @@ func TestAdapterDisablesNativeTraceExport(t *testing.T) {
 
 	ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
 	defer cancel()
-	_, err := New(f.settings).GenerateTopic(ctx, topicRequest())
+	_, err := newBAML(f.settings, baml.GenerateTopicReply, baml.NewCollector).GenerateTopic(ctx, topicRequest())
 	if err == nil || !strings.Contains(err.Error(), providerText) {
 		t.Fatalf("expected native error to contain the diagnostic, got %v", err)
 	}

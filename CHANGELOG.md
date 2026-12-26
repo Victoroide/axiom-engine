@@ -8,17 +8,25 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 **Upgrade considerations:**
 
-- **Connections to the model provider:** Nothing to do with `aws-bedrock`. For every other provider the service now opens them itself, see [Connections to the provider](docs/configuration.md#connections-to-the-provider).
+- **Connections to the model provider:** The service now opens them itself, see [Connections to the provider](docs/configuration.md#connections-to-the-provider).
   - Certificates: the trust store of the system counts, no longer a list inside the model library. The image has one. On another host, install its package of CA certificates. Without it, every call to an `https://` address fails with the `reason` `tls`. A model server with a certificate of an internal authority now works: name the PEM file of the authority in `SSL_CERT_FILE`.
   - Proxies: `HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY` and `NO_PROXY` count as before, but `localhost` and loopback addresses never use a proxy.
   - Redirects: only those to the same server are followed. For any other, `planner.failed` shows its `status`, such as 307. Set `LLM_BASE_URL` to the final address.
   - Firewalls and gateways: requests use HTTP/1.1 and name the service as `User-Agent: axiom-engine/<version>`.
-- **Log records:** Nothing to do. `planner.failed` has a new `reason`, `tls`, for a certificate that cannot be verified, so an alert on `connection` for that case needs `tls` too.
+- **Amazon Bedrock:** The service now uses the AWS SDK for Go. Nothing to do if keys, profile and region are set as the [guide](docs/configuration.md#aws-bedrock-settings) says. What can be different:
+  - Profiles: if `AWS_PROFILE` names a profile that is missing, or a profile names a `source_profile` that is missing, the call fails with the `reason` `credentials`. Before, the service silently used other credentials. Unset `AWS_PROFILE` where that profile does not exist, for example in a container on ECS or EKS. The two key variables still work without it. A `credential_process` no longer gets the input of the service.
+  - Values that the SDK does not accept: `AWS_USE_FIPS_ENDPOINT=1` instead of `true`, or `max_attempts = abc` in the profile, now fail every call with the `reason` `credentials`. Before, the service ignored them. Correct or remove them.
+  - Region of an EC2 instance: it comes from the identity document of the instance. A filter for the metadata service must allow `/latest/dynamic/instance-identity/document`.
+  - Changes without a restart: a new region, profile or key in a file counts after up to a minute, no longer with the next call.
+  - Certificates: name the PEM file of an internal authority in `AWS_CA_BUNDLE`, which then replaces the trust store of the system. Before, this variable had no effect. If it names a file that is missing or has no certificate, every call now fails with the `reason` `tls`, so unset it or correct it. Redirects are not followed, and the requests carry the `User-Agent` of the SDK.
+  - Addresses: `AWS_ENDPOINT_URL_STS`, `AWS_IGNORE_CONFIGURED_ENDPOINT_URLS` and a `services` section in the AWS configuration file now count. Check them if you use a private endpoint. An API key in `AWS_BEARER_TOKEN_BEDROCK` is only sent to `https://` addresses.
+- **Log records:** Nothing to do. `planner.failed` has a new `reason`, `tls`, for a certificate that cannot be verified, so an alert on `connection` for that case needs `tls` too. For Bedrock it shows the real `status`, such as 400 instead of 401 and 502 instead of 500, so an alert on 401 for bad requests needs 400.
 
 ### Changed
 
-- The service now sends the requests to OpenAI, Anthropic, Google, Ollama and compatible servers itself, no longer with the model library, whose version line has ended. The content of the requests is the same. Amazon Bedrock still uses the library.
-  - **Replies:** one without token counts, or with counts that cannot be read, is now accepted from every provider and adds nothing to `axiom_llm_tokens_total`. If a model of Anthropic or Google used up all tokens for reasoning, the `reason` is now `token_limit` instead of `unreadable_reply`, and its tokens count. An answer of more than 8 MB is refused.
+- The service now sends the requests to OpenAI, Anthropic, Google, Ollama and compatible servers itself, no longer with the model library, whose version line has ended. The content of the requests is the same.
+- The service now sends the requests to Amazon Bedrock with the AWS SDK for Go, no longer with the model library. Their content, the settings and the number of attempts are the same.
+  - **Replies:** one without token counts, or with counts that cannot be read, is now accepted from every provider and adds nothing to `axiom_llm_tokens_total`. If a model of Anthropic, Google or Amazon Bedrock used up all tokens for reasoning, the `reason` is now `token_limit` instead of `unreadable_reply`, and its tokens count. An answer of more than 8 MB is refused.
 
 ## [0.14.0] - 2026-12-26
 

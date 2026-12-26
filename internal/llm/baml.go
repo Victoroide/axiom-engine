@@ -47,7 +47,7 @@ func New(settings ...config.LLM) *BAML {
 // NewForVersion constructs the adapter. Requests name the service and this version.
 func NewForVersion(version string, cfg config.LLM) *BAML {
 	if cfg.Provider == "aws-bedrock" {
-		return newBAML(cfg, baml.GenerateTopicReply, baml.NewCollector)
+		return newPlanner(cfg, askForPlan(newBedrock(cfg).ask))
 	}
 	return newPlanner(cfg, askForPlan(newClient(cfg, version).ask))
 }

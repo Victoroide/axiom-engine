@@ -14,10 +14,10 @@ func TestAdapterSendsOptionsThatModelsAccept(t *testing.T) {
 		ollama         = `{"max_tokens":2048,"reasoning_effort":"none","temperature":0.1}`
 		compatible     = `{"max_tokens":4096,"temperature":0.1}`
 		google         = `{"generationConfig":{"maxOutputTokens":16000}}`
-		currentBedrock = `{"additionalModelRequestFields":{},"inferenceConfig":{"maxTokens":16000}}`
-		openBedrock    = `{"additionalModelRequestFields":{},"inferenceConfig":{"maxTokens":16000,"temperature":0.1}}`
-		novaBedrock    = `{"additionalModelRequestFields":{},"inferenceConfig":{"maxTokens":4096,"temperature":0.1}}`
-		bedrock        = `{"additionalModelRequestFields":{},"inferenceConfig":{"maxTokens":2048,"temperature":0.1}}`
+		currentBedrock = `{"inferenceConfig":{"maxTokens":16000}}`
+		openBedrock    = `{"inferenceConfig":{"maxTokens":16000,"temperature":0.1}}`
+		novaBedrock    = `{"inferenceConfig":{"maxTokens":4096,"temperature":0.1}}`
+		bedrock        = `{"inferenceConfig":{"maxTokens":2048,"temperature":0.1}}`
 	)
 	for _, tc := range []struct{ provider, model, options string }{
 		{"openai", "gpt-5-mini", openAI},
@@ -78,7 +78,7 @@ func TestAdapterSendsReasoningEffort(t *testing.T) {
 		{"anthropic", `{"max_tokens":300}`, `{"max_tokens":300,"output_config":{"effort":"%s"}}`, []string{"low", "medium", "high"}},
 		{"anthropic", `{"max_tokens":300}`, `{"max_tokens":300,"thinking":{"type":"disabled"}}`, []string{"none"}},
 		{"google-ai", `{"generationConfig":{"maxOutputTokens":300}}`, `{"generationConfig":{"maxOutputTokens":300,"thinkingConfig":{"thinkingLevel":"%s"}}}`, []string{"minimal", "low", "medium", "high"}},
-		{"aws-bedrock", `{"additionalModelRequestFields":{},"inferenceConfig":{"maxTokens":300,"temperature":0.1}}`, "", nil},
+		{"aws-bedrock", `{"inferenceConfig":{"maxTokens":300,"temperature":0.1}}`, "", nil},
 	} {
 		want := map[string]string{"default": tc.unset}
 		if tc.provider != "ollama" {
@@ -124,6 +124,5 @@ func requestOptions(t *testing.T, body string) string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	// The Bedrock client holds the temperature in single precision.
-	return strings.ReplaceAll(string(sent), "0.10000000149011612", "0.1")
+	return string(sent)
 }

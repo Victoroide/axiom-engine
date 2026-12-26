@@ -119,7 +119,9 @@ For every provider except `aws-bedrock`:
 - **Redirects:** the service follows one only to the same host and port, or from `http://` to `https://` on the default ports, and only with status 307 or 308. The API key never goes to another server.
 - **Requests** use HTTP/1.1, open one connection each, and name the service as `User-Agent: axiom-engine/<version>`.
 
-The service reads these variables once at startup.
+For `aws-bedrock`, the proxies, the authorities of the system, TLS 1.2 and HTTP/1.1 are the same. To trust other authorities, name a PEM file in `AWS_CA_BUNDLE`, which then replaces those of the system. Redirects are not followed, and the metadata addresses of an instance or a container are never asked through a proxy.
+
+The service reads these variables once at startup, and for `aws-bedrock` again [after a minute](#aws-bedrock-settings).
 
 ### Planner and request limit settings
 
@@ -144,7 +146,7 @@ The service reads these variables once at startup.
 - `LLM_TIMEOUT` has no maximum. Once the connection to the provider is open, only `LLM_TIMEOUT` and `REQUEST_TIMEOUT` end a model call. Opening it has a fixed limit of 10 seconds. After that the call fails with `reason` `connection`, or with `deadline` if `LLM_TIMEOUT` ends first. Bedrock applies the 10 seconds to each attempt of `AWS_MAX_ATTEMPTS`.
 - Keep `LLM_QUEUE_TIMEOUT` plus `LLM_TIMEOUT` within `REQUEST_TIMEOUT`. Otherwise the request deadline can cut a call that waited for a permit, and the circuit breaker counts it as a failure.
 - With `LLM_MAX_RETRIES_PER_PLAN`, one unusable reply does not lose the whole plan. A plan then has at most that many model calls more than without it, each with up to `LLM_MAX_TOPIC_INPUT_BYTES` of input and `LLM_MAX_OUTPUT_TOKENS` of output. `LLM_MAX_REQUEST_INPUT_BYTES`, `RATE_LIMIT_MAX` and tenant quotas do not count them. A first call that took more than half of `REQUEST_TIMEOUT` gets no second try, so a slow model needs a higher value there. See [Second Try of a Topic](architecture.md#second-try-of-a-topic).
-- `LLM_MAX_OUTPUT_TOKENS` and `LLM_TIMEOUT` also cover the reasoning of a model that reasons before it answers, and the defaults for the models of Anthropic, Google and OpenAI leave room for it. They were tested with stored replies of two Anthropic models, not with models of Google or OpenAI. If the log shows `token_limit`, `deadline`, or `unreadable_reply` because a model of Anthropic, Bedrock or Google wrote no text at all, lower the [reasoning effort](#reasoning-effort) first, because a study plan needs no reasoning. On Bedrock, which does not have this setting, or if that is not enough, raise the limit, `LLM_TIMEOUT` and `REQUEST_TIMEOUT` together: a longer reply also takes more time. With `ollama`, a higher limit also needs more context. For `LLM_MAX_OUTPUT_TOKENS=16000`, set `LLM_OLLAMA_CONTEXT_TOKENS=32768` and load that context in Ollama, because the default of `4096` stops startup with this reply limit.
+- `LLM_MAX_OUTPUT_TOKENS` and `LLM_TIMEOUT` also cover the reasoning of a model that reasons before it answers, and the defaults for the models of Anthropic, Google and OpenAI leave room for it. They were tested with stored replies of two Anthropic models, not with models of Google or OpenAI. If the log shows `token_limit` or `deadline`, lower the [reasoning effort](#reasoning-effort) first, because a study plan needs no reasoning. On Bedrock, which does not have this setting, or if that is not enough, raise the limit, `LLM_TIMEOUT` and `REQUEST_TIMEOUT` together: a longer reply also takes more time. With `ollama`, a higher limit also needs more context. For `LLM_MAX_OUTPUT_TOKENS=16000`, set `LLM_OLLAMA_CONTEXT_TOKENS=32768` and load that context in Ollama, because the default of `4096` stops startup with this reply limit.
 - `SHUTDOWN_TIMEOUT` rises with `REQUEST_TIMEOUT` unless you set it. With `REQUEST_TIMEOUT=70s` it is `75s`, so the container needs a stop timeout of 80 seconds. In `docker-compose.yml`, set `stop_grace_period: 80s`; with the `65s` there, a stop can cut plans that still run. See [Graceful shutdown](deployment.md#graceful-shutdown).
 - Check the timeouts of clients and proxies too. For assistants, see [Client Configuration](mcp.md#client-configuration).
 - The byte limits are explained in [Curriculum prompt budget](#curriculum-prompt-budget).
@@ -224,6 +226,8 @@ These settings apply when `LLM_PROVIDER=aws-bedrock` and are ignored for other p
 | Variable | Default | Meaning and bounds |
 |---|---|---|
 | `AWS_ACCESS_KEY_ID` | `""` | IAM access key ID. Long-term key with `bedrock:InvokeModel` permissions. |
+| `AWS_BEARER_TOKEN_BEDROCK` | `""` | API key of Amazon Bedrock. Used instead of all other credentials, and only for `https://` addresses. |
+| `AWS_CA_BUNDLE` | `""` | Filesystem path. PEM file with the certificate authorities to trust instead of those of the system. If it has no certificate or cannot be read, each call fails with `reason` `tls`. |
 | `AWS_CONFIG_FILE` | `$HOME/.aws/config` | Filesystem path. Override path for the shared AWS configuration file, used during region resolution. |
 | `AWS_DEFAULT_REGION` | `""` (unset) | AWS region identifier, for example `us-east-1`. Fallback when `AWS_REGION` is unset or empty and `BEDROCK_REQUIRE_EXPLICIT_REGION` is off. |
 | `AWS_MAX_ATTEMPTS` | `3` (SDK default) | `1` to `4294967295`. Maximum total attempts per Bedrock call, including the initial attempt. See the notes below. |
@@ -234,8 +238,12 @@ These settings apply when `LLM_PROVIDER=aws-bedrock` and are ignored for other p
 | `AWS_SESSION_TOKEN` | `""` | STS session token. Temporary token for assumed roles or temporary STS credentials. |
 | `BEDROCK_REQUIRE_EXPLICIT_REGION` | `false` | `true` requires and validates `AWS_REGION` at HTTP and MCP startup. See [Region Resolution](#region-resolution). |
 
-- The underlying AWS SDK evaluates `AWS_MAX_ATTEMPTS` and `AWS_RETRY_MODE`. Both are validated before native calls begin. An explicitly empty or out-of-range `AWS_MAX_ATTEMPTS`, and an explicitly empty or unrecognized `AWS_RETRY_MODE`, fail startup.
-- In `adaptive` retry mode, backoff delays may accumulate up to `LLM_TIMEOUT`.
+- **Credentials** come from the first of these sources that has some: the two key variables, the selected profile, a web identity (`AWS_WEB_IDENTITY_TOKEN_FILE`), the container, the EC2 instance. If only one of the two key variables is set, the call fails.
+- **Missing profile:** a call fails with `reason` `credentials` if the profile in `AWS_PROFILE` is missing or names a `source_profile` that is missing, and other credentials are not tried. Only a profile in `AWS_PROFILE` that is missing itself does no harm if the two key variables or `AWS_BEARER_TOKEN_BEDROCK` are set.
+- **Changes:** the variables and files are read at most once a minute, so a new region, profile or key in a file counts after up to a minute, without a restart.
+- **Repeated calls:** the service repeats a call after throttling, `ModelNotReadyException`, a request timeout, the status 500, 502, 503 or 504, a connection that did not open, and an answer that broke off. It decides by the status and the name of the error, never by its text, so a refused request is sent once. Before the second attempt it waits up to 1 second, then up to 2, 4 and so on, at most 20.
+- Startup validates `AWS_MAX_ATTEMPTS` and `AWS_RETRY_MODE`. An explicitly empty or out-of-range `AWS_MAX_ATTEMPTS`, and an explicitly empty or unrecognized `AWS_RETRY_MODE`, fail startup.
+- In `adaptive` retry mode, throttling slows down all calls of the process together, also their first attempts. The delays may accumulate up to `LLM_TIMEOUT`.
 
 ### Native library and logging settings
 
@@ -520,14 +528,15 @@ Over HTTP/2, a client can have 100 requests open at the same time on one connect
 
 ## AWS Credential Resolution
 
-When `LLM_PROVIDER=aws-bedrock`, Amazon Bedrock calls executed through BAML rely on the standard AWS credential provider chain. For detailed provider behavior and precedence, refer to the [AWS SDK Documentation](https://docs.aws.amazon.com/sdk-for-rust/latest/dg/credproviders.html). For non-Bedrock providers, no AWS credentials or SDK settings are required.
+When `LLM_PROVIDER=aws-bedrock`, the AWS SDK for Go finds the credentials. The other providers need no AWS settings. With `AWS_BEARER_TOKEN_BEDROCK`, no other credentials count. Otherwise the service uses the first of these sources that has some:
 
-The runtime resolves credentials in the following standard order:
-1. Environment variables (`AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and optional `AWS_SESSION_TOKEN`).
-2. Shared configuration and credentials files (`~/.aws/credentials` and `~/.aws/config` selected by `AWS_PROFILE`).
-3. Web identity token (OIDC / IAM Roles for Service Accounts).
-4. ECS / Container metadata credentials (`AWS_CONTAINER_CREDENTIALS_RELATIVE_URI` or `AWS_CONTAINER_CREDENTIALS_FULL_URI`).
-5. EC2 Instance Profile (IMDSv2).
+1. **Environment variables:** `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and optional `AWS_SESSION_TOKEN`.
+2. **Profile:** the one that `AWS_PROFILE` selects in `~/.aws/credentials` and `~/.aws/config`. It can have keys, a role with a `source_profile` or `credential_source`, IAM Identity Center (SSO), a web identity, or a `credential_process`. A process gets no input, and what it writes to its error output is dropped. The service can renew an SSO session only if it can write to `~/.aws/sso/cache`.
+3. **Web identity token:** `AWS_WEB_IDENTITY_TOKEN_FILE` and `AWS_ROLE_ARN`, as IAM Roles for Service Accounts on EKS sets them.
+4. **Container:** `AWS_CONTAINER_CREDENTIALS_RELATIVE_URI` or `AWS_CONTAINER_CREDENTIALS_FULL_URI`, as ECS and EKS Pod Identity set them.
+5. **EC2 instance profile,** only with IMDSv2.
+
+An expired token gives `status` 403. Renew the credentials at their source. The service reads them again after up to a minute.
 
 ### Required IAM Permissions
 
@@ -555,7 +564,7 @@ Set `BEDROCK_REQUIRE_EXPLICIT_REGION=true` with `LLM_PROVIDER=aws-bedrock` to re
 
 - HTTP and MCP startup fail if `AWS_REGION` is missing, blank or malformed. Use a lowercase, hyphenated region identifier ending in a numeric segment, such as `us-east-1` or `us-gov-west-1`, with no surrounding whitespace.
 - The validated `AWS_REGION` takes precedence over `AWS_DEFAULT_REGION`, the selected profile and instance metadata.
-- The native client signs every Bedrock request for that region, even if the environment, profile or metadata changes later. Restart HTTP or MCP to change a region pinned with `BEDROCK_REQUIRE_EXPLICIT_REGION=true`.
+- The service signs every Bedrock request for that region, even if the environment, profile or metadata changes later. Restart HTTP or MCP to change a region pinned with `BEDROCK_REQUIRE_EXPLICIT_REGION=true`.
 
 With the setting off, startup inspects static sources in this order for the diagnostic.
 
@@ -568,15 +577,15 @@ When parsing the configuration file:
 - If `AWS_PROFILE` specifies a named profile that lacks a `region` setting, resolution does not fall back to `[default]`.
 - Missing or unreadable configuration files yield no confirmed static source.
 
-In default mode, the service leaves region selection to the native AWS provider chain:
-- Each Bedrock call resolves the region from the environment or selected AWS profile, then tries EC2 instance metadata (IMDSv2) if needed.
-- A later call can use a different region if the environment, the profile file or the metadata reply changes.
+In default mode, the first Bedrock call finds the region:
+- It takes the region from the environment or the selected AWS profile. If neither has one, it takes the region in the identity document of the EC2 instance, only with IMDSv2.
+- A later call can use a different region, because these sources are read again after a minute.
 - Startup emits `llm.region.unresolved` at `WARN` when it finds no static source.
 - Non-Bedrock providers skip AWS region resolution.
 
 In either mode:
 - The `server.started` record reports `aws_region_source`.
-- Startup checks the region offline, without resolving credentials or calling Bedrock. Model availability and IAM permissions are determined when Bedrock handles a request. The native credential chain can use IMDS on a call.
+- Startup checks the region offline, without resolving credentials or calling Bedrock. Model availability and IAM permissions are determined when Bedrock handles a request. A call can ask the instance metadata for credentials.
 
 ## MCP Mode Configuration
 

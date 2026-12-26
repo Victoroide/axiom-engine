@@ -19,14 +19,14 @@ import (
 func TestPromptBudgetPreservesPromptBytes(t *testing.T) {
 	upstream := bedrockEndpoint(t, "ok")
 	settings := config.DefaultLLM()
-	settings.MaxOutputTokens = 2048 // The digests cover the reply limit too.
+	settings.MaxOutputTokens = 2048
 	svc := service.NewReasoningService(graph.NewInMemoryGraph(), New(settings), service.Options{LLMTimeout: 5 * time.Second, MaxFailedTopics: 10})
 	for i, tc := range []struct {
 		mastered []string
 		digest   string
 	}{
-		{nil, "7f18b82091ac0bd06df2e16a9fe9994b0a956d7bb482e288d13306e460c971bb"},
-		{[]string{"Functions"}, "5c6da46ff5167d67bfebc4f0ac268b5175ce0cd459df4e32cff659d88bd08ab2"},
+		{nil, "df22055c452b5aa9b88c2d0afc89f46992de5d78f6de9851fe5261f08a7e8a3d"},
+		{[]string{"Functions"}, "86fdbaa9b939f07d05540e4f9eb0eaeee61b8a84f647502330a17c8440bc3cfd"},
 	} {
 		plan, err := svc.GeneratePlan(t.Context(), domain.AdaptivePlanRequest{
 			FailedTopics: []string{" rEcursion ", "Recursion"}, MasteredTopics: tc.mastered, VARKProfile: "visual",
@@ -38,8 +38,16 @@ func TestPromptBudgetPreservesPromptBytes(t *testing.T) {
 		if len(bodies) != i+1 {
 			t.Fatalf("requests = %d, want %d", len(bodies), i+1)
 		}
-		if digest := fmt.Sprintf("%x", sha256.Sum256([]byte(bodies[i]))); digest != tc.digest {
-			t.Fatalf("provider body digest with mastery %v = %s, want %s", tc.mastered, digest, tc.digest)
+		if !strings.Contains(bodies[i], `"maxTokens":2048`) {
+			t.Errorf("body without the reply limit: %s", bodies[i])
+		}
+		// The order of the fields around the prompt is not fixed.
+		var body map[string]any
+		if err := json.Unmarshal([]byte(bodies[i]), &body); err != nil {
+			t.Fatal(err)
+		}
+		if digest := fmt.Sprintf("%x", sha256.Sum256([]byte(promptText(messageList(body["messages"])[0]["content"])))); digest != tc.digest {
+			t.Fatalf("prompt digest with mastery %v = %s, want %s", tc.mastered, digest, tc.digest)
 		}
 	}
 }

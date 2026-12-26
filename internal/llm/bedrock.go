@@ -196,10 +196,10 @@ func unreadable(err error) error {
 }
 
 // readConverse takes the text, the end and the tokens out of an answer. Reasoning
-// does not count as text. An answer without any text has no tokens.
+// does not count as text, but its tokens do.
 func readConverse(output *bedrockruntime.ConverseOutput) (answer, error) {
 	message, _ := output.Output.(*types.ConverseOutputMemberMessage)
-	if message == nil {
+	if message == nil || message.Value.Content == nil {
 		return answer{}, unreadable(errNoText)
 	}
 	// An answer without a reason has an empty one, which does not count as a normal end.
@@ -211,9 +211,6 @@ func readConverse(output *bedrockruntime.ConverseOutput) (answer, error) {
 			reply.text += text.Value
 			last = text
 		}
-	}
-	if last == nil {
-		return answer{}, unreadable(errNoText)
 	}
 	if usage := output.Usage; usage != nil {
 		reply.input, reply.output = int64(max(aws.ToInt32(usage.InputTokens), 0)), int64(max(aws.ToInt32(usage.OutputTokens), 0))
