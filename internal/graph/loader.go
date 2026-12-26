@@ -343,7 +343,7 @@ func (g *InMemoryGraph) validateTuple(t domain.GraphTuple) error {
 		}
 	}
 	if !prerequisiteRelation(t.Relation) {
-		return fmt.Errorf("has unsupported relation %q", t.Relation)
+		return fmt.Errorf("has unsupported relation %q, use depends_on or is_a", t.Relation)
 	}
 	if !g.nodes[t.Subject] {
 		if err := validNodeName(t.Subject); err != nil {

@@ -8,11 +8,14 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"reflect"
 	"regexp"
 	"slices"
 	"strconv"
 	"strings"
 	"testing"
+
+	"github.com/Victoroide/axiom-engine/internal/config"
 )
 
 // envSettingRe matches a setting in an example file, active or commented out.
@@ -95,6 +98,71 @@ func TestEnvExampleNamesTheSettingsOfTheServer(t *testing.T) {
 	for _, name := range slices.Concat(settingsOfLibraries, settingsOutsideTheExample) {
 		if example[name] == code[name] {
 			t.Errorf("%s: example = %v and code = %v; remove it from the lists of this test", name, example[name], code[name])
+		}
+	}
+}
+
+// examplesInTheExample are the lines whose value is no default, because the setting has none.
+var examplesInTheExample = []string{
+	"LLM_MODEL=mistral:v0.3", "LLM_BASE_URL=http://host.docker.internal:11434/v1", `AXIOM_TENANT_QUOTA_OVERRIDES={"example-tenant":100}`,
+}
+
+// A line with the default value of a setting changes nothing, so the example stays
+// right when a default changes. The first of the setups that takes a setting decides.
+func TestEnvExampleShowsTheDefaults(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("..", "..", ".env.example"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	setups := []map[string]string{
+		{"AXIOM_INTERNAL_TOKEN": strings.Repeat("a", 32)},
+		{"AXIOM_INTERNAL_TOKEN": strings.Repeat("a", 32), "LLM_PROVIDER": "ollama", "LLM_MODEL": "mistral:v0.3"},
+		{
+			"AXIOM_AUTH_MODE": "verified", "AXIOM_AUTH_ISSUER": "https://identity.example/issuer", "AXIOM_AUTH_AUDIENCE": "https://api.example/axiom",
+			"AXIOM_AUTH_JWKS_URL": "https://identity.example/keys", "AXIOM_TENANT_QUOTA_ENABLED": "true", "REDIS_URL": "redis://localhost:6379/0",
+			"AXIOM_AUTH_SCOPE_CLAIM": "scope", // the default, which only the verifier fills in
+		},
+	}
+	load := func(setup map[string]string, name, value string) (config.Config, error) {
+		cfg, err := config.Load(func(key string) string {
+			if key == name {
+				return value
+			}
+			return setup[key]
+		})
+		cfg.VerifiedAuth = nil // has functions, which are never equal
+		return cfg, err
+	}
+	defaults := make([]config.Config, len(setups))
+	for i, setup := range setups {
+		if defaults[i], err = load(setup, "", ""); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for i, line := range strings.Split(string(data), "\n") {
+		setting := envSettingRe.FindStringSubmatch(line)
+		if setting == nil {
+			continue
+		}
+		name, value := setting[1], composeValue(setting[2])
+		if value == "" || slices.Contains(examplesInTheExample, name+"="+value) {
+			continue
+		}
+		var refused error
+		for j, setup := range setups {
+			got, err := load(setup, name, value)
+			if err == nil {
+				if refused = nil; !reflect.DeepEqual(got, defaults[j]) {
+					t.Errorf(".env.example:%d: %s=%s is not the default", i+1, name, value)
+				}
+				break
+			}
+			if refused == nil {
+				refused = err
+			}
+		}
+		if refused != nil {
+			t.Errorf(".env.example:%d: the server refuses %s=%s: %v", i+1, name, value, refused)
 		}
 	}
 }

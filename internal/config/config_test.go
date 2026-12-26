@@ -313,8 +313,8 @@ func TestCallDeadlineFollowsRequestTimeout(t *testing.T) {
 			t.Errorf("%v: LLM_TIMEOUT = %s, planner timeout = %s, error = %v, want %s", env, cfg.LLMTimeout, cfg.LLM.Timeout, err, tc.want)
 		}
 	}
-	if _, err := loadWithoutAuth(func(key string) string { return map[string]string{"REQUEST_TIMEOUT": "14s"}[key] }); err == nil {
-		t.Error("a request deadline below the shortest default call deadline was accepted")
+	if _, err := loadWithoutAuth(func(key string) string { return map[string]string{"REQUEST_TIMEOUT": "14s"}[key] }); err == nil || !strings.Contains(err.Error(), "REQUEST_TIMEOUT must be at least 15s") {
+		t.Errorf("error = %v, want the shortest request deadline without LLM_TIMEOUT", err)
 	}
 }
 
