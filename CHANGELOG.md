@@ -6,6 +6,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- An answer of a model server may have up to 2 MiB instead of 8 MB, and a reply up to 10,000 items. The longest reply that `LLM_MAX_OUTPUT_TOKENS` allows stays below both. A plan whose reply exceeds one of them gets HTTP 502 `bad_gateway`, as for any reply that cannot be used.
+
+### Fixed
+
+- With `google-ai` and `aws-bedrock`, a long reply in many parts is now read in one pass, so it needs much less processor time and memory.
+
 ## [0.16.0] - 2026-12-26
 
 ### Added

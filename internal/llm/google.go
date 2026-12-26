@@ -67,10 +67,12 @@ func readGoogle(data []byte) (answer, error) {
 	}
 	first := body.Candidates[0]
 	reply := answer{finish: first.FinishReason, input: int64(body.Usage.Input), output: int64(body.Usage.Output)}
+	var text strings.Builder
 	for _, part := range first.Content.Parts {
 		if !part.Thought {
-			reply.text += part.Text
+			text.WriteString(part.Text)
 		}
 	}
+	reply.text = text.String()
 	return reply, nil
 }
