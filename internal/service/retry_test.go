@@ -203,6 +203,29 @@ func TestTopicRetryAsksForMissingTopicOnly(t *testing.T) {
 	})
 }
 
+// Small models write on after the topic until the reply is cut. The topic is there then.
+func TestTopicRetryKeepsTopicOfCutReply(t *testing.T) {
+	cut := &UpstreamError{Class: ErrInvalidOutput, Reason: ReasonTokenLimit, Repeatable: true, Err: errors.New("length")}
+	planner := &partPlanner{reply: func(call int, r TopicRequest) ([]domain.PlanItem, error) {
+		if call == 1 {
+			return planItems(r.PrerequisiteOrder...), nil
+		}
+		return planItems(r.Topic, "Elsewhere", "Elsewhere"), cut
+	}}
+	recorder := metrics.New()
+	svc := NewReasoningService(exampleCurriculum(t), planner, Options{MaxRetriesPerPlan: 1, LLMTimeout: time.Second, MaxFailedTopics: 1, Metrics: recorder, Logger: slog.New(slog.DiscardHandler)})
+	plan, err := svc.GeneratePlan(t.Context(), request("Hash Functions"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(planner.requests) != 2 || plan.Meta.PrerequisitesMissing != 0 || missingTopic(plan.Items, []string{"Hash Functions"}) != "" {
+		t.Errorf("%d calls, plan = %+v", len(planner.requests), plan)
+	}
+	if series := retrySeries(t, recorder); !strings.Contains(series, `{result="ok"} 1`) {
+		t.Errorf("series:\n%s", series)
+	}
+}
+
 // Two replies give the plan that one reply with the same items gives, and the
 // second call asks for nothing that the first reply had.
 func TestTopicRetryJoinsReplies(t *testing.T) {
@@ -422,12 +445,18 @@ func TestTopicRetryAfterCutReply(t *testing.T) {
 		{name: "nothing missing, second tries off", kept: with(topic), calls: 1, want: ErrInvalidOutput},
 		{name: "second tries off", kept: order[:last], calls: 1, want: ErrInvalidOutput},
 		{name: "the second call fails", retries: 1, kept: order[:2], asked: order[2:], err: ErrThrottled, calls: 2, want: ErrThrottled},
-		{name: "the second reply is cut too", retries: 1, kept: order[:2], asked: order[2:], err: cut, calls: 2, want: cut},
+		{name: "the second reply is cut too", retries: 1, kept: order[:2], asked: order[2:], err: cut, calls: 2},
+		{name: "the second reply is cut before the topic", retries: 1, kept: order[:2], asked: order[2:], second: order[2:], err: cut, calls: 2, want: cut},
+		{name: "the second reply is cut before a prerequisite", retries: 1, kept: order[:2], asked: order[2:], second: []string{topic}, err: cut, calls: 2, missing: len(order) - 2},
+		{name: "topic first and the second reply is cut at once", retries: 1, kept: []string{topic, order[0]}, asked: order[1:], second: []string{}, err: cut, calls: 2, missing: last},
+		{name: "topic first and the second call fails", retries: 1, kept: []string{topic, order[0]}, asked: order[1:], second: []string{}, err: ErrThrottled, calls: 2, want: ErrThrottled},
 		{name: "items with another error", retries: 1, kept: with(topic), firstErr: errUnreadable, asked: order, calls: 2},
 		{name: "items with an error that ends the plan", retries: 1, kept: with(topic), firstErr: errFiltered, calls: 1, want: errFiltered},
 		{name: "approved topic, in the middle", topic: "Merge Sort", retries: 1, kept: []string{"Functions"}, asked: []string{"Recursion"}, second: []string{"Recursion"}, calls: 2},
 		{name: "approved topic, in the middle and nothing new", topic: "Merge Sort", retries: 1, kept: []string{"Functions"}, asked: []string{"Recursion"}, second: []string{}, calls: 2, missing: 1},
 		{name: "approved topic, no prerequisite twice", topic: "Merge Sort", retries: 1, kept: []string{"Merge Sort"}, asked: []string{"Functions", "Recursion"}, second: []string{"Merge Sort"}, calls: 2, want: errTopicMissing},
+		{name: "approved topic, no prerequisite and cut twice", topic: "Merge Sort", retries: 1, kept: []string{"Merge Sort"}, asked: []string{"Functions", "Recursion"}, second: []string{"Merge Sort"}, err: cut, calls: 2, want: cut},
+		{name: "approved topic, one prerequisite before the second cut", topic: "Merge Sort", retries: 1, kept: []string{"Merge Sort"}, asked: []string{"Functions", "Recursion"}, second: []string{"Functions"}, err: cut, calls: 2, missing: 1},
 		{name: "approved topic, nothing missing", topic: "Merge Sort", retries: 1, kept: []string{"Functions", "Recursion"}, calls: 1},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

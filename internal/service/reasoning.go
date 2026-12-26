@@ -293,8 +293,11 @@ func (p *PreparedPlan) generateTopic(ctx context.Context, prepared preparedTopic
 		var second []domain.PlanItem
 		// The first try took time from the second, as an earlier topic does.
 		second, _, err = p.callPlanner(ctx, topicCtx, prepared, true)
-		s.metrics.ObserveTopicRetry(err == nil)
 		items = append(items, second...)
+		if CutAtTokenLimit(err) && prepared.missingItem(items) == "" {
+			err = nil // What the plan needs was there before the cut.
+		}
+		s.metrics.ObserveTopicRetry(err == nil)
 	}
 	if err != nil {
 		items = nil

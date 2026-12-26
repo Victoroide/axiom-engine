@@ -105,7 +105,7 @@ export AXIOM_INTERNAL_TOKEN="$(openssl rand -hex 32)"
 make run
 ```
 
-To see whether a model fits, run `make build` and then `bin/axiom-server check-model` with the same settings. It makes [one model call](configuration.md#model-provider-settings).
+Take a model with about 3 billion parameters or more. In a test with a context of 32,768 tokens, `qwen3.5:4b` gave complete plans for ten topics of the built-in curriculum, each asked twice. The slowest took 43 seconds, so a slower computer needs a higher [`LLM_TIMEOUT`](configuration.md#planner-and-request-limit-settings). With a much smaller one such as `qwen3.5:0.8b`, some plans fail with `model returned no usable item`, and some explanations are wrong. To see whether a model fits, run `make build` and then `bin/axiom-server check-model` with the same settings. It makes [one model call](configuration.md#model-provider-settings).
 
 The default curriculum budget for `mistral:v0.3` fits a 4,096-token context. When provisioning a different context, set `LLM_OLLAMA_CONTEXT_TOKENS` to match it. Confirm the loaded context with `ollama ps`. The service asks Ollama for answers without reasoning, which needs version 0.12.4 or later; `LLM_REASONING_EFFORT=default` [leaves it to the model](configuration.md#reasoning-effort). [Ollama context settings](https://docs.ollama.com/context-length) · [Curriculum prompt budget](configuration.md#curriculum-prompt-budget)
 
