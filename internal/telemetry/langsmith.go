@@ -32,7 +32,7 @@ func newLangSmithProcessor(ctx context.Context, cfg config.LangSmith) (sdktrace.
 		return nil, errors.New("configure LangSmith exporter")
 	}
 	exportCtx, cancel := context.WithCancel(context.WithoutCancel(ctx))
-	p := &traceProcessor{exporter: countingExporter{exporter, "langsmith"}, pending: make(map[spanKey]*pendingTrace), parents: make(map[spanKey]*pendingTrace), queue: make(chan traceBatch, 128), space: make(chan struct{}, 1), done: make(chan struct{}), cancel: cancel}
+	p := &traceProcessor{exporter: namingExporter{countingExporter{exporter, "langsmith"}}, pending: make(map[spanKey]*pendingTrace), parents: make(map[spanKey]*pendingTrace), queue: make(chan traceBatch, 128), space: make(chan struct{}, 1), done: make(chan struct{}), cancel: cancel}
 	go p.export(exportCtx)
 	return p, nil
 }
@@ -197,7 +197,7 @@ func (p *traceProcessor) export(base context.Context) {
 		p.buffered -= len(batch.spans)
 		p.mu.Unlock()
 		if err != nil {
-			otel.Handle(lastErr)
+			otel.Handle(err)
 		}
 	}
 }

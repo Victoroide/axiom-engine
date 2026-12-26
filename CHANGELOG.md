@@ -19,6 +19,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Changed
 
 - A proxy that refuses to open the connection to an `https://` model address, also with Bedrock, is named now. `planner.failed` and `axiom-server check-model` show `reason` `proxy` and the `status` of the proxy, and nothing else of its answer. The outcome follows the status: `throttled` for 429, `unavailable` for 408 and 5xx, and `rejected` for every other one. Until now it was `unavailable` with `connection`. Bedrock does not repeat a `rejected` request. `auth.key_refresh_failed` has the new `error_class` `proxy` with `status`, for a proxy that refuses the connection to the key set. See [Log format](docs/deployment.md#log-format).
+- `tracing.export_failed` has the new fields `destination` (`otlp` or `langsmith`) and `reason` (`connection`, `tls`, `timeout`, `refused` or `partial`), and the service writes at most one record a minute for each receiver, not one for both together. Until now the record did not say which receiver failed or why. An error of the SDK itself keeps only `error_class`. See [Exporter Error Handling and Shutdown Flushing](docs/operations.md#exporter-error-handling-and-shutdown-flushing).
 
 ## [0.17.1] - 2026-12-26
 
