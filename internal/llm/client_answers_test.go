@@ -267,7 +267,15 @@ func oddAnswers(t *testing.T, provider string) map[string]string {
 		message("null content", func(m map[string]any) { m["content"] = nil })
 		message("no content", func(m map[string]any) { delete(m, "content") })
 		message("no message role", func(m map[string]any) { delete(m, "role") })
-		message("list of parts", func(m map[string]any) { m["content"] = []any{map[string]any{"type": "text", "text": "a"}} })
+		part := func(kind, field string, value any) any { return map[string]any{"type": kind, field: value} }
+		a, b, thinking := part("text", "text", "a"), part("text", "text", "b"), part("thinking", "thinking", []any{part("text", "text", "hm")})
+		for name, content := range map[string]any{
+			"list of parts": []any{a}, "reasoning first in a list": []any{thinking, a}, "several parts": []any{a, thinking, part("new_type", "text", "no"), b, part("reference", "reference_ids", []any{1, "2"})},
+			"list of reasoning": []any{thinking}, "refusal in a list": []any{part("refusal", "refusal", "no")}, "empty list": []any{}, "empty text in a list": []any{part("text", "text", "")},
+			"list of texts": []any{"a"}, "part without a list": a, "number as content": 5,
+		} {
+			message(name, func(m map[string]any) { m["content"] = content })
+		}
 		message("reasoning", func(m map[string]any) { m["reasoning_content"], m["reasoning"] = "hm", "hm" })
 		message("refused", func(m map[string]any) { m["content"], m["refusal"] = nil, "no" })
 		message("tool call", func(m map[string]any) {
@@ -282,6 +290,28 @@ func oddAnswers(t *testing.T, provider string) map[string]string {
 		})
 	}
 	return answers
+}
+
+// The answer has the form from the documentation of Mistral. The reasoning holds a draft.
+func TestPlanInPartsOfAReply(t *testing.T) {
+	const draft = `{"items":[{"topic":"Draft","priority":1,"prerequisite_chain":[],"explanation":"No."},{"topic":"Draft 2","priority":2,"prerequisite_chain":[],"explanation":"No."}]}`
+	half := len(validPlan) / 2
+	for _, provider := range []string{"openai", "openai-generic", "ollama"} {
+		t.Run(provider, func(t *testing.T) {
+			f := newProviderFixture(t, provider, "ok")
+			f.setEditReply(func(reply map[string]any) {
+				reply["choices"] = []any{map[string]any{"index": 0, "finish_reason": "stop", "message": map[string]any{"role": "assistant", "tool_calls": nil, "content": []any{
+					map[string]any{"type": "thinking", "thinking": []any{map[string]any{"type": "text", "text": draft}}},
+					map[string]any{"type": "text", "text": validPlan[:half]},
+					map[string]any{"type": "text", "text": validPlan[half:]},
+				}}}}
+			})
+			items, err := New(f.settings).GenerateTopic(t.Context(), topicRequest())
+			if err != nil || len(items) != 1 || items[0].Topic != "Recursion" || len(items[0].Resources) != 1 {
+				t.Errorf("items = %+v, error = %v, want the plan of the text parts", items, err)
+			}
+		})
+	}
 }
 
 type brokenConnection struct{ name, wire, want string }

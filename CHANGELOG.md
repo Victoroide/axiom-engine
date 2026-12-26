@@ -28,6 +28,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - The service now sends the requests to Amazon Bedrock with the AWS SDK for Go, no longer with the model library. Their content, the settings and the number of attempts are the same.
   - **Replies:** one without token counts, or with counts that cannot be read, is now accepted from every provider and adds nothing to `axiom_llm_tokens_total`. If a model of Anthropic, Google or Amazon Bedrock used up all tokens for reasoning, the `reason` is now `token_limit` instead of `unreadable_reply`, and its tokens count. An answer of more than 8 MB is refused.
 
+### Fixed
+
+- With models of Mistral that reason, every plan failed with `unreadable_reply`, because they write the reply as a list of parts with the reasoning first. With `openai`, `openai-generic` and `ollama` the service now reads the parts with text in their order and leaves the others out.
+
 ## [0.14.0] - 2026-12-26
 
 **Upgrade considerations:**

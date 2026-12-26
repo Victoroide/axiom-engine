@@ -313,3 +313,15 @@ type textPart struct {
 	Type string `json:"type"`
 	Text string `json:"text"`
 }
+
+// joinText returns the text of a reply in parts. Those of other types are reasoning,
+// references and tool calls.
+func joinText(parts []textPart) string {
+	var text strings.Builder
+	for _, part := range parts {
+		if part.Type == "text" {
+			text.WriteString(part.Text)
+		}
+	}
+	return text.String()
+}
