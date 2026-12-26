@@ -10,7 +10,6 @@ services:
         required: false
     environment:
       PORT: "8080"
-      BAML_LOG: "${BAML_LOG:-off}"
     extra_hosts:
       - "host.docker.internal:host-gateway"
     read_only: true

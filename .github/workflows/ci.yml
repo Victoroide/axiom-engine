@@ -8,11 +8,6 @@ on:
 permissions:
   contents: read
 
-env:
-  BAML_LIBRARY_PATH: ${{ github.workspace }}/bin/libbaml_cffi.so
-  BAML_LIBRARY_DISABLE_DOWNLOAD: "true"
-  BAML_LOG: "off"
-
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
@@ -106,8 +101,6 @@ jobs:
           path: ${{ steps.go-cache.outputs.build-paths }}
           key: ${{ steps.go-cache.outputs.build-key }}
           restore-keys: ${{ steps.go-cache.outputs.build-restore-keys }}
-      - name: Prepare verified BAML native library
-        run: make native-baml
       - run: make cover PART=${{ matrix.part }}
       - run: make test-redis
         if: matrix.part == 'rest'
@@ -158,9 +151,7 @@ jobs:
         with:
           path: ${{ steps.go-cache.outputs.modules-path }}
           key: ${{ steps.go-cache.outputs.modules-key }}
-      - name: Prepare verified BAML native library
-        run: make native-baml
-      - run: make tools-baml generate-check tidy-check toolchain-check
+      - run: make generate-check tidy-check toolchain-check
   vulnerabilities:
     name: Check reachable vulnerabilities
     runs-on: ubuntu-latest
@@ -205,18 +196,11 @@ jobs:
           path: ${{ steps.go-cache.outputs.modules-path }}
           key: ${{ steps.go-cache.outputs.modules-key }}
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Read BAML version
-        id: baml
-        shell: bash
-        run: |
-          version=$(sed -n 's/^[[:space:]]*version[[:space:]]*"\([^"]*\)".*/\1/p' baml_src/generators.baml)
-          echo "version=$version" >> "$GITHUB_OUTPUT"
       - name: Build runtime image
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           target: runtime
-          build-args: BAML_VERSION=${{ steps.baml.outputs.version }}
           tags: axiom-ci
           load: true
           provenance: false
@@ -255,8 +239,6 @@ jobs:
           fi
           google-chrome --version
           echo "ROD_BROWSER_BIN=$(command -v google-chrome)" >> "$GITHUB_ENV"
-      - name: Prepare verified BAML native library
-        run: make native-baml
       - run: make test-e2e
         env:
           E2E_ARTIFACTS_DIR: ${{ runner.temp }}/browser-artifacts

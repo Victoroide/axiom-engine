@@ -24,15 +24,11 @@ import (
 )
 
 const (
-	nativeModule  = "github.com/boundaryml/baml"
 	swaggerModule = "github.com/swaggo/files/v2"
 	// The files in swagger-ui belong to this version. Another one can embed another Swagger UI.
 	swaggerModuleVersion = "v2.0.2"
 	swaggerUIVersion     = "5.18.2"
 )
-
-//go:embed native-library.txt
-var nativeLibraryNote string
 
 // swaggo/files embeds Swagger UI without its license files.
 //
@@ -355,14 +351,10 @@ func write(output io.Writer, list []component) error {
 	heading := func(text string) {
 		fmt.Fprintf(&body, "\n%s\n%s\n", strings.Repeat("=", 80), text)
 	}
-	nativeVersion := ""
 	for _, c := range list {
 		licenses, documents, err := c.documents()
 		if err != nil {
 			return err
-		}
-		if c.name == nativeModule {
-			nativeVersion = strings.TrimPrefix(c.version, "v")
 		}
 		heading(c.name + " " + c.version)
 		fmt.Fprintf(&body, "Licenses: %s\n", strings.Join(licenses, ", "))
@@ -384,11 +376,6 @@ func write(output io.Writer, list []component) error {
 			}
 		}
 	}
-	if nativeVersion == "" {
-		return fmt.Errorf("the binary does not contain %s, which loads the native library", nativeModule)
-	}
-	heading("Native library libbaml_cffi " + nativeVersion)
-	body.WriteString("\n" + strings.ReplaceAll(nativeLibraryNote, "{version}", nativeVersion))
 	_, err := output.Write(body.Bytes())
 	return err
 }

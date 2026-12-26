@@ -29,7 +29,7 @@ func TestReleaseStepsUseTheVerifiedArtifacts(t *testing.T) {
 		{"build", "Build native runtime image", nil, map[string]string{
 			"push": "false", "load": "true", "provenance": "mode=max", "sbom": "true", "platforms": "linux/${{ matrix.arch }}",
 			"tags": "${{ env.REGISTRY_IMAGE }}:${{ github.sha }}-${{ matrix.arch }}",
-			"build-args": "BAML_VERSION=${{ needs.verify.outputs.version }}\nVERSION=${{ github.ref_name }}\n" +
+			"build-args": "VERSION=${{ github.ref_name }}\n" +
 				"VCS_REF=${{ github.sha }}\nBUILD_DATE=${{ needs.verify.outputs.created }}\n",
 		}},
 		{"build", "Push verified runtime image", map[string]string{
@@ -68,7 +68,7 @@ func TestReleaseStepsUseTheVerifiedArtifacts(t *testing.T) {
 		t.Errorf("build must build, test, log in and push in this order, got steps %v", order)
 	}
 	archive := jobs["archives"].named(t, "Package and exercise native archive").Run
-	if !strings.Contains(archive, `make "$archive_test" release-archive release-archive-smoke `) {
+	if !strings.Contains(archive, `make release-archive-test release-archive release-archive-smoke `) {
 		t.Errorf("archives must test, package and start each archive:\n%s", archive)
 	}
 }
@@ -246,14 +246,7 @@ func TestReleaseNotesCheckOfAnOlderTag(t *testing.T) {
 func TestReleasePublishesOnlyTagsOnMain(t *testing.T) {
 	run := loadWorkflow(t, "release.yml").Jobs["verify"].named(t, "Select release mode and verify tag ancestry").Run
 	dir, environ, git := newRepository(t)
-	if err := os.Mkdir(filepath.Join(dir, "baml_src"), 0o700); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(filepath.Join(dir, "baml_src", "generators.baml"), []byte("  version \"1.2.3\"\n"), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	git("add", ".")
-	git("commit", "-qm", "older")
+	git("commit", "-q", "--allow-empty", "-m", "older")
 	older := git("rev-parse", "HEAD")
 	git("commit", "-q", "--allow-empty", "-m", "main")
 	main := git("rev-parse", "HEAD")
@@ -263,22 +256,19 @@ func TestReleasePublishesOnlyTagsOnMain(t *testing.T) {
 
 	for _, tc := range []struct {
 		name, event, ref, commit, dryRun string
-		input, onTag                     string
-		publish, inventory, archive      string // an empty publish means that the step stops
+		publish, archive                 string // an empty publish means that the step stops
 	}{
-		{"push of a tag on main", "push", "refs/tags/v1.0.0", main, "", "", "", "true", "false", "1.0.0"},
-		{"push of a tag on an older commit of main", "push", "refs/tags/v1.0.0", older, "", "", "", "true", "false", "1.0.0"},
-		{"push of a tag beside main", "push", "refs/tags/v1.0.0", beside, "", "", "", "", "", ""},
-		{"push of another tag", "push", "refs/tags/1.0.0", main, "", "", "", "", "", ""},
-		{"push of a branch", "push", "refs/heads/main", main, "", "", "", "", "", ""},
-		{"dry run on a branch", "workflow_dispatch", "refs/heads/topic", beside, "true", "false", "true", "false", "false", "dev-" + beside[:12]},
-		{"dry run with inventories", "workflow_dispatch", "refs/heads/topic", beside, "true", "true", "", "false", "true", "dev-" + beside[:12]},
-		{"dry run on a tag", "workflow_dispatch", "refs/tags/v1.0.0", main, "true", "false", "", "false", "false", "1.0.0"},
-		{"publishing from a branch", "workflow_dispatch", "refs/heads/topic", beside, "false", "false", "", "", "", ""},
-		{"publishing from main without a tag", "workflow_dispatch", "refs/heads/main", main, "false", "false", "", "", "", ""},
-		{"publishing a tag beside main", "workflow_dispatch", "refs/tags/v1.0.0", beside, "false", "false", "", "", "", ""},
-		{"publishing a tag on main", "workflow_dispatch", "refs/tags/v1.0.0", main, "false", "false", "true", "true", "false", "1.0.0"},
-		{"push of a tag with inventories", "push", "refs/tags/v1.0.0", main, "", "", "true", "true", "true", "1.0.0"},
+		{"push of a tag on main", "push", "refs/tags/v1.0.0", main, "", "true", "1.0.0"},
+		{"push of a tag on an older commit of main", "push", "refs/tags/v1.0.0", older, "", "true", "1.0.0"},
+		{"push of a tag beside main", "push", "refs/tags/v1.0.0", beside, "", "", ""},
+		{"push of another tag", "push", "refs/tags/1.0.0", main, "", "", ""},
+		{"push of a branch", "push", "refs/heads/main", main, "", "", ""},
+		{"dry run on a branch", "workflow_dispatch", "refs/heads/topic", beside, "true", "false", "dev-" + beside[:12]},
+		{"dry run on a tag", "workflow_dispatch", "refs/tags/v1.0.0", main, "true", "false", "1.0.0"},
+		{"publishing from a branch", "workflow_dispatch", "refs/heads/topic", beside, "false", "", ""},
+		{"publishing from main without a tag", "workflow_dispatch", "refs/heads/main", main, "false", "", ""},
+		{"publishing a tag beside main", "workflow_dispatch", "refs/tags/v1.0.0", beside, "false", "", ""},
+		{"publishing a tag on main", "workflow_dispatch", "refs/tags/v1.0.0", main, "false", "true", "1.0.0"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			output := filepath.Join(t.TempDir(), "output")
@@ -287,8 +277,7 @@ func TestReleasePublishesOnlyTagsOnMain(t *testing.T) {
 			}
 			cmd := exec.CommandContext(t.Context(), "bash", "--noprofile", "--norc", "-eo", "pipefail")
 			cmd.Dir, cmd.Stdin = dir, strings.NewReader(run)
-			cmd.Env = append(slices.Clone(environ), "EVENT_NAME="+tc.event, "RELEASE_REF="+tc.ref, "GITHUB_SHA="+tc.commit, "DRY_RUN="+tc.dryRun,
-				"NATIVE_INVENTORY_INPUT="+tc.input, "NATIVE_INVENTORY_ON_TAG="+tc.onTag, "GITHUB_OUTPUT="+output)
+			cmd.Env = append(slices.Clone(environ), "EVENT_NAME="+tc.event, "RELEASE_REF="+tc.ref, "GITHUB_SHA="+tc.commit, "DRY_RUN="+tc.dryRun, "GITHUB_OUTPUT="+output)
 			log, runErr := cmd.CombinedOutput()
 			data, err := os.ReadFile(output) //nolint:gosec // The path is in the test directory.
 			if err != nil {
@@ -308,7 +297,7 @@ func TestReleasePublishesOnlyTagsOnMain(t *testing.T) {
 			if strings.HasPrefix(tc.ref, "refs/heads/") {
 				image = "v0.0.0-" + tc.archive // Scanners read no branch name.
 			}
-			if got["publish"] != tc.publish || got["native-inventory"] != tc.inventory || got["archive-version"] != tc.archive || got["image-version"] != image || got["version"] != "1.2.3" {
+			if got["publish"] != tc.publish || got["archive-version"] != tc.archive || got["image-version"] != image {
 				t.Errorf("outputs = %v", got)
 			}
 		})

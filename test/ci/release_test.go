@@ -17,13 +17,8 @@ func TestReleaseDryRunBuildSelection(t *testing.T) {
 	release := loadWorkflow(t, "release.yml")
 	verify := release.Jobs["verify"]
 	lint := verify.indexWhere(func(s step) bool { return s.runs("make lint test") })
-	earlySmoke := verify.indexWhere(func(s step) bool { return s.runs("make docker-build container-smoke") })
-	if lint < 0 || verify.Steps[lint].If != "" || earlySmoke <= lint {
-		t.Fatal("release verification must run lint and tests before the conditional image smoke")
-	}
-	// Without inventories the platform builds make and test the same image.
-	if got := verify.Steps[earlySmoke].If; got != "steps.release.outputs.native-inventory != 'false'" {
-		t.Errorf("early smoke must only skip when the inventory output is explicitly false: %q", got)
+	if lint < 0 || verify.Steps[lint].If != "" {
+		t.Fatal("release verification must run lint and tests")
 	}
 
 	dryRun := release.Jobs["dry-run"]
@@ -33,11 +28,11 @@ func TestReleaseDryRunBuildSelection(t *testing.T) {
 	if makeBuild < 0 || actionBuild < 0 || smoke <= makeBuild || smoke <= actionBuild || dryRun.Steps[smoke].If != "" {
 		t.Fatal("either native build path must run before the common image smoke")
 	}
-	if got := dryRun.Steps[makeBuild].If; got != "matrix.arch == 'amd64' && needs.verify.outputs.native-inventory == 'false'" {
-		t.Errorf("Make build must be selected only for the default amd64 image: %q", got)
+	if got := dryRun.Steps[makeBuild].If; got != "matrix.arch == 'amd64'" {
+		t.Errorf("Make build must be selected only for the amd64 image: %q", got)
 	}
-	if got := dryRun.Steps[actionBuild].If; got != "matrix.arch != 'amd64' || needs.verify.outputs.native-inventory != 'false'" {
-		t.Errorf("pinned build action must cover the other native dry-run images: %q", got)
+	if got := dryRun.Steps[actionBuild].If; got != "matrix.arch != 'amd64'" {
+		t.Errorf("pinned build action must cover the other dry-run image: %q", got)
 	}
 }
 
@@ -98,7 +93,7 @@ func TestReleaseDockerBuildWorkflow(t *testing.T) {
 	dryRun := loadWorkflow(t, "release.yml").Jobs["dry-run"]
 	makeBuild := dryRun.indexWhere(func(s step) bool { return s.Run == "make docker-build-release" })
 	if makeBuild < 0 {
-		t.Fatal("the default amd64 dry run must call only the fixed make docker-build-release target")
+		t.Fatal("the amd64 dry run must call only the fixed make docker-build-release target")
 	}
 	build := dryRun.Steps[makeBuild]
 	for name, expression := range map[string]string{
@@ -112,18 +107,25 @@ func TestReleaseDockerBuildWorkflow(t *testing.T) {
 	}
 }
 
-func TestReleaseSmokeUsesValidatedInventoryMode(t *testing.T) {
+func TestReleaseSmokesEveryImage(t *testing.T) {
 	release := loadWorkflow(t, "release.yml")
 	for _, name := range []string{"dry-run", "build"} {
 		job := release.Jobs[name]
 		smoke := job.indexWhere(func(s step) bool { return strings.HasPrefix(s.Run, "make container-smoke") })
 		if smoke < 0 || job.Steps[smoke].If != "" {
-			t.Errorf("%s must smoke both image variants", name)
-			continue
+			t.Errorf("%s must smoke the image of every platform", name)
 		}
-		if got := job.Steps[smoke].Env["RELEASE_NATIVE_INVENTORY"]; got != "${{ needs.verify.outputs.native-inventory }}" {
-			t.Errorf("%s smoke test inventory mode = %v, want the validated release output", name, got)
-		}
+	}
+}
+
+// The archives hold the program of make build. It must need no C library, and no path of
+// the build machine may be in it.
+func TestArchiveProgramIsStaticAndRepeatable(t *testing.T) {
+	cmd := exec.CommandContext(t.Context(), "make", "-n", "build")
+	cmd.Dir = repoPath()
+	out, err := cmd.CombinedOutput()
+	if err != nil || !strings.Contains(string(out), "CGO_ENABLED=0 go build -trimpath ") {
+		t.Errorf("make build runs %s (error %v)", out, err)
 	}
 }
 
@@ -147,12 +149,6 @@ func TestReleaseDockerBuildArguments(t *testing.T) {
 	t.Setenv("VCS_REF", "0123456789abcdef")
 	t.Setenv("BUILD_DATE", "2026-11-25T00:00:00Z")
 	t.Setenv("IMAGE", "axiom-engine:local")
-	t.Setenv("BAML_DIAGNOSTIC", "0")
-	_, versionLine, ok := strings.Cut(readRepoFile(t, "Dockerfile"), "ARG BAML_LIB_VERSION=")
-	if !ok {
-		t.Fatal("the Dockerfile must pin the BAML native library")
-	}
-	bamlVersion, _, _ := strings.Cut(versionLine, "\n")
 
 	for _, tc := range []struct {
 		name string
@@ -160,7 +156,6 @@ func TestReleaseDockerBuildArguments(t *testing.T) {
 		args []string
 	}{
 		{"local", exec.CommandContext(t.Context(), "make", "docker-build"), []string{"build", "--target", "runtime"}},
-		{"diagnostic", exec.CommandContext(t.Context(), "make", "docker-build", "BAML_DIAGNOSTIC=1"), []string{"build", "--target", "runtime-with-baml-check"}},
 		{"release", exec.CommandContext(t.Context(), "make", "docker-build-release"), []string{
 			"buildx", "build", "--platform", "linux/amd64", "--load",
 			"--output", "type=oci,dest=" + filepath.Join(os.Getenv("RUNNER_TEMP"), "runtime-amd64.tar"),
@@ -183,8 +178,7 @@ func TestReleaseDockerBuildArguments(t *testing.T) {
 				t.Fatal(err)
 			}
 			got := strings.Split(strings.TrimSuffix(string(data), "\x00"), "\x00")
-			want := tc.args
-			want = append(want, "--build-arg", "BAML_VERSION="+bamlVersion, "-t", "axiom-engine:local", ".")
+			want := slices.Concat(tc.args, []string{"-t", "axiom-engine:local", "."})
 			if !reflect.DeepEqual(got, want) {
 				t.Errorf("docker arguments = %q, want %q", got, want)
 			}

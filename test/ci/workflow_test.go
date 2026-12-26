@@ -527,11 +527,11 @@ func TestChecksKeepTheirCommands(t *testing.T) {
 	ci := loadWorkflow(t, "ci.yml")
 	commands := map[string][]string{
 		"lint":            {"make lint", "make diagrams-check"},
-		"race":            {"make native-baml", "make cover PART=${{ matrix.part }}", "make test-redis"},
-		"generated":       {"make native-baml", "make tools-baml generate-check tidy-check toolchain-check"},
+		"race":            {"make cover PART=${{ matrix.part }}", "make test-redis"},
+		"generated":       {"make generate-check tidy-check toolchain-check"},
 		"vulnerabilities": {"make vuln"},
 		"image":           {"make container-smoke container-smoke-test IMAGE=axiom-ci"},
-		"browser":         {"make native-baml", "make test-e2e"},
+		"browser":         {"make test-e2e"},
 	}
 	for id, want := range commands {
 		j := ci.Jobs[id]

@@ -2,8 +2,6 @@
 set -euo pipefail
 
 image=${1:-axiom-engine:local}
-include_diagnostic=${2:-0}
-include_inventory=${RELEASE_NATIVE_INVENTORY:-false}
 prefix="axiom-smoke-$$"
 token=ci-internal-token-0123456789abcdef
 backend_pid=
@@ -34,7 +32,7 @@ cleanup() {
     docker logs "$prefix-mcp" >&2 || true
     cat "$smoke_dir/fixture-errors" >&2 || true
   fi
-  docker rm -f "$prefix-ok" "$prefix-throttle" "$prefix-example" "$prefix-mcp" "$prefix-scrape" "$prefix-diagnostic" >/dev/null 2>&1 || true
+  docker rm -f "$prefix-ok" "$prefix-throttle" "$prefix-example" "$prefix-mcp" "$prefix-scrape" >/dev/null 2>&1 || true
   docker network rm "$network" >/dev/null 2>&1 || true
   if [[ -n "$fixture_pid" ]]; then
     kill "$fixture_pid" 2>/dev/null || true
@@ -105,39 +103,6 @@ request_plan() {
   fi
 }
 
-check_diagnostic() {
-  local expected_exit=$1 expected_status=$2 expected_reason=$3 result=0
-  local container="$prefix-diagnostic" healthcheck platform baml_version
-  shift 3
-  docker create --name "$container" --network none --read-only --no-healthcheck \
-    --entrypoint /app/axiom-baml-check -e AWS_SECRET_ACCESS_KEY=private-container-canary "$@" "$image" >/dev/null
-  healthcheck=$(docker inspect --format '{{json .Config.Healthcheck.Test}}' "$container")
-  [[ "$healthcheck" == '["NONE"]' ]] || fail 'diagnostic healthcheck is enabled'
-  docker start --attach "$container" \
-    > "$smoke_dir/diagnostic.stdout" 2> "$smoke_dir/diagnostic.stderr" || result=$?
-  docker rm "$container" >/dev/null
-  [[ "$result" == "$expected_exit" ]] || fail "diagnostic exited $result: $(head -c 160 "$smoke_dir/diagnostic.stderr")"
-  [[ ! -s "$smoke_dir/diagnostic.stdout" ]] || fail 'diagnostic wrote to stdout'
-  platform=$(docker image inspect "$image" --format '{{.Os}}/{{.Architecture}}')
-  baml_version=$(sed -n 's/^ARG BAML_LIB_VERSION=//p' Dockerfile)
-  python3 -I - "$smoke_dir/diagnostic.stderr" "$expected_status" "$expected_reason" "$platform" "$baml_version" <<'PY'
-import json
-import sys
-
-path, status, reason, platform, version = sys.argv[1:]
-with open(path, 'rb') as stream:
-    output = stream.read(161)
-if len(output) > 160 or not output.endswith(b'\n') or output.count(b'\n') != 1:
-    sys.exit('Invalid diagnostic stderr framing')
-try:
-    record = json.loads(output)
-except ValueError:
-    sys.exit('Invalid diagnostic JSON')
-if record != dict(status=status, reason=reason, platform=platform, baml_version=version):
-    sys.exit('Unexpected diagnostic record')
-PY
-}
-
 check_image_contract() {
   docker image inspect "$image" --format '{{json .Config}}' | python3 -I -c '
 import json, sys
@@ -146,6 +111,8 @@ assert config["Entrypoint"] == ["/app/axiom-server"], config["Entrypoint"]
 assert config.get("Cmd") is None, config["Cmd"]
 assert config["WorkingDir"] == "/app", config["WorkingDir"]
 assert config["Healthcheck"]["Test"] == ["CMD", "/app/axiom-server", "healthcheck"], config["Healthcheck"]
+names = [setting.partition("=")[0] for setting in config["Env"]]
+assert "PORT" in names and not any(name.startswith("BAML_") for name in names), names
 '
   local pid executable argument_count
   read -r pid executable argument_count < <(docker inspect --format '{{.State.Pid}} {{.Path}} {{len .Args}}' "$name")
@@ -165,19 +132,14 @@ with tarfile.open(fileobj=sys.stdin.buffer, mode="r|*") as archive:
 expected = {
     ".": (tarfile.DIRTYPE, 0o755),
     "axiom-server": (tarfile.REGTYPE, 0o755),
-    "libbaml_cffi.so": (tarfile.REGTYPE, 0o644),
     "LICENSE": (tarfile.REGTYPE, 0o644),
     "THIRD_PARTY_LICENSES": (tarfile.REGTYPE, 0o644),
 }
-if sys.argv[1] == "1":
-    expected["axiom-baml-check"] = (tarfile.REGTYPE, 0o755)
-if sys.argv[2] == "true":
-    expected["baml-native.cdx.json"] = (tarfile.REGTYPE, 0o644)
 assert members == expected, members
 with open("LICENSE", "rb") as license:
     assert texts["LICENSE"] == license.read(), "LICENSE differs from the repository"
-assert b"\ngithub.com/boundaryml/baml v" in texts["THIRD_PARTY_LICENSES"], "no license entry for the BAML module"
-' "$include_diagnostic" "$include_inventory"
+assert b"\nGo standard library go" in texts["THIRD_PARTY_LICENSES"], "no license entry for the standard library"
+'
 }
 
 check_stdio() {
@@ -235,7 +197,6 @@ import sys
 text = open(sys.argv[1]).read()
 assert text.strip(), 'No application logs'
 assert 'student-42' not in text, 'Learner identifier in logs'
-assert '[BAML' not in text, 'Native log output is enabled'
 for line in text.splitlines():
     assert isinstance(json.loads(line), dict), line
 PY
@@ -250,14 +211,6 @@ go build -o "$smoke_dir/fakebedrock" ./test/fakebedrock/cmd/fakebedrock
 cat > "$smoke_dir/request.json" <<'JSON'
 {"student_id":"student-42","course_id":"cs101","failed_topics":["Recursion"],"vark_profile":"visual"}
 JSON
-
-if [[ "$include_diagnostic" == 1 ]]; then
-  check_diagnostic 0 ok verified
-  check_diagnostic 0 ok verified -e BAML_LIBRARY_PATH=./libbaml_cffi.so
-  check_diagnostic 2 error path_requires_slash -e BAML_LIBRARY_PATH=libbaml_cffi.so
-  check_diagnostic 1 error missing_file -e BAML_LIBRARY_PATH=/app/private-container-canary
-  printf 'Offline diagnostic verified explicit paths and rejected a bare name and a missing file\n'
-fi
 
 start_backend ok
 start_image ok

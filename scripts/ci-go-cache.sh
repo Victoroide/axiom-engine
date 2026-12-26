@@ -16,7 +16,7 @@ set -euo pipefail
 export LC_ALL=C
 
 # Raise this number to discard every entry saved under an earlier one.
-generation=1
+generation=2
 
 fail() {
   printf 'ci-go-cache: %s\n' "$*" >&2
@@ -96,17 +96,7 @@ summary="modules $modules_key"
 if [[ $variant != modules ]]; then
   [[ -n $build_cache ]] || fail 'go env GOCACHE is empty'
 
-  # The native library pins and the C compiler decide how CGO packages build.
-  [[ -f Dockerfile ]] || fail 'Dockerfile is missing; run from the repository root'
-  pins=
-  while IFS= read -r line || [[ -n $line ]]; do
-    if [[ $line == 'ARG BAML_LIB_'*=* ]]; then
-      pins+=$line$'\n'
-    fi
-  done <Dockerfile
-  [[ -n $pins ]] || fail 'Dockerfile sets no BAML_LIB pins'
-  native=$(printf '%s' "$pins" | digest)
-
+  # The race detector builds with cgo, so the C compiler decides about its objects.
   compiler_id=ccnone
   compiler=()
   read -r -a compiler <<<"$compiler_command"
@@ -135,7 +125,7 @@ if [[ $variant != modules ]]; then
   # key, the first push to main saves a fresh entry, and Go drops entries it has
   # not used for five days.
   week=$(segment "$(date -u +%G-W%V)" week)
-  prefix=go-build-v$generation-$job-$scope-$compiler_id-native$native
+  prefix=go-build-v$generation-$job-$scope-$compiler_id
   build_key=$prefix-$manifests-$week
   outputs+=$'\n'"build-key=$build_key"
   outputs+=$'\n'"build-paths<<ci_go_cache_eof"$'\n'"$paths"$'\n'"ci_go_cache_eof"

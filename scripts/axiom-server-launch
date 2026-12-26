@@ -1,38 +1,5 @@
 #!/bin/sh
-case ${BAML_LOG-off} in
-  [Oo][Ff][Ff]|[Ee][Rr][Rr][Oo][Rr]|[Ww][Aa][Rr][Nn]|[Ww][Aa][Rr][Nn][Ii][Nn][Gg]) ;;
-  *)
-    printf '%s\n' 'axiom-server-launch: BAML_LOG must be off, error, warn or warning' >&2
-    exit 1
-    ;;
-esac
-# Native diagnostics can include content from failed calls.
-export BAML_LOG=off BAML_INTERNAL_LOG=off
-unset BAML_TRACE_FILE BOUNDARY_API_KEY BOUNDARY_SECRET
-# The legacy trace exporter also accepts case variants of the credential suffix.
-legacy_keys=$(env | LC_ALL=C sed -n 's/^\(BOUNDARY_[Ss][Ee][Cc][Rr][Ee][Tt]\)=.*/\1/p') || exit 1
-for key in $legacy_keys; do
-  unset "$key"
-done
+# Kept for configurations of earlier releases: starts the server beside it.
 # With CDPATH set, cd could pick another folder and print its name.
 here=$(CDPATH='' cd -- "$(dirname -- "$0")" && pwd) || exit 1
-# Use the native library that lies beside the launcher unless one is named.
-# A function keeps the glob matches out of the arguments for the server.
-find_library() {
-  set -- "$here"/libbaml_cffi*.so "$here"/libbaml_cffi*.dylib
-  found=
-  for candidate in "$@"; do
-    [ -f "$candidate" ] || continue
-    [ -z "$found" ] || return 0
-    found=$candidate
-  done
-  [ -z "$found" ] || BAML_LIBRARY_PATH=$found
-}
-if [ -z "${BAML_LIBRARY_PATH-}" ]; then
-  find_library
-  if [ -n "${BAML_LIBRARY_PATH-}" ]; then
-    export BAML_LIBRARY_PATH
-    export BAML_LIBRARY_DISABLE_DOWNLOAD="${BAML_LIBRARY_DISABLE_DOWNLOAD-true}"
-  fi
-fi
 exec "$here/axiom-server" "$@"
