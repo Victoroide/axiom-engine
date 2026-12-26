@@ -455,13 +455,13 @@ func (s *ReasoningService) logPlannerFailure(ctx context.Context, topic string, 
 }
 
 // failureDetail returns what is safe to report about a failure. The status counts
-// only if nothing else explains the failure.
+// only if nothing else explains the failure, or if a proxy gave it.
 func failureDetail(err error) (reason, exception string, status int) {
 	var upstream *UpstreamError
 	if !errors.As(err, &upstream) {
 		return "", "", 0
 	}
-	if upstream.Reason == "" && upstream.Exception == "" {
+	if (upstream.Reason == "" || upstream.Reason == ReasonProxy) && upstream.Exception == "" {
 		status = upstream.Status
 	}
 	return upstream.Reason, upstream.Exception, status

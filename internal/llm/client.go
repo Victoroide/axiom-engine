@@ -52,6 +52,7 @@ var (
 	errAnswerParts    = fmt.Errorf("the answer of the model server has more than %d parts", maxAnswerParts)
 	errAnswerFormat   = errors.New("the answer of the model server has another format")
 	errNoText         = errors.New("the answer of the model server has no text")
+	errProxyRefused   = errors.New("a proxy refused to open a connection to the model server")
 )
 
 // client sends one prompt in one request to every provider except Bedrock.
@@ -209,6 +210,7 @@ func (c *client) post(ctx context.Context, f format) ([]byte, error) {
 func (c *client) transport(ctx context.Context) *http.Transport {
 	return &http.Transport{
 		Proxy:                  c.proxy,
+		OnProxyConnectResponse: refusedByProxy,
 		DisableKeepAlives:      true,
 		MaxResponseHeaderBytes: maxAnswerHeaderBytes,
 		TLSClientConfig:        &tls.Config{MinVersion: tls.VersionTLS12, RootCAs: c.roots},
@@ -245,9 +247,39 @@ func port(u *url.URL) string {
 	return cmp.Or(u.Port(), "80")
 }
 
+// proxyRefusal is the status with which a proxy refuses to open a tunnel to an https
+// address. net/http alone returns only a text, which can name the proxy.
+type proxyRefusal int
+
+func (proxyRefusal) Error() string { return errProxyRefused.Error() }
+
+// refusedByProxy keeps the status of a proxy that does not open the tunnel and nothing
+// else of its answer.
+func refusedByProxy(_ context.Context, _ *url.URL, _ *http.Request, response *http.Response) error {
+	if response.StatusCode == http.StatusOK {
+		return nil
+	}
+	return proxyRefusal(response.StatusCode)
+}
+
+// proxyFailure classes a refusal by its status like an answer of the model server, but
+// a status that is no error still counts as a rejection: the tunnel did not open.
+func proxyFailure(status int) error {
+	class := service.ErrUpstreamRejected
+	var answered *service.UpstreamError
+	if errors.As(statusError(status), &answered) {
+		class = answered.Class
+	}
+	return &service.UpstreamError{Class: class, Reason: service.ReasonProxy, Status: status, Err: errProxyRefused}
+}
+
 // unavailable returns the error of a call without a complete answer. The text of err
 // stays out.
 func unavailable(err error) error {
+	var refusal proxyRefusal
+	if errors.As(err, &refusal) {
+		return proxyFailure(int(refusal))
+	}
 	reason := service.ReasonConnection
 	var certificate *tls.CertificateVerificationError
 	if errors.As(err, &certificate) {

@@ -106,7 +106,7 @@ func New(config Config) (*Verifier, error) {
 			maxAge:      config.MaxKeyAge,
 			algorithms:  algorithms,
 			client: &http.Client{
-				Transport: config.Transport,
+				Transport: keyTransport(config.Transport),
 				CheckRedirect: func(_ *http.Request, _ []*http.Request) error {
 					return http.ErrUseLastResponse
 				},
