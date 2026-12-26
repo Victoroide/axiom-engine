@@ -289,7 +289,13 @@ func (p *PreparedPlan) generateTopic(ctx context.Context, prepared preparedTopic
 		// Both replies together must pass, and a cut one can do so alone.
 		prepared.answered = prepared.missingItem(items) == ""
 		// The same request often gets the same reply, so ask only for what is missing.
-		prepared.request.PrerequisiteOrder = withoutItem(prepared.request.PrerequisiteOrder, items)
+		missing := withoutItem(prepared.request.PrerequisiteOrder, items)
+		if len(missing) == 0 {
+			// Only the topic is missing. Small models write an item for each number of
+			// the list, but can overlook a topic that stands only below it.
+			missing = []string{prepared.request.Topic}
+		}
+		prepared.request.PrerequisiteOrder = missing
 		var second []domain.PlanItem
 		// The first try took time from the second, as an earlier topic does.
 		second, _, err = p.callPlanner(ctx, topicCtx, prepared, true)

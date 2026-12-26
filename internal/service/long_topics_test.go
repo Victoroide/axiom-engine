@@ -355,6 +355,9 @@ func TestLongTopicReplies(t *testing.T) {
 		{name: "nearest prerequisites without the topic", calls: 3, wantErr: ErrInvalidOutput, reply: func(_ int, r TopicRequest) ([]domain.PlanItem, error) {
 			return planItems(r.PrerequisiteOrder...), nil
 		}},
+		{name: "nearest prerequisites, and the topic at the second try", calls: 4, retries: 1, reply: func(_ int, r TopicRequest) ([]domain.PlanItem, error) {
+			return planItems(r.PrerequisiteOrder...), nil // only a topic in the list gets an item
+		}},
 		// The second try of such a call need not explain the topic either.
 		{name: "earlier prerequisites at the second try", calls: 4, retries: 1, reply: func() func(int, TopicRequest) ([]domain.PlanItem, error) {
 			failed := false

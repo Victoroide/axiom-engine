@@ -253,12 +253,12 @@ For a second try, all of these must be true:
 - `REQUEST_TIMEOUT` leaves at least as much time as the first call took.
 - The request is still active, the circuit breaker is closed, and a concurrency permit is free. A second try does not wait in the queue, so with a tight `LLM_MAX_CONCURRENCY` there are almost none under load.
 
-If the first reply has items that can be used, the service keeps them and asks only for what is missing: the topic and the prerequisites without an item. There are two such cases:
+If the first reply has items that can be used, the service keeps them and asks only for what is missing: the topic and the prerequisites without an item. If only the topic is missing, the second request names it in the list of prerequisites, because small models write an item for each entry of that list and can overlook a topic that stands only below it. There are two such cases:
 
 - **No item for the topic:** All items of the reply count.
 - **Cut at `LLM_MAX_OUTPUT_TOKENS`:** All items of its last `items` list count except the last one that began, because nothing shows whether it is complete. A list inside an item is part of that item. Text that is not valid JSON ends the list earlier. If nothing is missing, there is no second call and the plan goes on, but not with `LLM_MAX_RETRIES_PER_PLAN=0`. The log and `axiom_llm_calls_total` still show the first call as failed.
 
-Of a [divided topic](configuration.md#long-topics), only the call with the nearest prerequisites must explain the topic; each other call needs an item for at least one of its prerequisites. The same holds for every call of a topic with an [approved explanation](knowledge-graph.md#approved-explanations). All checks run on both replies together, so the second one need not repeat what the first one had. If no item of the first reply counts, the service sends the same request again.
+Of a [divided topic](configuration.md#long-topics), only the call with the nearest prerequisites must explain the topic; each other call needs an item for at least one of its prerequisites. The same holds for every call of a topic with an [approved explanation](knowledge-graph.md#approved-explanations). All checks run on both replies together, so the second one need not repeat what the first one had. If no item of the first reply counts, the service sends the same request again. Only a list that was empty, as for a topic without prerequisites, then names the topic.
 
 Every other failure ends the plan as before: a reply without text or stopped by a filter, which can be a refusal, a rejected request, throttling, a connection error, a timeout and a panic. A refusal written as ordinary text looks like any other reply that cannot be read, so it gets a second try. If the second call fails too, its error decides the response. If `REQUEST_TIMEOUT` ends it, the response is HTTP 504, and the breaker does not count the call.
 

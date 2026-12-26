@@ -197,7 +197,22 @@ func TestTopicRetryAsksForMissingTopicOnly(t *testing.T) {
 			t.Errorf("repaired plan = %+v, want %+v", repaired, complete)
 		}
 		calls := planner.requests("Recursion")
-		if len(calls) != 2 || len(calls[0].PrerequisiteOrder) != len(order) || len(calls[1].PrerequisiteOrder) != 0 || len(calls[1].GraphContext) != len(calls[0].GraphContext) {
+		if len(calls) != 2 || len(calls[0].PrerequisiteOrder) != len(order) || !slices.Equal(calls[1].PrerequisiteOrder, []string{"Recursion"}) || len(calls[1].GraphContext) != len(calls[0].GraphContext) {
+			t.Errorf("calls = %+v", calls)
+		}
+	})
+}
+
+// A topic without prerequisites has an empty list, which its second request fills.
+func TestTopicRetryNamesTopicWithoutPrerequisites(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		planner := &scriptedPlanner{replies: map[string][]reply{"Functions": {{items: []string{"Recursion"}}}}}
+		svc := newRetryService(planner, Options{MaxRetriesPerPlan: 1})
+		if _, err := svc.GeneratePlan(t.Context(), request("Functions")); err != nil {
+			t.Fatal(err)
+		}
+		calls := planner.requests("Functions")
+		if len(calls) != 2 || len(calls[0].PrerequisiteOrder) != 0 || !slices.Equal(calls[1].PrerequisiteOrder, []string{"Functions"}) {
 			t.Errorf("calls = %+v", calls)
 		}
 	})
@@ -249,8 +264,12 @@ func TestTopicRetryJoinsReplies(t *testing.T) {
 			if !reflect.DeepEqual(joined, whole) || joined.Meta.PrerequisitesMissing != 0 {
 				t.Errorf("two replies: %+v\none reply: %+v", joined, whole)
 			}
-			if asked := requests[1].PrerequisiteOrder; !slices.Equal(asked, order[:lost]) {
-				t.Errorf("the second call asks for %q, want %q", asked, order[:lost])
+			want := order[:lost]
+			if lost == 0 {
+				want = []string{topic}
+			}
+			if asked := requests[1].PrerequisiteOrder; !slices.Equal(asked, want) {
+				t.Errorf("the second call asks for %q, want %q", asked, want)
 			}
 		})
 	}
@@ -411,7 +430,7 @@ func TestTopicRetryAfterCutReply(t *testing.T) {
 	}{
 		{name: "in the first item", retries: 1, asked: order, calls: 2},
 		{name: "in the middle", retries: 1, kept: order[:2], asked: order[2:], calls: 2},
-		{name: "in the topic", retries: 1, kept: order, asked: []string{}, calls: 2},
+		{name: "in the topic", retries: 1, kept: order, asked: []string{topic}, calls: 2},
 		{name: "topic first", retries: 1, kept: []string{topic, order[0]}, asked: order[1:], calls: 2},
 		{name: "topic first and not again", retries: 1, kept: []string{topic, order[0]}, asked: order[1:], second: order[1:], calls: 2},
 		{name: "topic first and only the topic again", retries: 1, kept: []string{topic, order[0]}, asked: order[1:], second: []string{topic}, calls: 2, missing: last},
