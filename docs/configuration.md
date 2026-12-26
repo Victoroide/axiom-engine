@@ -264,12 +264,13 @@ Set `AXIOM_AUTH_MODE=verified` to validate signed bearer access tokens before IP
 | Variable | Default | Accepted value |
 |---|---|---|
 | `AXIOM_AUTH_ALGORITHMS` | `RS256` | A comma-separated subset of `RS256` and `ES256`. Each algorithm may appear once. |
+| `AXIOM_AUTH_ALLOW_UNTYPED_TOKENS` | `false` | `true` also accepts tokens with the type `JWT` or without a type. Read [Tokens without a type](#tokens-without-a-type) first. |
 | `AXIOM_AUTH_AUDIENCE` | Required | One explicit API resource audience. The token must name this value in `aud`. |
 | `AXIOM_AUTH_CLIENT_ID_CLAIM` | Unset | Optional top-level claim containing the stable caller identifier. Requires a registered-client list. |
 | `AXIOM_AUTH_ISSUER` | Required | One exact HTTPS issuer URL. The token's `iss` must match it verbatim. |
 | `AXIOM_AUTH_JWKS_URL` | Required | One HTTPS key set URL. The server fetches keys from this URL and rejects redirects. |
 | `AXIOM_AUTH_REGISTERED_CLIENTS` | Unset | Comma-separated allowlist of up to 256 distinct client IDs. Requires a client ID claim. |
-| `AXIOM_AUTH_SCOPE_CLAIM` | `scope` | Top-level claim containing a space-delimited string of case-sensitive scopes. |
+| `AXIOM_AUTH_SCOPE_CLAIM` | `scope` | Top-level claim containing the case-sensitive scopes, as a space-delimited string or as a list of strings. |
 | `AXIOM_AUTH_TENANT_CLAIM` | `tenant_id` | Top-level claim containing the stable tenant identifier. |
 
 - By default the caller is the `sub` claim.
@@ -280,20 +281,36 @@ Set `AXIOM_AUTH_MODE=verified` to validate signed bearer access tokens before IP
 
 The HTTP API and `mcp-http` accept a token only if all of these are true. The answer does not say which one failed. The access record of the 401 names the one that the service found first in [`token_check`](deployment.md#log-format), with the word in brackets.
 
-- **Header `typ`** (`type`): `at+jwt` or `application/at+jwt`. A token with `JWT` or without a type is refused. Some issuers need [a setting](deployment.md#settings-for-keycloak) for it, and some have none: Ory Hydra 26.2 always writes `JWT`, so it cannot be used.
+- **Header `typ`** (`type`): `at+jwt` or `application/at+jwt`. A token with `JWT` or without a type is refused unless [a setting](#tokens-without-a-type) allows it. Some issuers write `at+jwt` only [after a change](deployment.md#settings-for-keycloak).
 - **Header `kid`** (`key`): the ID of a [usable key](operations.md#http-authentication) in the key set, for the algorithm in `alg`.
 - **Header `alg`** (`algorithm`): one of `AXIOM_AUTH_ALGORITHMS`.
 - **Signature** (`signature`): made with this key.
 - **Other headers** (`format`): none of `jku`, `jwk`, `x5u`, `x5c`, `crit` and `b64`.
 - **`iss`** (`issuer`): a string equal to `AXIOM_AUTH_ISSUER`.
 - **`aud`** (`audience`): a string of visible ASCII characters, or a list of up to 16 different ones, that names `AXIOM_AUTH_AUDIENCE`. For `mcp-http` it names `MCP_PUBLIC_URL`.
+- **Client** (`client`): only for [tokens without a type](#tokens-without-a-type).
 - **`exp`** (`expired`): a time in the future, as a number of whole Unix seconds up to the year 9999. If it is missing or no such number, the word is `time`.
 - **`nbf` and `iat`** (`time`): optional, of the same type, not in the future and before `exp`.
 - **Tenant and caller** (`tenant`, `caller`): case-sensitive strings of 1 to 128 visible ASCII bytes. If `AXIOM_AUTH_CLIENT_ID_CLAIM` is set, that claim must hold an ID of `AXIOM_AUTH_REGISTERED_CLIENTS`, and a `sub`, if the token has one, must equal it.
-- **Scope claim** (`scope`): a string of up to 32 different scopes with one space between them. Each has at most 128 visible ASCII bytes without `"` and `\`. If the claim is missing or empty, the token is valid without scopes, and every operation refuses it with HTTP 403 `insufficient_scope`.
+- **Scope claim** (`scope`): up to 32 different scopes, as a string with one space between them or as a list of strings. Each has at most 128 visible ASCII bytes without `"` and `\`. If the claim is missing or empty, the token is valid without scopes, and every operation refuses it with HTTP 403 `insufficient_scope`.
 - **`cnf`** (`sender`): absent. Tokens bound to a sender are not supported.
 - **Names** (`format`): none given twice in the header or in the claims.
 - **Form and size** (`format`): a signed JWT of three parts and at most 8 KiB. Some issuers give out opaque tokens, which are no JWT.
+
+### Tokens without a type
+
+Some issuers write `JWT` or no type into every token. With `AXIOM_AUTH_ALLOW_UNTYPED_TOKENS=true` the HTTP API and `mcp-http` accept such a token if it names its client in `client_id`, `azp`, `appid` or `cid` and this client is not in `aud`. If the token has several of these claims, this applies to each. Leave the setting off if your issuer can write `at+jwt`.
+
+With the setting, the service no longer knows for certain that a token is an access token. It refuses the usual ID token, which has its client in `aud` or does not name it. It accepts these tokens if they have the audience, a tenant and a scope of the service:
+
+- An ID token that names another client in `azp` than in `aud`, or that uses one of the four claims for something else, for example `cid` for a customer.
+- A refresh token that the issuer signs with the same key.
+
+Only the issuer can prevent this:
+
+- Register the service at the issuer as an API of its own, apart from every client, and use its audience for nothing else.
+- Grant `graph:read` and `plan:generate` only to clients that may use the service.
+- Add neither its audience nor its scopes to ID tokens or refresh tokens.
 
 ## Shared tenant quotas
 

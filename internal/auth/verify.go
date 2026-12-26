@@ -34,7 +34,8 @@ var (
 // ErrInvalidToken and has the same text, so only a caller that asks for Check sees it.
 type InvalidTokenError struct {
 	// Check is missing, format, type, algorithm, key, signature, issuer, sender,
-	// audience, expired, time, tenant, caller or scope, and never a part of the token.
+	// audience, client, expired, time, tenant, caller or scope, and never a part of
+	// the token.
 	Check string
 }
 
@@ -53,11 +54,11 @@ type KeysUnavailableError struct {
 
 func (KeysUnavailableError) Error() string { return "auth: verification keys unavailable" }
 
-// RefreshFailure describes a failed key refresh without the key endpoint, the
-// issuer or any token.
+// RefreshFailure describes a failed key refresh without the key endpoint, a proxy,
+// the issuer or any token.
 type RefreshFailure struct {
 	Class     string        // One of timeout, connection, proxy, tls, status and key_set.
-	Status    int           // The HTTP status of the key endpoint for the class status, of the proxy for proxy, otherwise zero.
+	Status    int           // The HTTP status of the key endpoint for the class status, or of the proxy for the class proxy, otherwise zero.
 	KeysValid time.Duration // How long the cached keys remain usable, zero without usable keys.
 }
 
@@ -107,8 +108,13 @@ type Verifier struct {
 	claims           claimMapping
 	skew             time.Duration
 	now              func() time.Time
+	untyped          bool // Also accept tokens whose type is JWT or missing.
 	keys             keyCache
 }
+
+// AllowsUntyped reports whether the verifier also accepts tokens whose type is JWT
+// or missing.
+func (v *Verifier) AllowsUntyped() bool { return v.untyped }
 
 // ObserveRefreshFailures sets the function that receives each failed key
 // refresh, in place of any earlier one. It runs after the callers that waited
@@ -134,10 +140,11 @@ func (v *Verifier) Verify(ctx context.Context, compact string, requiredScopes ..
 		return Principal{}, refused("format")
 	}
 	header, ok := tokenHeader(compact)
+	typed := accessTokenType(header)
 	switch {
 	case !ok:
 		return Principal{}, refused("format")
-	case !accessTokenType(header):
+	case !typed && (!v.untyped || !withoutType(header)):
 		return Principal{}, refused("type")
 	case !slices.Contains(v.algorithms, jose.SignatureAlgorithm(stringValue(header["alg"]))):
 		return Principal{}, refused("algorithm")
@@ -161,7 +168,7 @@ func (v *Verifier) Verify(ctx context.Context, compact string, requiredScopes ..
 	if err := ctx.Err(); err != nil {
 		return Principal{}, err
 	}
-	return v.verifyClaims(payload, requiredScopes)
+	return v.verifyClaims(payload, typed, requiredScopes)
 }
 
 // tokenHeader reads the header of a token and refuses one with a parameter that
@@ -192,7 +199,14 @@ func accessTokenType(header map[string]jsontext.Value) bool {
 	return strings.EqualFold(typ, "at+jwt") || strings.EqualFold(typ, "application/at+jwt")
 }
 
-func (v *Verifier) verifyClaims(payload []byte, requiredScopes []string) (Principal, error) {
+// withoutType reports a header that does not say what kind of token follows. JWT says
+// no more than a missing type. Every other value names another kind or is malformed.
+func withoutType(header map[string]jsontext.Value) bool {
+	typ, present := header["typ"]
+	return !present || strings.EqualFold(stringValue(typ), "JWT")
+}
+
+func (v *Verifier) verifyClaims(payload []byte, typed bool, requiredScopes []string) (Principal, error) {
 	var claims map[string]jsontext.Value
 	if json.Unmarshal(payload, &claims) != nil {
 		return Principal{}, refused("format")
@@ -205,6 +219,8 @@ func (v *Verifier) verifyClaims(payload []byte, requiredScopes []string) (Princi
 		return Principal{}, refused("sender")
 	case !validAudience(claims["aud"], v.audience):
 		return Principal{}, refused("audience")
+	case !typed && !issuedToClient(claims):
+		return Principal{}, refused("client")
 	case expired(claims, now, v.skew):
 		return Principal{}, refused("expired")
 	case !validTime(claims, now, v.skew):
@@ -214,17 +230,37 @@ func (v *Verifier) verifyClaims(payload []byte, requiredScopes []string) (Princi
 	case !identifier(caller, maxIdentityBytes):
 		return Principal{}, refused("caller")
 	}
-	scopeList := stringValue(claims[v.claims.scope])
-	scopes := tokenScopes(claims[v.claims.scope])
-	if scopes == nil {
+	scopes, ok := tokenScopes(claims[v.claims.scope])
+	if !ok {
 		return Principal{}, refused("scope")
 	}
 	for _, scope := range requiredScopes {
-		if _, allowed := scopes[scope]; !allowed {
+		if !slices.Contains(scopes, scope) {
 			return Principal{}, ErrInsufficientScope
 		}
 	}
-	return Principal{issuer: v.issuer, tenant: tenant, caller: caller, scopes: scopeList}, nil
+	return Principal{issuer: v.issuer, tenant: tenant, caller: caller, scopes: strings.Join(scopes, " ")}, nil
+}
+
+// issuedToClient tells an access token without a type from the usual ID token, which
+// has its client in its audience or does not name it. The token must name its client,
+// and no name that it gives may be in the audience, which the caller has already
+// validated. An ID token for another audience than its client passes, so the issuer
+// must not write one with the audience and the scopes of the service.
+func issuedToClient(claims map[string]jsontext.Value) bool {
+	named := false
+	for _, name := range []string{"client_id", "azp", "appid", "cid"} {
+		raw, present := claims[name]
+		if !present {
+			continue
+		}
+		client := stringValue(raw)
+		if client == "" || validAudience(claims["aud"], client) {
+			return false
+		}
+		named = true
+	}
+	return named
 }
 
 func (mapping claimMapping) caller(claims map[string]jsontext.Value) string {
@@ -290,25 +326,30 @@ func numericDate(raw jsontext.Value) (time.Time, bool) {
 	return time.Unix(seconds, 0), true
 }
 
-// tokenScopes returns nil for a malformed claim. A token without the claim, or
-// with an empty one, is valid and has no scopes.
-func tokenScopes(raw jsontext.Value) map[string]struct{} {
-	if raw == nil || string(raw) == `""` {
-		return map[string]struct{}{}
-	}
-	list := stringValue(raw)
-	if len(list) > maxScopes*(maxScopeBytes+1)-1 {
-		return nil
-	}
-	scopes := make(map[string]struct{})
-	for scope := range strings.SplitSeq(list, " ") {
-		if _, duplicate := scopes[scope]; duplicate || len(scopes) == maxScopes ||
-			!identifier(scope, maxScopeBytes) || strings.ContainsAny(scope, `"\`) {
-			return nil
+// tokenScopes reads a space-delimited string or a list of strings, and reports whether
+// the claim is well-formed. A token without the claim, or with an empty one, is valid
+// and has no scopes.
+func tokenScopes(raw jsontext.Value) ([]string, bool) {
+	var scopes []string
+	switch {
+	case raw == nil || string(raw) == `""`:
+		return nil, true
+	case raw.Kind() == '[':
+		if json.Unmarshal(raw, &scopes) != nil {
+			return nil, false
 		}
-		scopes[scope] = struct{}{}
+	default:
+		scopes = strings.SplitN(stringValue(raw), " ", maxScopes+1)
 	}
-	return scopes
+	if len(scopes) > maxScopes {
+		return nil, false
+	}
+	for i, scope := range scopes {
+		if !identifier(scope, maxScopeBytes) || strings.ContainsAny(scope, `"\`) || slices.Contains(scopes[:i], scope) {
+			return nil, false
+		}
+	}
+	return scopes, true
 }
 
 func stringValue(raw jsontext.Value) string {

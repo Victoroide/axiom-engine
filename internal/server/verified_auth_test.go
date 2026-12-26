@@ -79,6 +79,11 @@ func verifiedSigningKey(t *testing.T, keyID string) (jose.JSONWebKey, jose.Signe
 
 func verifiedSigningKeyWith(t *testing.T, keyID string, algorithm jose.SignatureAlgorithm) (jose.JSONWebKey, jose.Signer) {
 	t.Helper()
+	return verifiedSigningKeyOfType(t, keyID, algorithm, "at+jwt")
+}
+
+func verifiedSigningKeyOfType(t *testing.T, keyID string, algorithm jose.SignatureAlgorithm, typ jose.ContentType) (jose.JSONWebKey, jose.Signer) {
+	t.Helper()
 	var privateKey any
 	var err error
 	if algorithm == jose.ES256 {
@@ -90,7 +95,7 @@ func verifiedSigningKeyWith(t *testing.T, keyID string, algorithm jose.Signature
 		t.Fatal(err)
 	}
 	key := jose.JSONWebKey{Key: privateKey, KeyID: keyID, Algorithm: string(algorithm), Use: "sig"}
-	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: algorithm, Key: key}, (&jose.SignerOptions{}).WithType("at+jwt"))
+	signer, err := jose.NewSigner(jose.SigningKey{Algorithm: algorithm, Key: key}, (&jose.SignerOptions{}).WithType(typ))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -137,7 +142,8 @@ func TestWireVerifiedConfiguration(t *testing.T) {
 	}
 	rsaKey, rsaSigner := verifiedSigningKey(t, "rsa-configured")
 	ecKey, ecSigner := verifiedSigningKeyWith(t, "ec-configured", jose.ES256)
-	jwks := verifiedJWKS(t, rsaKey, ecKey)
+	jwtKey, jwtSigner := verifiedSigningKeyOfType(t, "jwt-configured", jose.RS256, "JWT")
+	jwks := verifiedJWKS(t, rsaKey, ecKey, jwtKey)
 	endpoint := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		_, _ = w.Write(jwks)
 	}))
@@ -158,6 +164,7 @@ func TestWireVerifiedConfiguration(t *testing.T) {
 	}
 	subjectClaims := map[string]any{"tenant_id": "tenant", "sub": "caller", "scope": "plan:generate"}
 	clientClaims := map[string]any{"org": "tenant", "client_id": "registered", "permissions": "plan:generate"}
+	untypedClaims := map[string]any{"tenant_id": "tenant", "sub": "caller", "client_id": "platform", "scope": []string{"graph:read", "plan:generate"}}
 	for _, tc := range []struct {
 		name   string
 		signer jose.Signer
@@ -168,6 +175,10 @@ func TestWireVerifiedConfiguration(t *testing.T) {
 		{"default RS256", rsaSigner, nil, subjectClaims, http.StatusOK},
 		{"ES256 requires opt-in", ecSigner, nil, subjectClaims, http.StatusUnauthorized},
 		{"explicit ES256", ecSigner, map[string]string{"AXIOM_AUTH_ALGORITHMS": "ES256"}, subjectClaims, http.StatusOK},
+		{"scope list", rsaSigner, nil, untypedClaims, http.StatusOK},
+		{"JWT requires opt-in", jwtSigner, nil, untypedClaims, http.StatusUnauthorized},
+		{"explicit JWT", jwtSigner, map[string]string{"AXIOM_AUTH_ALLOW_UNTYPED_TOKENS": "true"}, untypedClaims, http.StatusOK},
+		{"explicit JWT without a client", jwtSigner, map[string]string{"AXIOM_AUTH_ALLOW_UNTYPED_TOKENS": "true"}, subjectClaims, http.StatusUnauthorized},
 		{"mapped client", rsaSigner, custom, clientClaims, http.StatusOK},
 		{"matching subject", rsaSigner, custom, map[string]any{"org": "tenant", "client_id": "registered", "sub": "registered", "permissions": "plan:generate"}, http.StatusOK},
 		{"different subject", rsaSigner, custom, map[string]any{"org": "tenant", "client_id": "registered", "sub": "different", "permissions": "plan:generate"}, http.StatusUnauthorized},

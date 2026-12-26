@@ -47,6 +47,9 @@ type Config struct {
 	JWKSURL    string
 	Algorithms []string // An explicit subset of RS256 and ES256.
 	Claims     ClaimMapping
+	// AllowUntyped also accepts a token whose type is JWT or missing, if it names a
+	// client that is not in its audience.
+	AllowUntyped bool
 
 	ClockSkew       time.Duration // Defaults to zero, at most one minute.
 	RefreshTimeout  time.Duration // Defaults to two seconds, at most ten seconds.
@@ -98,6 +101,7 @@ func New(config Config) (*Verifier, error) {
 		algorithms: algorithms,
 		claims:     claims,
 		skew:       config.ClockSkew,
+		untyped:    config.AllowUntyped,
 		now:        time.Now,
 		keys: keyCache{
 			url:         config.JWKSURL,

@@ -53,6 +53,8 @@ func TestLoadHTTPAuth(t *testing.T) {
 			"AXIOM_AUTH_TENANT_CLAIM": "org", "AXIOM_AUTH_SCOPE_CLAIM": "permissions",
 			"AXIOM_AUTH_CLIENT_ID_CLAIM": "client_id", "AXIOM_AUTH_REGISTERED_CLIENTS": "one,two",
 		}},
+		{name: "untyped tokens allowed", base: verified, set: map[string]string{"AXIOM_AUTH_ALLOW_UNTYPED_TOKENS": "true"}},
+		{name: "untyped tokens neither allowed nor refused", base: verified, set: map[string]string{"AXIOM_AUTH_ALLOW_UNTYPED_TOKENS": "yes"}, want: "AXIOM_AUTH_ALLOW_UNTYPED_TOKENS must be true or false"},
 		{name: "overlapping tenant and scope", base: verified, set: map[string]string{"AXIOM_AUTH_SCOPE_CLAIM": "tenant_id"}, want: "AXIOM_AUTH_TENANT_CLAIM, AXIOM_AUTH_SCOPE_CLAIM and AXIOM_AUTH_CLIENT_ID_CLAIM must be different names (defaults: tenant_id for the tenant, scope for the scope) of 1 to 128 visible ASCII characters, and none of iss, aud, exp, nbf, iat, sub, jti, cnf"},
 		{name: "reserved subject claim", base: verified, set: map[string]string{"AXIOM_AUTH_TENANT_CLAIM": "sub"}, want: "AXIOM_AUTH_TENANT_CLAIM, AXIOM_AUTH_SCOPE_CLAIM and AXIOM_AUTH_CLIENT_ID_CLAIM must be different names (defaults: tenant_id for the tenant, scope for the scope) of 1 to 128 visible ASCII characters, and none of iss, aud, exp, nbf, iat, sub, jti, cnf"},
 		{name: "malformed claim", base: verified, set: map[string]string{"AXIOM_AUTH_TENANT_CLAIM": "tenant id"}, want: "AXIOM_AUTH_TENANT_CLAIM, AXIOM_AUTH_SCOPE_CLAIM and AXIOM_AUTH_CLIENT_ID_CLAIM must be different names (defaults: tenant_id for the tenant, scope for the scope) of 1 to 128 visible ASCII characters, and none of iss, aud, exp, nbf, iat, sub, jti, cnf"},
@@ -83,6 +85,7 @@ func TestLoadHTTPAuthRejectsStrayVerifierSettings(t *testing.T) {
 	for _, key := range []string{
 		"AXIOM_AUTH_ISSUER", "AXIOM_AUTH_AUDIENCE", "AXIOM_AUTH_JWKS_URL", "AXIOM_AUTH_ALGORITHMS",
 		"AXIOM_AUTH_TENANT_CLAIM", "AXIOM_AUTH_SCOPE_CLAIM", "AXIOM_AUTH_CLIENT_ID_CLAIM", "AXIOM_AUTH_REGISTERED_CLIENTS",
+		"AXIOM_AUTH_ALLOW_UNTYPED_TOKENS",
 	} {
 		t.Run(key, func(t *testing.T) {
 			for _, base := range []map[string]string{
@@ -98,6 +101,22 @@ func TestLoadHTTPAuthRejectsStrayVerifierSettings(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestLoadUntypedTokens covers both verifiers: the one of the HTTP API and the one that
+// mcp-http builds for its own audience.
+func TestLoadUntypedTokens(t *testing.T) {
+	for value, want := range map[string]bool{"": false, "false": false, "true": true} {
+		env := mcpHTTPEnv(t)
+		env["AXIOM_AUTH_ALLOW_UNTYPED_TOKENS"] = value
+		cfg, remote, err := loadMCPHTTP(env)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if api, mcp := cfg.VerifiedAuth.AllowsUntyped(), remote.Verifier.AllowsUntyped(); api != want || mcp != want {
+			t.Errorf("%q: HTTP API %t and mcp-http %t, want %t", value, api, mcp, want)
+		}
 	}
 }
 
