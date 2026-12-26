@@ -94,6 +94,8 @@ A denial by either budget returns HTTP 429 with `Retry-After`. Unavailable stora
 
 Bodies are read after authentication under the 10-second read timeout; a body that stalls below the limit receives HTTP 408.
 
+Over HTTP/1.1, a request that is refused before its body is read gets the answer at once, with `Connection: close`. That holds for a wrong host, origin, path or method and for a token that is missing, invalid or cannot be checked. A missing scope is found only after the body is read, so that 403 leaves the connection open.
+
 One caller, which is one subject or [registered client](configuration.md#verified-http-authentication) of a tenant, can have up to 64 MiB in the bodies of its open requests, and all callers together up to 128 MiB. With the default settings, 64 MiB is more than 70 of the largest requests. Each caller always has room for one body of the largest size, or for several smaller ones. While a body arrives, it counts with its declared length, but at least 32 KiB; without a declared length it counts as the body limit. After that, it counts with its real length until the request ends. A further request receives HTTP 503 `service_unavailable` with `Retry-After: 1`. Over HTTP/2, a client can have 100 requests open at the same time on one connection.
 
 [Large answers](api.md#large-answers) have a limit of their own, with the same sizes as in the HTTP API. A tool call above it ends with the tool error `service_unavailable`.

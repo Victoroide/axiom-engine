@@ -65,6 +65,7 @@ func (g *mcpGate) Authenticate(w http.ResponseWriter, r *http.Request) (*http.Re
 		}
 		return nil, false
 	}
+	w.Header().Del("Connection")
 	return r.WithContext(context.WithValue(r.Context(), mcpPrincipalKey{}, principal)), true
 }
 

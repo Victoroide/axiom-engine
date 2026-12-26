@@ -1,10 +1,13 @@
 package server
 
 import (
+	"bufio"
 	"context"
 	"crypto/tls"
+	"fmt"
 	"io"
 	"net/http"
+	"net/http/httptrace"
 	"strings"
 	"testing"
 	"time"
@@ -88,6 +91,84 @@ func TestMCPHTTPLimitsArrivingBodiesOfOneCaller(t *testing.T) {
 			t.Fatalf("the caller stays refused: status=%d body=%s", reply.Status, reply.Body)
 		}
 	}
+}
+
+// TestMCPHTTPRefusesBeforeTheBody keeps the body on its way. A refusal that does not
+// need the body comes at once and ends the connection, but never one with HTTP/2.
+func TestMCPHTTPRefusesBeforeTheBody(t *testing.T) {
+	const wait = 4 * time.Second
+	fx := newMCPFixture(t)
+	i := fx.start(t, mcpOptions{cfg: func(c *config.Config) { c.ReadTimeout = wait }})
+	config := &tls.Config{RootCAs: fx.roots, ServerName: "mcp.example.test"}
+	message := mcpMessage("tools/list", `{}`)
+	// ask sends the headers at once and the body later, if there is one.
+	ask := func(t *testing.T, head, late string) (status int, closed bool, waited time.Duration) {
+		t.Helper()
+		conn, err := (&tls.Dialer{Config: config}).DialContext(t.Context(), "tcp", i.addr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = conn.Close() })
+		start := time.Now()
+		if _, err := io.WriteString(conn, head+fmt.Sprintf("Content-Type: application/json\r\nAccept: application/json, text/event-stream\r\nMcp-Protocol-Version: %s\r\nMcp-Method: tools/list\r\nContent-Length: %d\r\n\r\n", mcpProtocol, len(message))); err != nil {
+			t.Fatal(err)
+		}
+		if late != "" {
+			time.Sleep(50 * time.Millisecond)
+			if _, err := io.WriteString(conn, late); err != nil {
+				t.Fatal(err)
+			}
+		}
+		resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer func() { _ = resp.Body.Close() }()
+		if _, err := io.ReadAll(resp.Body); err != nil {
+			t.Fatal(err)
+		}
+		return resp.StatusCode, resp.Close, time.Since(start)
+	}
+	const host = "Host: mcp.example.test\r\n"
+	for name, test := range map[string]struct {
+		head   string
+		status int
+	}{
+		"no token":        {"POST /mcp HTTP/1.1\r\n" + host, http.StatusUnauthorized},
+		"invalid token":   {"POST /mcp HTTP/1.1\r\n" + host + "Authorization: Bearer wrong\r\n", http.StatusUnauthorized},
+		"two tokens":      {"POST /mcp HTTP/1.1\r\n" + host + strings.Repeat("Authorization: Bearer wrong\r\n", 2), http.StatusBadRequest},
+		"unexpected host": {"POST /mcp HTTP/1.1\r\nHost: other.example\r\n", http.StatusForbidden},
+		"unknown path":    {"POST /other HTTP/1.1\r\n" + host, http.StatusNotFound},
+		"other method":    {"PUT /mcp HTTP/1.1\r\n" + host, http.StatusMethodNotAllowed},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if status, closed, waited := ask(t, test.head, ""); status != test.status || !closed || waited > wait/2 {
+				t.Errorf("status=%d close=%t after %s, want %d and a closed connection at once", status, closed, waited, test.status)
+			}
+		})
+	}
+	for scope, want := range map[string]int{"graph:read": http.StatusOK, "other": http.StatusForbidden} {
+		t.Run("valid token/"+scope, func(t *testing.T) {
+			token := fx.issuer.token(t, mcpPublicURL, "acme", "caller", scope)
+			if status, closed, _ := ask(t, "POST /mcp HTTP/1.1\r\n"+host+"Authorization: Bearer "+token+"\r\n", message); status != want || closed {
+				t.Errorf("status=%d close=%t, want %d and an open connection", status, closed, want)
+			}
+		})
+	}
+	t.Run("HTTP/2", func(t *testing.T) {
+		client := i.client(mcpClientOptions{http2: true})
+		t.Cleanup(client.CloseIdleConnections)
+		for n := range 3 {
+			reader, writer := io.Pipe()
+			t.Cleanup(func() { _ = writer.Close() })
+			req, reused := mcpRequestFor(t, "tools/list", "", `{}`, ""), false
+			req.Body = reader
+			req = req.WithContext(httptrace.WithClientTrace(req.Context(), &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) { reused = info.Reused }}))
+			if reply := i.send(t, client, req); reply.Status != http.StatusUnauthorized || reply.Proto != 2 || reused != (n > 0) {
+				t.Errorf("request %d: status=%d protocol=%d reused=%t, want 401 on one connection", n, reply.Status, reply.Proto, reused)
+			}
+		}
+	})
 }
 
 // TestHTTP2Limits reads what both servers announce to their clients.
