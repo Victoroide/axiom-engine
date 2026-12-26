@@ -49,20 +49,20 @@ Where to start:
 
 ## Installation
 
-The examples use version 0.15.1. Replace it with the release you install.
+The examples use version 0.16.0. Replace it with the release you install.
 
 ### Container Image
 
 Multi-architecture container images (`linux/amd64` and `linux/arm64`) are published to GitHub Packages at `ghcr.io/victoroide/axiom-engine`. Published releases include these tag formats:
 
-- Full release tag: `ghcr.io/victoroide/axiom-engine:v0.15.1`
-- Semantic version tag: `ghcr.io/victoroide/axiom-engine:0.15.1`
-- Minor version tag: `ghcr.io/victoroide/axiom-engine:0.15`
+- Full release tag: `ghcr.io/victoroide/axiom-engine:v0.16.0`
+- Semantic version tag: `ghcr.io/victoroide/axiom-engine:0.16.0`
+- Minor version tag: `ghcr.io/victoroide/axiom-engine:0.16`
 
 Pull an image:
 
 ```sh
-docker pull ghcr.io/victoroide/axiom-engine:v0.15.1
+docker pull ghcr.io/victoroide/axiom-engine:v0.16.0
 ```
 
 To verify the image first, use the two checks in [Verifying images](docs/deployment.md#verifying-images). To run it, follow the [Quick Start](#without-a-model-account).
@@ -117,7 +117,7 @@ The shortest way is the published image. Only the plan routes call a model provi
 
    ```sh
    export AXIOM_INTERNAL_TOKEN="$(openssl rand -hex 32)"
-   docker run -d --name axiom-engine -p 127.0.0.1:8080:8080 -e AXIOM_INTERNAL_TOKEN ghcr.io/victoroide/axiom-engine:v0.15.1
+   docker run -d --name axiom-engine -p 127.0.0.1:8080:8080 -e AXIOM_INTERNAL_TOKEN ghcr.io/victoroide/axiom-engine:v0.16.0
    ```
 
 2. In the same terminal, ask for the study order up to `Recursion`:
@@ -155,7 +155,7 @@ The shortest way is the published image. Only the plan routes call a model provi
    [Check the file](docs/knowledge-graph.md#validating-a-curriculum) with the image. It prints a summary, or the first mistake with its line:
 
    ```sh
-   docker run --rm -v "$PWD/course.json:/course.json:ro" ghcr.io/victoroide/axiom-engine:v0.15.1 validate-graph /course.json
+   docker run --rm -v "$PWD/course.json:/course.json:ro" ghcr.io/victoroide/axiom-engine:v0.16.0 validate-graph /course.json
    ```
 
    Start the image again with this file. It needs a version later than 0.11.0; the others refuse the file.
@@ -163,7 +163,7 @@ The shortest way is the published image. Only the plan routes call a model provi
    ```sh
    docker rm -f axiom-engine
    docker run -d --name axiom-engine -p 127.0.0.1:8080:8080 -e AXIOM_INTERNAL_TOKEN \
-     -e GRAPH_FILE=/course.json -v "$PWD/course.json:/course.json:ro" ghcr.io/victoroide/axiom-engine:v0.15.1
+     -e GRAPH_FILE=/course.json -v "$PWD/course.json:/course.json:ro" ghcr.io/victoroide/axiom-engine:v0.16.0
    ```
 
    Ask for a plan:
