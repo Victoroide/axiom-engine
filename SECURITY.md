@@ -63,7 +63,7 @@ The rules for each parameter are in the [API reference](docs/api.md#validation-r
 - Topics are validated against the node taxonomy of the loaded curriculum graph. Unknown topics return HTTP 422 `validation_error` detailing the unknown topics.
 - `student_id` and `course_id`, when present, must match `^[A-Za-z0-9._:-]{1,128}$`. Other values return HTTP 400 `validation_error`.
 - The optional `vark_profile` is restricted to `visual`, `auditory`, `read_write` and `kinesthetic`. Other values return HTTP 400 `validation_error`.
-- Request bodies are limited to 64 KiB. Larger payloads return HTTP 413 `payload_too_large`. Invalid JSON returns HTTP 400 `invalid_request_body`.
+- Request bodies are limited to 64 KiB. Larger payloads return HTTP 413 `payload_too_large`. Without a valid token, a chunked body of that size gets HTTP 401 instead. Invalid JSON returns HTTP 400 `invalid_request_body`.
 
 The service reads model output into typed data itself. Validated plan items receive graph-derived prerequisite chains and follow the requested topics in request order, each after its prerequisites. Hallucinated or unknown topics returned by the planner are dropped and logged as a warning (`stage.validation`) with `items_dropped` and `request_id`. For error formats and status mappings, see the [API reference](docs/api.md#error-codes-and-http-statuses).
 

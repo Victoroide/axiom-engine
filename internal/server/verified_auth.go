@@ -80,7 +80,11 @@ func (a *verifiedAccess) authorize(c fiber.Ctx) error {
 	}
 	scope, _, _ := strings.Cut(endpoint.Name, "/")
 	ctx := c.Context()
-	principal, err := a.verifier.Verify(ctx, verifiedBearer(c), scope)
+	var bearer string
+	if c.RequestCtx().UserValue(credentialTrailerKey{}) == nil {
+		bearer = verifiedBearer(&c.Request().Header)
+	}
+	principal, err := a.verifier.Verify(ctx, bearer, scope)
 	unavailable, noKeys := errors.AsType[auth.KeysUnavailableError](err)
 	switch {
 	case ctx.Err() != nil:
@@ -119,9 +123,8 @@ func (a *verifiedAccess) admit(c fiber.Ctx, principal auth.Principal) error {
 	return c.Next()
 }
 
-func verifiedBearer(c fiber.Ctx) string {
-	headers := &c.Request().Header
-	if c.RequestCtx().UserValue(credentialTrailerKey{}) != nil || len(headers.PeekAll("X-Internal-Token")) != 0 {
+func verifiedBearer(headers *fasthttp.RequestHeader) string {
+	if len(headers.PeekAll("X-Internal-Token")) != 0 {
 		return ""
 	}
 	values := headers.PeekAll("Authorization")
@@ -160,7 +163,7 @@ func replayNamespace(cfg config.Config) func(fiber.Ctx) string {
 		return func(fiber.Ctx) string { return "anonymous" }
 	default:
 		return func(c fiber.Ctx) string {
-			return fmt.Sprintf("%x", sha256.Sum256([]byte(presentedCredential(c))))
+			return fmt.Sprintf("%x", sha256.Sum256([]byte(presentedCredential(&c.Request().Header))))
 		}
 	}
 }

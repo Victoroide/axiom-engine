@@ -36,6 +36,15 @@ var brokenBodies = []brokenBody{
 	{"closed connection", "Content-Length: 7\r\n\r\n{", http.StatusBadRequest, true},
 }
 
+// refused is the body as a caller without a valid token sends it. Nobody can know the
+// size of a chunked body before its end, so the server answers with this status instead.
+func (b brokenBody) refused(status int) brokenBody {
+	if b.name == "chunked length" {
+		b.status = status
+	}
+	return b
+}
+
 // send returns the answer to a request with this body and checks that it is the
 // parser's answer, whatever the middleware decided about the caller.
 func (b brokenBody) send(t *testing.T, addr wireAddress, method, path, headers string) wireResponse {
@@ -54,11 +63,11 @@ func (b brokenBody) send(t *testing.T, addr wireAddress, method, path, headers s
 	if b.status == http.StatusRequestEntityTooLarge {
 		code = "payload_too_large"
 	}
-	if body := readWireBody(t, resp.Body); resp.StatusCode != b.status || !strings.Contains(body, `"error":"`+code+`"`) || !resp.Close {
+	if body := readWireBody(t, resp.Body); resp.StatusCode != b.status || (b.status >= 400 && !strings.Contains(body, `"error":"`+code+`"`)) || !resp.Close {
 		t.Errorf("%s: status=%d close=%t body=%s, want %d %s and a closed connection", b.name, resp.StatusCode, resp.Close, body, b.status, code)
 	}
 	for _, name := range []string{"Retry-After", "WWW-Authenticate"} {
-		if value := resp.Header.Get(name); value != "" {
+		if value := resp.Header.Get(name); value != "" && b.status != http.StatusUnauthorized {
 			t.Errorf("%s: %s=%q belongs to another answer", b.name, name, value)
 		}
 	}
@@ -110,6 +119,9 @@ func TestWireBrokenBodyChargesOnlyVerifiedCallers(t *testing.T) {
 			{"no token", "", append(slices.Clone(brokenBodies), inTrailer), false},
 		} {
 			for _, body := range caller.bodies {
+				if !caller.charged && caller.name != "token without the scope" {
+					body = body.refused(http.StatusUnauthorized)
+				}
 				t.Run(caller.name+"/"+body.name, func(t *testing.T) {
 					redis.FlushAll()
 					resp := body.send(t, addr, http.MethodPost, wirePlan, common+caller.headers)
@@ -151,10 +163,14 @@ func TestWireBrokenBodyRecordsTheAnswer(t *testing.T) {
 		addr, _, _ := startWireApp(t, cfg, nil, &logs)
 		counts := map[string]int{}
 		for i, body := range brokenBodies {
-			for _, request := range []struct{ method, headers string }{
-				{http.MethodPost, "X-Internal-Token: " + strings.Repeat("x", 40) + "\r\n"},
-				{http.MethodOptions, "Origin: https://app.example\r\nAccess-Control-Request-Method: POST\r\n"},
+			for _, request := range []struct {
+				method, headers string
+				status          int
+			}{
+				{http.MethodPost, "X-Internal-Token: " + strings.Repeat("x", 40) + "\r\n", http.StatusUnauthorized},
+				{http.MethodOptions, "Origin: https://app.example\r\nAccess-Control-Request-Method: POST\r\n", http.StatusNoContent},
 			} {
+				body := body.refused(request.status)
 				id := fmt.Sprintf("%s-%d", request.method, i)
 				resp := body.send(t, addr, request.method, wirePlan, "X-Request-ID: "+id+"\r\n"+request.headers)
 				assertWireID(t, resp, id)

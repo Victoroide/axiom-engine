@@ -30,6 +30,7 @@ import (
 	"github.com/valyala/fasthttp"
 
 	"github.com/Victoroide/axiom-engine/internal/api"
+	"github.com/Victoroide/axiom-engine/internal/auth"
 	"github.com/Victoroide/axiom-engine/internal/config"
 	"github.com/Victoroide/axiom-engine/internal/domain"
 	"github.com/Victoroide/axiom-engine/internal/graph"
@@ -117,7 +118,7 @@ func newWithRedisAdmission(cfg config.Config, deps Dependencies, logger *slog.Lo
 	}
 	registerAPI(app, cfg, deps, logger, recorder, admission)
 	app.State().Set(routesKey, app.GetRoutes(true))
-	wrapHTTPHandler(app, logger, errorHandler, recorder, cfg.Tracing.Enabled || cfg.LangSmith.Enabled, cfg.VerifiedAuth != nil)
+	wrapHTTPHandler(app, cfg, logger, errorHandler, recorder)
 	if admission != nil {
 		app.Hooks().OnPostShutdown(func(_ error) error { return admission.Close() })
 	}
@@ -125,8 +126,10 @@ func newWithRedisAdmission(cfg config.Config, deps Dependencies, logger *slog.Lo
 }
 
 // wrapHTTPHandler answers and records the requests that Fiber runs no middleware
-// for, because the router does not know their method.
-func wrapHTTPHandler(app *fiber.App, logger *slog.Logger, errorHandler fiber.ErrorHandler, recorder *metrics.Metrics, tracing, verifiedMode bool) {
+// for, because the router does not know their method. It also checks the token of a
+// request before a longer body is read.
+func wrapHTTPHandler(app *fiber.App, cfg config.Config, logger *slog.Logger, errorHandler fiber.ErrorHandler, recorder *metrics.Metrics) {
+	tracing := cfg.Tracing.Enabled || cfg.LangSmith.Enabled
 	methods := make(map[string]struct{}, len(app.Config().RequestMethods))
 	for _, method := range app.Config().RequestMethods {
 		methods[method] = struct{}{}
@@ -155,7 +158,7 @@ func wrapHTTPHandler(app *fiber.App, logger *slog.Logger, errorHandler fiber.Err
 	server := app.Server()
 	handler, reject := server.Handler, server.ErrorHandler
 	server.Handler = func(ctx *fasthttp.RequestCtx) {
-		if verifiedMode && nativeCredentialTrailer(&ctx.Request.Header) {
+		if cfg.VerifiedAuth != nil && nativeCredentialTrailer(&ctx.Request.Header) {
 			ctx.SetUserValue(credentialTrailerKey{}, true)
 			defer ctx.RemoveUserValue(credentialTrailerKey{})
 		}
@@ -164,6 +167,9 @@ func wrapHTTPHandler(app *fiber.App, logger *slog.Logger, errorHandler fiber.Err
 			return
 		}
 		unrouted(ctx, func(c fiber.Ctx) error { return errorHandler(c, fiber.ErrNotImplemented) })
+	}
+	if !cfg.AuthDisabled {
+		server.HeaderReceived = limitBodyWithoutToken(cfg, app.Config().BodyLimit)
 	}
 	server.ErrorHandler = func(ctx *fasthttp.RequestCtx, err error) {
 		// Only the client's connection can fail while a request is read. Fiber
@@ -174,6 +180,13 @@ func wrapHTTPHandler(app *fiber.App, logger *slog.Logger, errorHandler fiber.Err
 		}
 		if conn, ok := ctx.Conn().(*discardConn); ok && errors.Is(err, fasthttp.ErrBodyTooLarge) {
 			conn.unread.Store(true)
+		}
+		if header := &ctx.Request.Header; !cfg.AuthDisabled && errors.Is(err, fasthttp.ErrBodyTooLarge) && header.ContentLength() <= app.Config().BodyLimit && !hasCredential(header) {
+			// Only the limit for a caller without a token was exceeded.
+			ctx.Request.ResetBody()
+			server.Handler(ctx)
+			ctx.Response.SkipBody = ctx.IsHead()
+			return
 		}
 		if _, ok := methods[string(ctx.Method())]; ok {
 			reject(ctx, err)
@@ -573,23 +586,28 @@ func tokenDigests(tokens ...string) [][sha256.Size]byte {
 	return digests
 }
 
+// matchToken compares with every accepted token, so that the time does not tell which
+// one matched. The previous token is the second one.
+func matchToken(expected [][sha256.Size]byte, provided string) (valid, previous bool) {
+	digest := sha256.Sum256([]byte(provided))
+	matched, previousMatched := 0, 0
+	for i := range expected {
+		match := subtle.ConstantTimeCompare(digest[:], expected[i][:])
+		matched |= match
+		if i == 1 {
+			previousMatched = match
+		}
+	}
+	return provided != "" && matched == 1, previousMatched == 1
+}
+
 func internalTokenMiddleware(expected [][sha256.Size]byte, logger *slog.Logger, recorder *metrics.Metrics) fiber.Handler {
 	return func(c fiber.Ctx) error {
-		provided := presentedCredential(c)
-		providedDigest := sha256.Sum256([]byte(provided))
-		matched := 0
-		previousMatched := 0
-		for i, digest := range expected {
-			match := subtle.ConstantTimeCompare(providedDigest[:], digest[:])
-			matched |= match
-			if i == 1 {
-				previousMatched = match
-			}
-		}
-		if provided == "" || matched != 1 {
+		valid, previous := matchToken(expected, presentedCredential(&c.Request().Header))
+		if !valid {
 			return c.Status(fiber.StatusUnauthorized).JSON(domain.ErrorResponse{Error: "unauthorized", Details: "missing or invalid internal token"})
 		}
-		if previousMatched == 1 {
+		if previous {
 			recorder.ObservePreviousToken()
 			if previousTokenWarnings.allow(time.Now()) {
 				logger.WarnContext(c.Context(), "auth.previous_token_used", "request_id", requestid.FromContext(c))
@@ -599,12 +617,46 @@ func internalTokenMiddleware(expected [][sha256.Size]byte, logger *slog.Logger, 
 	}
 }
 
-func presentedCredential(c fiber.Ctx) string {
-	provided := c.Get("X-Internal-Token")
+func presentedCredential(header *fasthttp.RequestHeader) string {
+	provided := string(header.Peek("X-Internal-Token"))
 	if provided == "" {
-		if scheme, token, ok := strings.Cut(c.Get("Authorization"), " "); ok && strings.EqualFold(scheme, "Bearer") {
+		if scheme, token, ok := strings.Cut(string(header.Peek("Authorization")), " "); ok && strings.EqualFold(scheme, "Bearer") {
 			provided = token
 		}
 	}
 	return provided
+}
+
+func hasCredential(header *fasthttp.RequestHeader) bool {
+	return len(header.PeekAll("X-Internal-Token")) != 0 || len(header.PeekAll("Authorization")) != 0
+}
+
+// bodyWithoutToken is how much of a body the service reads for a caller without a
+// valid token. The end of a shorter body still decides the status of a broken request.
+const bodyWithoutToken = 4 << 10
+
+// limitBodyWithoutToken checks the token of a request whose body is longer, or of
+// unknown length, before the body is read. It removes a token that is not valid, so
+// the middleware refuses the request even if the token would be valid a moment later.
+// A token that cannot be checked, because no keys are available, stays.
+func limitBodyWithoutToken(cfg config.Config, limit int) func(*fasthttp.RequestHeader) fasthttp.RequestConfig {
+	digests := tokenDigests(cfg.InternalToken, cfg.InternalTokenPrevious)
+	valid := func(header *fasthttp.RequestHeader) bool {
+		if cfg.VerifiedAuth == nil {
+			matched, _ := matchToken(digests, presentedCredential(header))
+			return matched
+		}
+		_, err := cfg.VerifiedAuth.Verify(context.Background(), verifiedBearer(header))
+		return !errors.Is(err, auth.ErrInvalidToken)
+	}
+	return func(header *fasthttp.RequestHeader) (request fasthttp.RequestConfig) {
+		// The length is -1 for a chunked body and -2 without a body.
+		if length := header.ContentLength(); (length != -1 && length <= bodyWithoutToken) || length > limit || valid(header) {
+			return request
+		}
+		header.Del("X-Internal-Token")
+		header.Del("Authorization")
+		request.MaxRequestBodySize = bodyWithoutToken
+		return request
+	}
 }
