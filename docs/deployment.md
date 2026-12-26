@@ -882,7 +882,7 @@ Example Prometheus alert rules for the `axiom-engine` and `axiom-engine-mcp` job
 In deployments running multiple service replicas behind a load balancer, configure `REDIS_URL` with a shared Redis endpoint (`redis://` or TLS `rediss://`) reachable by all instances:
 
 - **Shared quotas**: Replicas share the sliding-window IP rate limit budget (`RATE_LIMIT_MAX` per `RATE_LIMIT_WINDOW`) using an atomic Redis Lua script under key prefix `axiom:rate:`. Quota evaluation uses Redis server time for consistent whole-second window rotation.
-- **Shared idempotency records**: Replicas share plan reservations and responses under key prefix `axiom:idempotency:`. Successful responses are cached for `IDEMPOTENCY_TTL`. A pending reservation is leased for `REQUEST_TIMEOUT + 3s`, so the response TTL does not time out an active reasoning execution, and abandoned reservations expire after a replica fails.
+- **Shared idempotency records**: Replicas share plan reservations and responses under key prefix `axiom:idempotency:`. Successful responses are cached for `IDEMPOTENCY_TTL`, up to [256 MiB in total](configuration.md#rate-limit-replay-and-storage-settings). A pending reservation is leased for `REQUEST_TIMEOUT + 3s`, so the response TTL does not time out an active reasoning execution, and abandoned reservations expire after a replica fails.
 - **Fail-closed availability**: If Redis is unreachable at startup, the process exits 1 after the startup check fails. At runtime, storage errors return HTTP 503 `service_unavailable` with `Retry-After: 1`. The `storage.failed` log names the operation, such as `rate_limit.consume`, `tenant_quota.consume`, `idempotency.begin`, `idempotency.complete` or `idempotency.abort`. Admission resumes when Redis recovers.
 - **Local health endpoints**: Health probes (`/health`, `/livez`, `/readyz`) stay process-local and do not query Redis.
 - **Tenant quotas**: Shared tenant quotas are off by default. [Tenant quota settings](configuration.md#shared-tenant-quotas)
@@ -924,7 +924,7 @@ The study order, the next topics and the topic paths come from your curriculum w
 If the container has a memory limit:
 
 - Set `GOMEMLIMIT` to about three quarters of it, for example `GOMEMLIMIT=384MiB` for 512 MB. The Go runtime then frees memory earlier when little is left.
-- Leave room for the plans stored for an `Idempotency-Key`: at the default limit, about 60 MB if the plans have ten topics and explanations of one sentence. See [Rate limit, replay and storage settings](configuration.md#rate-limit-replay-and-storage-settings).
+- Leave about 60 MB for the plans stored for an `Idempotency-Key`. See [Rate limit, replay and storage settings](configuration.md#rate-limit-replay-and-storage-settings).
 - Leave room for large answers if the curriculum has thousands of topics. All requests for the whole topic list share one copy, about 4 MB for 20,000 topics. A search, a study order or a cognitive graph can be as large or larger, and needs memory of its own until the client has read it. See [Large answers](api.md#large-answers) for the limit.
 
 The service does not limit how many connections a client opens. Limit them for each client address at the reverse proxy. See [Derived Transport Timeouts](configuration.md#derived-transport-timeouts).

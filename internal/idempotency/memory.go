@@ -19,6 +19,9 @@ var (
 	decompressor, _ = zstd.NewReader(nil, zstd.WithDecoderConcurrency(1))
 )
 
+// maxStoredBytes limits the compressed plans in memory, whatever their number.
+const maxStoredBytes = 48 << 20
+
 type entry struct {
 	Fingerprint string
 	Token       string
@@ -32,6 +35,7 @@ type Memory struct {
 	mu      sync.Mutex
 	entries map[string]entry
 	order   []string // Keys with a stored response, oldest first.
+	bytes   int      // Of the compressed bodies.
 	ttl     time.Duration
 	max     int
 	now     func() time.Time
@@ -84,6 +88,7 @@ func (m *Memory) prune(now time.Time) {
 }
 
 func (m *Memory) dropOldest() {
+	m.bytes -= len(m.entries[m.order[0]].Response.Body)
 	delete(m.entries, m.order[0])
 	m.order[0] = ""
 	m.order = m.order[1:]
@@ -102,7 +107,8 @@ func (m *Memory) Complete(_ context.Context, key, token string, response Respons
 		e.Expires = now.Add(m.ttl)
 		m.entries[key] = e
 		m.order = append(m.order, key)
-		for len(m.order) > m.max {
+		m.bytes += len(response.Body)
+		for len(m.order) > m.max || m.bytes > maxStoredBytes && len(m.order) > 1 {
 			m.dropOldest()
 		}
 	}

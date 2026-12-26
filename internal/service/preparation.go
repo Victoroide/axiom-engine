@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"maps"
 	"slices"
 	"strconv"
 	"time"
@@ -101,11 +102,13 @@ func (p *PreparedPlan) prepareCurriculum(ctx context.Context, requested []string
 	asked := make(map[string]bool)
 	p.topics = make([]preparedTopic, 0, len(req.FailedTopics))
 	p.approved = make(map[string]bool)
+	chains := 0 // The size of the chains of all failed topics.
 	for _, topic := range req.FailedTopics {
 		chain, err := g.PrerequisiteChainContext(ctx, topic)
 		if err != nil {
 			return err
 		}
+		chains += chainBytes(chain)
 		order, rest := make([]string, 0), make([]string, 0)
 		approved := 0
 		for _, prerequisite := range chain {
@@ -161,10 +164,56 @@ func (p *PreparedPlan) prepareCurriculum(ctx context.Context, requested []string
 		}
 	}
 	p.skipped = len(skipped)
+	// Every topic of the plan has an item with its chain, whoever writes the text. Its
+	// chain is a part of one of the chains above, so few items need no closer look.
+	items := maps.Clone(asked)
+	maps.Copy(items, failed)
+	maps.Copy(items, p.approved)
+	if len(items)*chains > maxChainBytes {
+		if err := limitChains(ctx, g, items); err != nil {
+			return err
+		}
+	}
 	if budget.DistantRelations {
 		return p.namePrerequisites(ctx, remainingBytes)
 	}
 	return ctx.Err()
+}
+
+// maxChainBytes limits the prerequisite chains of all items of a plan, as they stand in
+// the answer. Each item repeats the names before it, and the limits for the prompts count
+// neither these nor the approved topics.
+const maxChainBytes = 4 << 20
+
+// chainBytes counts the names as the encoder writes them, with quotes and a comma.
+func chainBytes(chain []string) int {
+	size := 0
+	for _, name := range chain {
+		size += len(name) + len(`"",`)
+		for i := range len(name) {
+			switch name[i] {
+			case '<', '>', '&':
+				size += len(`\u003c`) - 1
+			case '"', '\\':
+				size++
+			}
+		}
+	}
+	return size
+}
+
+func limitChains(ctx context.Context, g *graph.InMemoryGraph, topics map[string]bool) error {
+	left := maxChainBytes
+	for topic := range topics {
+		chain, err := g.PrerequisiteChainContext(ctx, topic)
+		if err != nil {
+			return err
+		}
+		if left -= chainBytes(chain); left < 0 {
+			return &PromptBudgetError{}
+		}
+	}
+	return nil
 }
 
 // namePrerequisites completes the calls that list a prerequisite which none of

@@ -85,6 +85,10 @@ type PlanResponse struct {
 	Meta PipelineMeta `json:"_meta" validate:"required"`
 }
 
+// UsesModel reports whether a model wrote a part of the plan. Such a plan is never refused
+// for its size, because its calls would be lost.
+func (p PlanResponse) UsesModel() bool { return p.Meta.ItemsGenerated > 0 }
+
 // The values of ExplanationSource and ResourcesSource in a PlanItem.
 const (
 	SourceModel    = "model"

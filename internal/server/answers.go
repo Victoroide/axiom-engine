@@ -15,11 +15,22 @@ import (
 
 // limitAnswers refuses a large answer if its caller, or all callers together, have
 // too many of them open. An answer that all requests share does not count, and
-// neither does a new plan, because its model calls would be lost. A stored plan
-// that is sent again counts.
+// neither does a new plan with model calls, because they would be lost. A plan of
+// approved texts and a stored plan that is sent again count.
 func limitAnswers() fiber.Handler {
 	open := mcpserver.NewOpenAnswers()
+	// The stream writes its plan after the handler has returned.
+	room := func(c fiber.Ctx) func(int) (func(), bool) {
+		caller := strings.Clone(answerCaller(c))
+		return func(length int) (func(), bool) {
+			if length < mcpserver.LargeAnswerBytes {
+				return func() {}, true
+			}
+			return open.Admit(caller, length)
+		}
+	}
 	return func(c fiber.Ctx) error {
+		c.Locals(api.AnswerRoom{}, room)
 		if err := c.Next(); err != nil {
 			return err
 		}
@@ -52,7 +63,7 @@ func limitAnswers() fiber.Handler {
 
 func isNewPlan(c fiber.Ctx) bool {
 	route := requestRoute(c)
-	return route != nil && strings.HasPrefix(route.Name, mcpserver.ScopePlanGenerate+"/") && c.GetRespHeader("Idempotent-Replayed") == ""
+	return route != nil && strings.HasPrefix(route.Name, mcpserver.ScopePlanGenerate+"/") && c.GetRespHeader("Idempotent-Replayed") == "" && c.Locals(api.ApprovedPlan{}) == nil
 }
 
 // answerCaller names the verified caller, or else the address.

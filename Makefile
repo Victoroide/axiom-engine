@@ -65,9 +65,9 @@ cover: ## Run race tests and print total statement coverage
 	CGO_ENABLED=1 go test -race -count=1 -coverprofile=coverage.out -covermode=atomic $(or $(cover_$(PART)),$(error PART=$(PART) is not a part of the race tests))
 	go tool cover -func=coverage.out
 
-test-redis: ## Run the contract and tenant quota tests against a real Redis
+test-redis: ## Run the contract, tenant quota and stored plan tests against a real Redis
 	@test -n "$${AXIOM_TEST_REDIS_URL:-}" || { echo "set AXIOM_TEST_REDIS_URL to a disposable Redis server" >&2; exit 1; }
-	CGO_ENABLED=1 go test -tags=integration -race -count=1 ./test/contract
+	CGO_ENABLED=1 go test -tags=integration -race -count=1 -p 1 ./test/contract ./internal/idempotency
 
 test-e2e: ## Test the API documentation in Chrome or Chromium
 	CGO_ENABLED=0 go test -tags e2e -count=1 ./test/e2e/...

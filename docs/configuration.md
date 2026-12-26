@@ -52,7 +52,7 @@ The service reads its settings once at startup in `internal/config`. The AWS SDK
 | `AXIOM_TENANT_QUOTA_MAX` | `50` | `1` to `100000`. Default maximum protected actions per verified tenant within the tenant window. |
 | `AXIOM_TENANT_QUOTA_OVERRIDES` | `{}` | JSON object with up to 256 distinct tenant IDs and 64 KiB in total. Maps tenant IDs to integer maxima from `1` to `100000` for the configured issuer. |
 | `AXIOM_TENANT_QUOTA_WINDOW` | `1m` | Whole-second duration from `1s` to `1h`. Shared sliding-window duration for the default limit and all overrides. |
-| `IDEMPOTENCY_MAX_ENTRIES` | `10000` | Positive integer. Maximum plan responses retained in memory per process replica for replay. At capacity, expired entries are evicted before oldest entries. A running request does not count and is never evicted. |
+| `IDEMPOTENCY_MAX_ENTRIES` | `10000` | Positive integer. Maximum plan responses retained in memory per process replica for replay. At capacity, expired entries are evicted before oldest entries. The size of all stored plans has a [fixed limit](#rate-limit-replay-and-storage-settings) too. A running request does not count and is never evicted. |
 | `IDEMPOTENCY_TTL` | `24h` | Duration of `0s` or more. How long successful plan responses are kept for replay when an `Idempotency-Key` is supplied. `0s` disables plan replay and header handling. |
 | `RATE_LIMIT_MAX` | `50` | Positive integer. Maximum requests per client IP within `RATE_LIMIT_WINDOW`. See [Rate limits and Redis](#rate-limits-and-redis). |
 | `RATE_LIMIT_WINDOW` | `1m` | Whole-second duration of at least `1s`. Sliding window of the IP limit. See [Rate limits and Redis](#rate-limits-and-redis). |
@@ -60,9 +60,9 @@ The service reads its settings once at startup in `internal/config`. The AWS SDK
 
 The `IDEMPOTENCY_TTL` period starts when a response completes successfully. It does not time out a running reservation.
 
-Without Redis, the plans stored for an `Idempotency-Key` stay in the memory of the process. They are compressed there. At the default of `10000` plans with explanations of one sentence, they need up to about 20 MB for plans with one topic and 60 MB for plans with ten, and more with longer explanations. In a container with a small memory limit, lower `IDEMPOTENCY_MAX_ENTRIES` or set `REDIS_URL`. A retry whose plan is no longer stored calls the model again.
+Without Redis, the plans stored for an `Idempotency-Key` stay in the memory of the process. They are compressed there. At the default of `10000` plans with explanations of one sentence, they need up to about 20 MB for plans with one topic and 60 MB for plans with ten. They never need much more: all stored plans together have at most 48 MiB when compressed, and above that the oldest ones are dropped first, also if there are fewer than `IDEMPOTENCY_MAX_ENTRIES`. In a container with a small memory limit, lower `IDEMPOTENCY_MAX_ENTRIES` or set `REDIS_URL`. A retry whose plan is no longer stored is a new request: it can call the model again and get a different plan.
 
-With Redis, `IDEMPOTENCY_MAX_ENTRIES` does not apply. Every plan stays until `IDEMPOTENCY_TTL` ends and takes about 1.4 times the size of its response, so give Redis enough memory for the plans of that time, or lower `IDEMPOTENCY_TTL`.
+With Redis, `IDEMPOTENCY_MAX_ENTRIES` does not apply. A plan stays until `IDEMPOTENCY_TTL` ends and takes about 1.4 times the size of its response. All stored plans of all replicas together have at most 256 MiB, with 1 KiB for the keys of each one. That is enough for about 20,000 plans with ten topics and explanations of one sentence. Above that, the oldest ones are dropped first, and their keys are free again: a retry with such a key is a new request. Give Redis at least 512 MB, so that the plans, the rate limits and the quotas fit. Replicas of 0.16.0 and earlier do not count their plans toward this limit.
 
 #### Rate limits and Redis
 

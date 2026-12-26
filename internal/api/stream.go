@@ -89,6 +89,20 @@ func (h *Handler) handlePlanStream(c fiber.Ctx) error {
 		FailedTopics []string `json:"failed_topics"`
 		VARKProfile  string   `json:"vark_profile"`
 	}{req.FailedTopics, req.VARKProfile})
+	// The writer below ends before the client has read the plan, so the plan keeps its room
+	// until the response ends.
+	open, closed := context.WithCancel(context.Background())
+	admit := func(int) bool { return true }
+	if room, ok := c.Locals(AnswerRoom{}).(func(fiber.Ctx) func(int) (func(), bool)); ok {
+		caller := room(c)
+		admit = func(length int) bool {
+			release, ok := caller(length)
+			if ok {
+				context.AfterFunc(open, release)
+			}
+			return ok
+		}
+	}
 	done := make(chan bool, 1)
 	finished := make(chan struct{})
 	c.Locals(streamFinishedKey{}, (<-chan struct{})(finished))
@@ -145,7 +159,7 @@ func (h *Handler) handlePlanStream(c fiber.Ctx) error {
 		for {
 			select {
 			case event := <-events:
-				if err := writePlanEvent(w, event); err != nil {
+				if err := writePlanEvent(w, event, admit); err != nil {
 					disconnected = true
 					return
 				}
@@ -160,17 +174,19 @@ func (h *Handler) handlePlanStream(c fiber.Ctx) error {
 			}
 		}
 	})
-	return c.SendStream(&planStreamReader{ReadCloser: stream, cancel: cancel})
+	return c.SendStream(&planStreamReader{ReadCloser: stream, cancel: cancel, closed: closed})
 }
 
 type planStreamReader struct {
 	io.ReadCloser
 	cancel context.CancelFunc
+	closed context.CancelFunc
 }
 
 // Close cancels generation when the response stops consuming the stream.
 func (r *planStreamReader) Close() error {
 	r.cancel()
+	r.closed()
 	return r.ReadCloser.Close()
 }
 
@@ -181,10 +197,18 @@ func writeKeepalive(w *bufio.Writer) error {
 	return w.Flush()
 }
 
-func writePlanEvent(w *bufio.Writer, event planEvent) error {
+// writePlanEvent keeps a plan without a model call within the limit for large answers.
+func writePlanEvent(w *bufio.Writer, event planEvent, admit func(length int) bool) error {
 	payload, err := json.Marshal(event.payload)
 	if err != nil {
 		return err
+	}
+	if plan, ok := event.payload.(domain.PlanResponse); ok && !plan.UsesModel() && !admit(len(payload)) {
+		failure := service.ClassifyError(&service.UnavailableError{RetryAfter: time.Second, Err: service.ErrTooManyLargeAnswers}, false)
+		event.name = "error"
+		if payload, err = json.Marshal(domain.PlanStreamError{ErrorResponse: failure.Response, Status: failure.Status}); err != nil {
+			return err
+		}
 	}
 	if _, err := fmt.Fprintf(w, "event: %s\ndata: %s\n\n", event.name, payload); err != nil {
 		return err

@@ -113,6 +113,9 @@ func (h *Handler) handleAdaptivePlan(c fiber.Ctx) error {
 		return h.writePipelineError(c, ctx, err)
 	}
 	telemetry.CaptureJSON(ctx, "output.value", plan.Items)
+	if !plan.UsesModel() {
+		c.Locals(ApprovedPlan{}, true)
+	}
 	return c.JSON(plan)
 }
 
