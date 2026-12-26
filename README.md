@@ -281,6 +281,7 @@ The service reads environment variables. The table lists the most important ones
 | `BEDROCK_REQUIRE_EXPLICIT_REGION` | `false` | Requires a valid `AWS_REGION` at HTTP and MCP startup when using Bedrock. |
 | `GRAPH_FILE` | `""` (unset) | Path to a custom curriculum JSON file. Unset uses the embedded seed graph. |
 | `GRAPH_RELOAD_ENABLED` | `false` | Enables `SIGHUP` reloads of a local `GRAPH_FILE` on Linux or macOS. |
+| `HTTP_BIND_ADDR` | `""` (unset) | IP address without a port on which the HTTP API listens, for example `127.0.0.1`. Unset or empty listens on every address. |
 | `HTTP_LISTENER` | `fiber` | `net-http` propagates HTTP/1 disconnects and HTTP/2 stream resets to reasoning and graph reads. |
 | `IDEMPOTENCY_TTL` | `24h` | How long idempotent study plan replay responses are kept. `0s` disables replay. |
 | `LANGSMITH_TRACING` | `false` | `true` exports model traces to LangSmith and requires `LANGSMITH_API_KEY`. |

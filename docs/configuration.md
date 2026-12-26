@@ -12,6 +12,7 @@ The service reads its settings once at startup in `internal/config`. The AWS SDK
 | Variable | Default | Meaning and bounds |
 |---|---|---|
 | `CORS_ALLOWED_ORIGINS` | `""` (unset) | `*` alone, or comma-separated `http://` or `https://` URLs without path, query or fragment. Unset or empty disables the CORS middleware. See the notes below. |
+| `HTTP_BIND_ADDR` | `""` (unset) | One IPv4 or IPv6 address without a port, such as `127.0.0.1`, `::1` or `10.0.0.5`. The HTTP API listens on that address and `PORT` only. Unset, empty or `::` listens on every address, and `0.0.0.0` on every IPv4 address. A name, a zone (`fe80::1%en0`), brackets, a port, a multicast address or white space stops the start. See [Address of the HTTP API](deployment.md#address-of-the-http-api). |
 | `HTTP_LISTENER` | `fiber` | `fiber` or `net-http`. An unset or empty value uses Fiber. See [HTTP Listener](#http-listener). |
 | `LOG_LEVEL` | `info` | `debug`, `info`, `warn` or `error`, case-insensitive. Minimum level of the structured JSON log on standard output, or on standard error with `axiom-server mcp`. Diagnosing a failed plan and rotating a shared token need `warn` or lower: `planner.failed` and `auth.previous_token_used` are `WARN` records, so at `error` they are never written. |
 | `METRICS_ENABLED` | `false` | `true` serves Prometheus metrics at `GET /metrics`. `false` returns HTTP 404 there and allocates no collectors. See the notes below. |
@@ -577,7 +578,7 @@ When started with `axiom-server mcp`, the server runs in Model Context Protocol 
 In MCP mode, runtime settings are loaded via `internal/config/mcp.go`:
 - **Shared configuration**: `GRAPH_FILE`, `GRAPH_RELOAD_ENABLED`, `LOG_LEVEL`, `REQUEST_TIMEOUT`, `LLM_TIMEOUT`, `LLM_QUEUE_TIMEOUT`, `LLM_MAX_CONCURRENCY`, `LLM_MAX_CONTEXT_EDGES`, `LLM_MAX_OUTPUT_TOKENS`, `LLM_MAX_PREREQUISITES`, `LLM_MAX_TOPIC_INPUT_BYTES`, `LLM_MAX_REQUEST_INPUT_BYTES`, `LLM_MAX_RETRIES_PER_PLAN`, `LLM_OLLAMA_CONTEXT_TOKENS`, `LLM_REASONING_EFFORT`, `MAX_FAILED_TOPICS`, `MAX_MASTERED_TOPICS`, `PRESERVE_DISPLAY_JOINS`, `RESOURCE_LINK_CHECK`, `RESOURCE_LINK_TIMEOUT`, and `RESOURCE_LINK_APPROVED_ONLY` retain their standard default values and bounds.
 - **Shutdown timeout**: `SHUTDOWN_TIMEOUT` also bounds MCP shutdown, with the same default. It must be a positive Go duration; the `11s` minimum of HTTP mode is not enforced, because there is no HTTP listener. See [Shutdown Lifecycle](mcp.md#shutdown-lifecycle).
-- **HTTP-only settings**: MCP ignores them even when their values would fail HTTP startup validation. These include [HTTP authentication settings](#verified-http-authentication), [tenant quota settings](#shared-tenant-quotas), `HTTP_LISTENER`, `REDIS_URL`, `IDEMPOTENCY_TTL`, `IDEMPOTENCY_MAX_ENTRIES`, `PORT`, `CORS_ALLOWED_ORIGINS`, `TRUSTED_PROXIES`, `RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW`, `METRICS_ENABLED`, `SWAGGER_ENABLED`, and `SHUTDOWN_DRAIN_DELAY`.
+- **HTTP-only settings**: MCP ignores them even when their values would fail HTTP startup validation. These include [HTTP authentication settings](#verified-http-authentication), [tenant quota settings](#shared-tenant-quotas), `HTTP_LISTENER`, `HTTP_BIND_ADDR`, `REDIS_URL`, `IDEMPOTENCY_TTL`, `IDEMPOTENCY_MAX_ENTRIES`, `PORT`, `CORS_ALLOWED_ORIGINS`, `TRUSTED_PROXIES`, `RATE_LIMIT_MAX`, `RATE_LIMIT_WINDOW`, `METRICS_ENABLED`, `SWAGGER_ENABLED`, and `SHUTDOWN_DRAIN_DELAY`.
 - **Provider selection**: `LLM_PROVIDER`, `LLM_MODEL`, `LLM_BASE_URL` and provider API keys have the same validation and defaults as HTTP; the selected client registry is shared by all plan tools.
 - **Validation**. Bedrock uses the same explicit region setting and AWS retry validation as HTTP.
 - **Tracing**: `TRACING_ENABLED` and standard `OTEL_*` settings apply to MCP tool-call spans. See [Tool Tracing](mcp.md#tool-tracing).
@@ -588,7 +589,7 @@ In MCP mode, runtime settings are loaded via `internal/config/mcp.go`:
 `axiom-server mcp-http` serves the MCP tools over HTTPS. It loads every HTTP setting that applies to verified callers, quotas and reasoning, plus the settings below. [Remote endpoint](mcp.md#remote-endpoint)
 
 - Other commands ignore these settings, even when their values would fail `mcp-http` startup.
-- `mcp-http` validates `PORT`, `HTTP_LISTENER`, `CORS_ALLOWED_ORIGINS`, `SWAGGER_ENABLED`, `IDEMPOTENCY_TTL`, `IDEMPOTENCY_MAX_ENTRIES` and `SHUTDOWN_DRAIN_DELAY` but does not use them. `MCP_BIND_ADDR` sets its address and port.
+- `mcp-http` ignores `HTTP_BIND_ADDR`, and it validates `PORT`, `HTTP_LISTENER`, `CORS_ALLOWED_ORIGINS`, `SWAGGER_ENABLED`, `IDEMPOTENCY_TTL`, `IDEMPOTENCY_MAX_ENTRIES` and `SHUTDOWN_DRAIN_DELAY` but does not use them. `MCP_BIND_ADDR` sets its address and port.
 - `METRICS_ENABLED=true` has no effect on `mcp-http` until `MCP_METRICS_ADDR` is set. The command then starts without metrics and logs `mcp.metrics_off`.
 - The command fails before it binds if a setting is missing or invalid. Errors for the MCP settings below omit their values.
 

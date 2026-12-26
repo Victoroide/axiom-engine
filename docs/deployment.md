@@ -67,7 +67,7 @@ Compose reads configuration from an optional `.env` file in the repository root:
 - Shared mode: set `AXIOM_INTERNAL_TOKEN` in `.env`.
 - Verified mode: set the [issuer, API audience and key set URL](#verified-access-tokens).
 
-The service runs with `read_only: true`, `cap_drop: [ALL]` and `security_opt: [no-new-privileges:true]`, with no writable mount, and binds port 8080 to loopback only (`127.0.0.1:8080:8080`). Compose fixes container port 8080 and ignores `PORT` in `.env`; to publish another host port instead of 8080, for example 9090, write this into `docker-compose.override.yml` (Compose 2.24.4 or later):
+The service runs with `read_only: true`, `cap_drop: [ALL]` and `security_opt: [no-new-privileges:true]`, with no writable mount, and binds port 8080 to loopback only (`127.0.0.1:8080:8080`). Compose fixes container port 8080 and ignores `PORT` and `HTTP_BIND_ADDR` in `.env`; to publish another host port instead of 8080, for example 9090, write this into `docker-compose.override.yml` (Compose 2.24.4 or later):
 
 ```yaml
 services:
@@ -431,12 +431,14 @@ sudo systemctl enable --now axiom-engine
 curl --retry 5 --retry-connrefused http://127.0.0.1:8080/livez
 ```
 
-- **Network:** the service listens on `PORT` on every address of the host, without TLS, and every request carries the token. Put a reverse proxy with TLS in front of it, and close the port to other hosts in the firewall.
+- **Network:** without `HTTP_BIND_ADDR`, the service listens on `PORT` on every address of the host. It has no TLS, and every request carries the token, so put a reverse proxy with TLS in front of it and list the proxy in `TRUSTED_PROXIES`. Then set the [address](#address-of-the-http-api) in `/etc/axiom/axiom.env`:
+  - Proxy on the same host: `HTTP_BIND_ADDR=127.0.0.1`. Other hosts cannot reach the port.
+  - Proxy on another host: the address of a private interface, such as `HTTP_BIND_ADDR=10.0.0.5`. Let only the proxy reach the port in the firewall. The token crosses this network without TLS, so it must be one that you trust.
 - **Stop time:** after a stop request, systemd ends the process with `SIGKILL` once `TimeoutStopSec` has passed. Keep it at or above `SHUTDOWN_DRAIN_DELAY + SHUTDOWN_TIMEOUT + 5` seconds, as in [Graceful shutdown](#graceful-shutdown). The 65 seconds fit the defaults, so raise it together with either setting or with `REQUEST_TIMEOUT`, which raises the default of `SHUTDOWN_TIMEOUT`.
 - **Crash:** `Restart=on-failure` starts the service again after 2 seconds when the process is killed or exits with an error. It does not after `systemctl stop` or a clean exit.
 - **Reload:** without `GRAPH_RELOAD_ENABLED=true`, `SIGHUP` stops the service, so the unit has no `ExecReload`. With it, add `ExecReload=/bin/kill -HUP $MAINPID` under `[Service]` and run `sudo systemctl daemon-reload`. `sudo systemctl reload axiom-engine` then publishes the changed `GRAPH_FILE` and writes `graph.reload` to the journal (see [Curriculum rollout](operations.md#curriculum-rollout)).
 - **Restrictions:** the unit ran with all of them, answering `/livez`, `/readyz` and a study order request. A plan that calls a model provider was not tried under them, so check each restriction that you add with your provider.
-- **Checks and logs:** use `curl` on `/livez` as the probe, because `healthcheck` needs the settings of the service. `journalctl -u axiom-engine` shows the [log records](#log-format).
+- **Checks and logs:** use `curl` on `/livez` at the address in `HTTP_BIND_ADDR` (`127.0.0.1` when it is unset) as the probe, because `healthcheck` needs the settings of the service. `journalctl -u axiom-engine` shows the [log records](#log-format).
 - **New version:** stop the service and move `/opt/axiom-engine` aside before you copy the new directory there. `cp -r` into an existing directory puts the new one inside it, and the service keeps running the old version.
 
 ## Upgrade
@@ -624,11 +626,21 @@ curl http://127.0.0.1:8080/readyz
 
 Both probes check local process state only. They call no upstream dependency, bypass rate limiting and do not evaluate authorization headers. For full endpoint details, see [API reference](api.md).
 
-The CLI subcommand `axiom-server healthcheck` queries `http://127.0.0.1:<PORT>/livez` with a 3-second timeout. It reads and checks the same settings as the server first, so a missing token or another `PORT` than the server's makes it fail too. It exits with code 0 on status 200, and with code 1 if the request fails or returns another status. The Docker image uses this command for container health checks, so the container stays healthy while draining.
+The CLI subcommand `axiom-server healthcheck` queries `http://<address>:<PORT>/livez`, where `<address>` is `HTTP_BIND_ADDR`, or `127.0.0.1` when that is unset, `0.0.0.0` or `::`, with a 3-second timeout. It reads and checks the same settings as the server first, so a missing token or another `PORT` than the server's makes it fail too. It exits with code 0 on status 200, and with code 1 if the request fails or returns another status. The Docker image uses this command for container health checks, so the container stays healthy while draining.
 
 In Kubernetes, point `livenessProbe` at `/livez` and `readinessProbe` at `/readyz`. Set `SHUTDOWN_DRAIN_DELAY` (see [configuration](configuration.md)) so ingress controllers and endpoint slices can propagate pod removal before the listener closes.
 
 If the platform needs an additional pre-stop delay, use native `preStop.sleep`. Do not use an exec hook, because the distroless image contains no shell or `sleep` binary.
+
+### Address of the HTTP API
+
+Unset or empty, `HTTP_BIND_ADDR` lets the HTTP API listen on every address of the host. With an address, it listens there only. The [settings table](configuration.md#server-settings) lists the allowed forms.
+
+- `server.listening` in the log names the address and port that are open.
+- An address that the host does not have stops the start with `bind: cannot assign requested address`.
+- `mcp-http` has its own setting, `MCP_BIND_ADDR`, and `mcp` opens no port.
+
+Leave the setting empty in the container image. Compose does so itself and ignores the value in `.env`. Docker decides who reaches the port: `-p 127.0.0.1:8080:8080` publishes it on loopback only. With `HTTP_BIND_ADDR=127.0.0.1` inside the container, the published port does not answer, although the health check passes and Docker shows the container as `healthy`.
 
 ### Graceful shutdown
 
