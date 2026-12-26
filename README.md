@@ -69,7 +69,7 @@ To verify the image first, use the two checks in [Verifying images](docs/deploym
 
 ### Release Archives
 
-Each GitHub release attaches archives for `linux/amd64`, `linux/arm64` and `darwin/arm64`. An archive contains the program `axiom-server`, `LICENSE`, `THIRD_PARTY_LICENSES` and `README.md`. The script `axiom-server-launch` starts the same program. It is there for configurations of releases up to 0.14.0, and a later release leaves it out.
+Each GitHub release attaches archives for `linux/amd64`, `linux/arm64` and `darwin/arm64`. An archive contains the program `axiom-server`, `LICENSE`, `THIRD_PARTY_LICENSES` and `README.md`. The script `axiom-server-launch` starts the same program. It is there for configurations of releases up to 0.14.0, and a later release leaves it out. There is no archive for Windows or for a Mac with an Intel processor: use the [container image](#container-image) there.
 
 The Linux programs need no C library, so they also run on Alpine and on older distributions. The macOS program needs macOS 13 or later, as the Go release of this project does.
 
@@ -86,6 +86,8 @@ Configure your [model provider](docs/configuration.md#model-provider-settings) a
 ```sh
 ./axiom-server
 ```
+
+The server listens on port 8080 on every address of the computer, without TLS. If other computers can reach it, read [Run an archive as a service](docs/deployment.md#run-an-archive-as-a-service) first. `./axiom-server check-model` shows with [one model call](docs/configuration.md#model-provider-settings) whether your model fits.
 
 ### Building from Source
 
@@ -211,7 +213,7 @@ The shortest way is the published image. Only the plan routes call a model provi
 
 4. [Which request to use](#which-request-to-use) lists the other requests. They work without a model account for every curriculum.
 
-5. To stop the service and free the port, run `docker rm -f axiom-engine`. For plans, start it again with each setting of your [model provider](docs/configuration.md#model-provider-settings) as `-e`.
+5. To stop the service and free the port, run `docker rm -f axiom-engine`. For plans, start it again with `--stop-timeout 65`, so that a stop does not cut running plans, and with each setting of your [model provider](docs/configuration.md#model-provider-settings) as `-e`.
 
 To run it from the source instead, follow the steps below. Without a model account, set only `AXIOM_INTERNAL_TOKEN` and leave out the provider credentials.
 
@@ -492,7 +494,7 @@ curl -i "http://localhost:8080/api/v1/topics/Polymorphism/path" \
   -H "X-Internal-Token: $AXIOM_INTERNAL_TOKEN"
 ```
 
-Write a space in a topic name as `%20`, here and in `topics=` of the cognitive graph: `/api/v1/topics/Siglo%20de%20Oro/path`.
+Write a space in a topic name as `%20`, here and in `topics=` of the cognitive graph: `/api/v1/topics/Merge%20Sort/path`.
 
 ### Model Context Protocol (MCP) Stdio Server
 

@@ -41,7 +41,7 @@ Then start the container. `-p 127.0.0.1:8080:8080` publishes the port on loopbac
 ```sh
 docker run -d \
   --name axiom-engine \
-  --stop-timeout 30 \
+  --stop-timeout 65 \
   --read-only \
   --cap-drop ALL \
   --security-opt no-new-privileges:true \
@@ -104,6 +104,8 @@ export LLM_MODEL=mistral:v0.3
 export AXIOM_INTERNAL_TOKEN="$(openssl rand -hex 32)"
 make run
 ```
+
+To see whether a model fits, run `make build` and then `bin/axiom-server check-model` with the same settings. It makes [one model call](configuration.md#model-provider-settings).
 
 The default curriculum budget for `mistral:v0.3` fits a 4,096-token context. When provisioning a different context, set `LLM_OLLAMA_CONTEXT_TOKENS` to match it. Confirm the loaded context with `ollama ps`. The service asks Ollama for answers without reasoning, which needs version 0.12.4 or later; `LLM_REASONING_EFFORT=default` [leaves it to the model](configuration.md#reasoning-effort). [Ollama context settings](https://docs.ollama.com/context-length) · [Curriculum prompt budget](configuration.md#curriculum-prompt-budget)
 
@@ -228,7 +230,7 @@ These steps use [Docker Compose](#docker-compose) with a token in `.env`.
 
    To choose the texts and links that learners get, add [approved explanations](knowledge-graph.md#approved-explanations) and [approved links](knowledge-graph.md#approved-links) to the file. With `RESOURCE_LINK_APPROVED_ONLY=true` in `.env`, plans have no other links in `resources`.
 
-3. Set your [model provider](configuration.md#model-provider-settings) in `.env`. You can leave it out if every topic has an approved explanation: `topics_without` under `approved_explanations` in the output of `validate-graph` is then empty. The default limits leave room for a model that reasons before it answers. If you raise `REQUEST_TIMEOUT`, raise `stop_grace_period` as in [Planner and request limit settings](configuration.md#planner-and-request-limit-settings). Write it into `docker-compose.override.yml`, because an edited `docker-compose.yml` can stop the checkout of a later version.
+3. Set your [model provider](configuration.md#model-provider-settings) in `.env`. You can leave it out if every topic has an approved explanation: `topics_without` under `approved_explanations` in the output of `validate-graph` is then empty. The default limits leave room for a model that reasons before it answers. `docker compose run --rm axiom-engine check-model` then makes [one model call](configuration.md#model-provider-settings) and prints `"outcome":"ok"` if the model fits your curriculum. If you raise `REQUEST_TIMEOUT`, raise `stop_grace_period` as in [Planner and request limit settings](configuration.md#planner-and-request-limit-settings). Write it into `docker-compose.override.yml`, because an edited `docker-compose.yml` can stop the checkout of a later version.
 
 4. Compare the load with what one process manages: about `LLM_MAX_CONCURRENCY` × 60 / (seconds per call × failed topics per plan) plans a minute. With the default of 16, 3 topics and calls of 20 seconds, that is 16 plans.
    - When a class asks at the same moment, topics that wait longer than `LLM_QUEUE_TIMEOUT` fail. Of 30 plans with one topic and calls of 5 seconds, 14 get HTTP 503.
@@ -429,6 +431,7 @@ sudo systemctl enable --now axiom-engine
 curl --retry 5 --retry-connrefused http://127.0.0.1:8080/livez
 ```
 
+- **Network:** the service listens on `PORT` on every address of the host, without TLS, and every request carries the token. Put a reverse proxy with TLS in front of it, and close the port to other hosts in the firewall.
 - **Stop time:** after a stop request, systemd ends the process with `SIGKILL` once `TimeoutStopSec` has passed. Keep it at or above `SHUTDOWN_DRAIN_DELAY + SHUTDOWN_TIMEOUT + 5` seconds, as in [Graceful shutdown](#graceful-shutdown). The 65 seconds fit the defaults, so raise it together with either setting or with `REQUEST_TIMEOUT`, which raises the default of `SHUTDOWN_TIMEOUT`.
 - **Crash:** `Restart=on-failure` starts the service again after 2 seconds when the process is killed or exits with an error. It does not after `systemctl stop` or a clean exit.
 - **Reload:** without `GRAPH_RELOAD_ENABLED=true`, `SIGHUP` stops the service, so the unit has no `ExecReload`. With it, add `ExecReload=/bin/kill -HUP $MAINPID` under `[Service]` and run `sudo systemctl daemon-reload`. `sudo systemctl reload axiom-engine` then publishes the changed `GRAPH_FILE` and writes `graph.reload` to the journal (see [Curriculum rollout](operations.md#curriculum-rollout)).
@@ -453,9 +456,9 @@ curl --retry 5 --retry-connrefused http://127.0.0.1:8080/livez
    - `mcp-http`: change `MCP_BIND_ADDR` and `MCP_METRICS_ADDR` instead. In Docker, change `--ip` and the host port in `-p` too.
    - `axiom-server mcp`: it has no port. Change the paths or the image in the [client configuration](mcp.md#client-configuration), restart the client, and skip the next two steps.
 
-5. A refused setting ends the start with exit code 1, and `server.failed` names it. Otherwise [`/readyz`](#probes) answers 200 `{"status":"ok"}` on the new port. Pick a port that no program uses: on macOS, a program that listens only on 127.0.0.1 does not stop the start, and a request to that port can reach it instead. `mcp-http` has no `/readyz`: request its metadata under the public host name, for example with `curl --connect-to mcp.example:443:192.0.2.10:8444 https://mcp.example/.well-known/oauth-protected-resource/mcp`. Startup does not call the model provider, so send one plan request to find a wrong key.
+5. A refused setting ends the start with exit code 1, and `server.failed` names it. Otherwise [`/readyz`](#probes) answers 200 `{"status":"ok"}` on the new port. Pick a port that no program uses: on macOS, a program that listens only on IPv4, such as on 127.0.0.1 or 0.0.0.0, does not stop the start, and a request to that port can reach it instead. `mcp-http` has no `/readyz`: request its metadata under the public host name, for example with `curl --connect-to mcp.example:443:192.0.2.10:8444 https://mcp.example/.well-known/oauth-protected-resource/mcp`. Startup does not call the model provider: to find a wrong key or model, run `check-model` of the new version with the same settings, which makes [one model call](configuration.md#model-provider-settings).
 
-6. Stop the trial, then the old version, and start the new one on the usual port. With Compose, `docker compose up -d` does the last two. Requests fail between the stop and the start. Stop a container with `docker stop`, not `docker rm -f`, so that running plans can finish. Keep the old archive or image.
+6. Stop the trial, then the old version, and start the new one on the usual port. With Compose, `docker compose up -d` does the last two. Requests fail between the stop and the start. Stop a container with `docker stop -t 65`, not `docker rm -f`, so that running plans can finish, also in a container that was started with a shorter stop time. Keep the old archive or image.
 
 To go back, stop the new version and start the old one. Before that, with `REDIS_URL` read the warning in [Upgrade and rollback](#upgrade-and-rollback), and if the curriculum has [approved links](knowledge-graph.md#approved-links), put back the file without them: a version before 0.9.0 does not start with such a file. Versions up to 0.11.0 do not start with [approved explanations](knowledge-graph.md#approved-explanations) either (see [Curriculum rollout](operations.md#curriculum-rollout)). With Compose, check out the old tag and run `docker compose up -d --build`. The old version ignores settings that it does not know. Start an archive up to 0.14.0 with `axiom-server-launch`.
 
@@ -497,7 +500,7 @@ The JSON logger is configured before the service validates its configuration. It
 {"time":"2026-11-02T22:40:57.539156-04:00","level":"ERROR","msg":"server.failed","error":"PORT must be an integer between 1 and 65535"}
 ```
 
-When the service starts successfully, it emits `server.started` and `server.listening`, in that order, before it serves requests (subject to `LOG_LEVEL`). With curriculum reload enabled, a `graph.reload` record reports the initial revision before these records.
+When the service starts successfully, it emits `server.started` and `server.listening`, in that order, before it serves requests (subject to `LOG_LEVEL`). With curriculum reload enabled, a `graph.reload` record reports the initial revision before these records. `server.started` alone does not mean success: the service checks Redis and opens its port after it. If one of them fails, `server.failed` follows instead of `server.listening`.
 
 1. `server.started`: reports operational settings and graph metadata while omitting sensitive tokens and secret material. The last two bullets name the fields that the MCP commands ignore and leave out. Fields include:
    - `version`: version of this build, such as `v0.15.0`. A build from an untagged commit shows the commit in it, and a build without version data, such as the image that Docker Compose builds from the source, shows `dev`. An image build takes the version from its build argument `VERSION`. `axiom-server version` prints the same value, and MCP clients see it as the server version. Every command that writes the record has it.
@@ -695,7 +698,7 @@ Run `axiom-server mcp-http` as its own process or container to serve the MCP too
 3. Issue a certificate for the public host and mount the certificate and key. Set `MCP_TLS_CERT_FILE`, `MCP_TLS_KEY_FILE` and `MCP_PUBLIC_URL`. The service must trust the certificate of the key set URL too. [A private authority](mcp.md#connect-an-assistant-over-https) needs `SSL_CERT_FILE`.
 4. Bind a concrete address with `MCP_BIND_ADDR`. Wildcard addresses are rejected. A load balancer or reverse proxy must connect to the TLS listener, send the public host in `Host` and add no unlisted `Origin`. Behind a proxy, list it in `TRUSTED_PROXIES`. Otherwise the service sees only the address of the proxy, and all callers share one IP budget.
 5. Add every browser origin that may call the endpoint to `MCP_ALLOWED_ORIGINS`. Without it only the endpoint's own origin and native clients without an `Origin` header are allowed.
-6. Start the command. It checks Redis and every setting before it binds. Probe readiness with `GET /.well-known/oauth-protected-resource/mcp` over TLS, which needs no credential and does not use Redis. The image's built-in health check probes the HTTP API port, so start this command with `--no-healthcheck`.
+6. Start the command. It checks Redis and every setting before it binds. Probe readiness with `GET /.well-known/oauth-protected-resource/mcp` over TLS, which needs no credential and does not use Redis. The image's built-in health check probes the HTTP API port, so start its container with `docker run --no-healthcheck`.
 
 Replicas serve the same public URL and share quota through Redis. The key set rotation steps for verified access tokens apply unchanged. Restart the command to rotate the certificate.
 
