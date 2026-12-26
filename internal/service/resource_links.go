@@ -21,7 +21,7 @@ import (
 const resourceLinkConcurrency = 8
 
 // resourceLinkReserve is the end of the request time that link checks leave
-// free. The finished plan still has to be validated and encoded before the
+// free. The plan still has to get its approved texts and to be encoded before the
 // request deadline. Both take a few milliseconds, so half a second is enough on
 // a busy host too and costs the checks little of their time.
 const resourceLinkReserve = 500 * time.Millisecond
@@ -271,14 +271,29 @@ func resourceLinkContextErr(ctx context.Context) error {
 	return nil
 }
 
+// limitLinks removes the links after the first limit ones and returns how many it removed.
+func limitLinks(items []domain.PlanItem, limit int) int {
+	removed := 0
+	for i := range items {
+		links := items[i].Resources
+		kept := min(len(links), limit)
+		limit -= kept
+		removed += len(links) - kept
+		items[i].Resources = links[:kept]
+	}
+	return removed
+}
+
+// filterResources requests each address of the items once and keeps the links that answer.
 func (c *ResourceLinkChecker) filterResources(ctx context.Context, items []domain.PlanItem) ([]domain.PlanItem, int) {
 	indexes := make(map[string]int)
 	var urls []string
 	for _, item := range items {
 		for _, resource := range item.Resources {
-			if _, exists := indexes[resource.URL]; !exists {
-				indexes[resource.URL] = len(urls)
-				urls = append(urls, resource.URL)
+			address := requestedAddress(resource.URL)
+			if _, exists := indexes[address]; !exists {
+				indexes[address] = len(urls)
+				urls = append(urls, address)
 			}
 		}
 	}
@@ -327,7 +342,7 @@ func (c *ResourceLinkChecker) filterResources(ctx context.Context, items []domai
 	for i, item := range items {
 		kept := make([]domain.Resource, 0, len(item.Resources))
 		for _, resource := range item.Resources {
-			if passed[indexes[resource.URL]] {
+			if passed[indexes[requestedAddress(resource.URL)]] {
 				kept = append(kept, resource)
 			} else {
 				dropped++
@@ -337,4 +352,10 @@ func (c *ResourceLinkChecker) filterResources(ctx context.Context, items []domai
 		out[i] = item
 	}
 	return out, dropped
+}
+
+// requestedAddress returns a URL without its fragment, which no request contains.
+func requestedAddress(rawURL string) string {
+	address, _, _ := strings.Cut(rawURL, "#")
+	return address
 }

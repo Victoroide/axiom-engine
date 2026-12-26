@@ -222,13 +222,6 @@ func (p *PreparedPlan) Generate(ctx context.Context, options ...PlanOption) (dom
 	if resourcesDropped > 0 {
 		s.logger.WarnContext(ctx, "stage.output", "request_id", requestIDFromContext(ctx), "resources_dropped", resourcesDropped)
 	}
-	unreachable := 0
-	if s.resourceLinks != nil {
-		merged, unreachable = s.resourceLinks.filterResources(ctx, merged)
-		if err := resourceLinkContextErr(ctx); err != nil {
-			return domain.PlanResponse{}, err
-		}
-	}
 	validated, dropped := validateAgainstGraph(merged, p.snapshot.Graph(), req.FailedTopics, req.MasteredTopics)
 	s.metrics.ObserveDroppedItems(duplicates, dropped)
 	if dropped > 0 {
@@ -239,6 +232,16 @@ func (p *PreparedPlan) Generate(ctx context.Context, options ...PlanOption) (dom
 		s.logger.WarnContext(ctx, "stage.validation", "request_id", requestIDFromContext(ctx), "topic", missing)
 		telemetry.Fail(outputSpan, "invalid_output")
 		return domain.PlanResponse{}, &TopicError{Topic: missing, cause: ErrInvalidOutput}
+	}
+	// Only now, so that no request goes to a link that the caller does not get.
+	unreachable := 0
+	if s.resourceLinks != nil {
+		tooMany := limitLinks(validated, s.maxCheckedLinks())
+		validated, unreachable = s.resourceLinks.filterResources(ctx, validated)
+		unreachable += tooMany
+		if err := resourceLinkContextErr(ctx); err != nil {
+			return domain.PlanResponse{}, err
+		}
 	}
 	addApprovedLinks(validated, p.snapshot.Graph(), req.VARKProfile)
 	prerequisitesMissing := countMissingPrerequisites(validated, p.topics)
@@ -462,6 +465,15 @@ func failureDetail(err error) (reason, exception string, status int) {
 		status = upstream.Status
 	}
 	return upstream.Reason, upstream.Exception, status
+}
+
+// maxCheckedLinks is the number of links in the largest plan, if every item that its
+// calls ask for has all its links. Models also write items that nobody asked for, so a
+// lower LLM_MAX_PREREQUISITES than the default does not lower it.
+func (s *ReasoningService) maxCheckedLinks() int {
+	const largest = 1 << 20 // Both settings accept any number, and the product must not overflow.
+	prerequisites := max(s.promptBudget.MaxPrerequisites, config.DefaultPromptBudget().MaxPrerequisites)
+	return min(s.maxFailedTopics, largest) * (min(prerequisites, largest) + 1) * domain.MaxItemResources
 }
 
 func countTotalItems(plans [][]domain.PlanItem) int {

@@ -181,7 +181,8 @@ type PipelineMeta struct {
 	// the model and have no study item in the plan.
 	PrerequisitesMissing int `json:"prerequisites_missing,omitempty" example:"1"`
 
-	// ResourcesUnreachable counts sanitized resources of the LLM removed by HTTP link checks.
+	// ResourcesUnreachable counts the links of the model that the link check removed from
+	// the items of the plan, including those above the limit for one plan.
 	ResourcesUnreachable int `json:"resources_unreachable,omitempty" example:"1"`
 
 	// LLMLatencyMs is the wall-clock time (milliseconds) spent waiting

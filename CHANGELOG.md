@@ -10,6 +10,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 - Over HTTP/1.1, the service checks the token before it reads a body that is longer than 4 KiB or chunked, as it already does over HTTP/2. A caller without a valid token gets the answer sooner, and the connection is closed. A chunked body over 64 KiB then gets 401 instead of 413; a `Content-Length` over 64 KiB still gets 413. See [Responses written by the application](docs/configuration.md#responses-written-by-the-application).
 - `mcp-http` answers a request that it refuses before the body, for example with 401, at once over HTTP/1.1 and then closes the connection. Until now it waited for the rest of the body. See [Limits](docs/mcp.md#limits).
+- With `RESOURCE_LINK_CHECK=true`, only the links of items in the plan are checked. Before, the service also requested links of items that it dropped afterwards, such as topics that are not in the curriculum. `_meta.resources_unreachable` counts only links of items in the plan, too.
+- With `RESOURCE_LINK_CHECK=true`, links that differ only after `#` are requested once, and one plan has at most 390 checked links with the default settings. See [Resource link checks](docs/architecture.md#resource-link-checks).
 
 ## [0.16.1] - 2026-12-26
 
