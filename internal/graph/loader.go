@@ -114,6 +114,12 @@ func decode(r io.Reader, checkCanceled func() error) (*InMemoryGraph, error) {
 		if keysErr != nil {
 			return nil, fmt.Errorf("tuple %d at line %d %w", i, lineAt(read.Bytes(), start), keysErr)
 		}
+		if wrong, ok := errors.AsType[*json.UnmarshalTypeError](err); ok {
+			if wrong.Field == "" {
+				return nil, fmt.Errorf("tuple %d at line %d must be an object", i, lineAt(read.Bytes(), start))
+			}
+			return nil, fmt.Errorf("tuple %d at line %d has a wrong type at /%s", i, lineAt(read.Bytes(), start), wrong.Field)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("decode graph tuple %d at line %d: %w", i, lineAt(read.Bytes(), start), stableJSONError(err, &read, input))
 		}

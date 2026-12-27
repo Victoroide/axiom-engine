@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- A tuple written as a list, or a number as the name of a topic, gives an error in plain words: `must be an object` or `has a wrong type at /subject`.
+
 ## [0.18.3] - 2026-12-27
 
 ### Fixed
