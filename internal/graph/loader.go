@@ -298,15 +298,15 @@ func mistakeAt(read []byte) (position int, reason string, ends bool) {
 		position = int(syntactic.ByteOffset)
 	}
 	next, _ := utf8.DecodeRune(read[position:])
-	// The start of a text, or of a word such as null, that the decoder did not accept.
+	// The start of a text, a number or a word such as null that the decoder did not accept.
 	token := bytes.TrimLeft(read[min(int(dec.InputOffset()), position):position], jsonWhitespace+",:")
 	switch {
 	case len(token) > 0 && token[0] == '"' && !ends:
 		return position, mistakeInText(next), false
 	case len(token) > 0 && token[0] >= 'a' && token[0] <= 'z':
 		return position, unquoted, ends
-	case ends:
-		return position, "", true
+	case ends || len(token) > 0: // Also a number that is not complete.
+		return position, "", ends
 	}
 	before := bytes.TrimRight(read[:position], jsonWhitespace)
 	if len(before) == 0 {
