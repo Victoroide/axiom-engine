@@ -662,6 +662,7 @@ Runs daily (`17 6 * * *` / 06:17 UTC) and on `workflow_dispatch` with top-level 
 | Target | Package | Crasher artifact |
 | --- | --- | --- |
 | `FuzzCanonical` | `./internal/graph` | `fuzz-crashers-FuzzCanonical` |
+| `FuzzClientAddress` | `./internal/server` | `fuzz-crashers-FuzzClientAddress` |
 | `FuzzDecode` | `./internal/graph` | `fuzz-crashers-FuzzDecode` |
 | `FuzzEarlierRequest` | `./internal/mcpserver` | `fuzz-crashers-FuzzEarlierRequest` |
 | `FuzzLoad` | `./internal/config` | `fuzz-crashers-FuzzLoad` |

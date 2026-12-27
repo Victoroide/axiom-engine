@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- `mcp-http` reads `X-Forwarded-For` exactly like the HTTP API. An address with a zone, such as `fe80::1%eth0`, or with characters other than blanks and tabs around it no longer counts as an address there.
+
 ## [0.18.1] - 2026-12-26
 
 ### Changed
