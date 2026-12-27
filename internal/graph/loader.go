@@ -66,7 +66,7 @@ func decode(r io.Reader, checkCanceled func() error) (*InMemoryGraph, error) {
 		if startsWithByteOrderMark(&read, input) {
 			return nil, fmt.Errorf("graph starts with a byte order mark; save the file as UTF-8 without BOM")
 		}
-		return nil, fmt.Errorf("decode graph: %w", stableJSONError(err, read.Bytes(), input.err))
+		return nil, fmt.Errorf("decode graph: %w", stableJSONError(err, &read, input))
 	}
 	if start != json.Delim('[') {
 		return nil, fmt.Errorf("graph must contain exactly one JSON array")
@@ -115,7 +115,7 @@ func decode(r io.Reader, checkCanceled func() error) (*InMemoryGraph, error) {
 			return nil, fmt.Errorf("tuple %d at line %d %w", i, lineAt(read.Bytes(), start), keysErr)
 		}
 		if err != nil {
-			return nil, fmt.Errorf("decode graph tuple %d at line %d: %w", i, lineAt(read.Bytes(), start), stableJSONError(err, read.Bytes(), input.err))
+			return nil, fmt.Errorf("decode graph tuple %d at line %d: %w", i, lineAt(read.Bytes(), start), stableJSONError(err, &read, input))
 		}
 		tuple.Subject = strings.TrimSpace(tuple.Subject)
 		tuple.Relation = strings.TrimSpace(tuple.Relation)
@@ -134,7 +134,7 @@ func decode(r io.Reader, checkCanceled func() error) (*InMemoryGraph, error) {
 	}
 	end, err := dec.Token()
 	if err != nil {
-		return nil, fmt.Errorf("decode graph: %w", stableJSONError(err, read.Bytes(), input.err))
+		return nil, fmt.Errorf("decode graph: %w", stableJSONError(err, &read, input))
 	}
 	if end != json.Delim(']') {
 		return nil, fmt.Errorf("graph must contain exactly one JSON array")
@@ -226,14 +226,18 @@ func startsWithByteOrderMark(read *bytes.Buffer, rest io.Reader) bool {
 
 // graphSyntaxError replaces the text of a decoder error, which quotes the file.
 type graphSyntaxError struct {
-	cause error
-	line  int
-	ends  bool // The text is correct up to its end.
+	cause  error
+	line   int
+	reason string // Empty if the mistake is not a common one.
+	ends   bool   // The text is correct up to its end.
 }
 
 func (e graphSyntaxError) Error() string {
 	if e.ends {
 		return fmt.Sprintf("the file ends too early, in line %d", e.line)
+	}
+	if e.reason != "" {
+		return fmt.Sprintf("invalid JSON syntax in line %d: %s", e.line, e.reason)
 	}
 	return fmt.Sprintf("invalid JSON syntax in line %d", e.line)
 }
@@ -241,18 +245,29 @@ func (e graphSyntaxError) Error() string {
 func (e graphSyntaxError) Unwrap() error { return e.cause }
 
 // stableJSONError names the line of the mistake for a syntax error and for a
-// file that ends too early. readErr is the last error of the input: any other
-// than io.EOF is the reason itself.
-func stableJSONError(err error, read []byte, readErr error) error {
+// file that ends too early. Any other last error of the input than io.EOF is the
+// reason itself.
+func stableJSONError(err error, read *bytes.Buffer, input *graphReader) error {
 	_, syntax := errors.AsType[*json.SyntaxError](err)
-	atEnd := errors.Is(readErr, io.EOF)
+	if syntax && endsInsideRune(read.Bytes()) {
+		_, _ = io.CopyN(read, input, utf8.UTFMax-1) // The rest of the character that is the mistake.
+	}
+	atEnd := errors.Is(input.err, io.EOF)
 	if !syntax && (!atEnd || !errors.Is(err, io.EOF) && !errors.Is(err, io.ErrUnexpectedEOF)) {
 		return err
 	}
 	// The quoted character and offset of err can vary when a read ends inside an
 	// invalid rune. Keep the original error available to callers.
-	position, ends := mistakeAt(read)
-	return graphSyntaxError{cause: err, line: lineAt(read, position), ends: ends && atEnd}
+	position, reason, ends := mistakeAt(read.Bytes())
+	return graphSyntaxError{cause: err, line: lineAt(read.Bytes(), position), reason: reason, ends: ends && atEnd}
+}
+
+func endsInsideRune(read []byte) bool {
+	start := len(read) - 1
+	for start > 0 && start > len(read)-utf8.UTFMax && !utf8.RuneStart(read[start]) {
+		start--
+	}
+	return start >= 0 && !utf8.FullRune(read[start:])
 }
 
 // mistakeAt returns the position of the first syntax error in read. If the text
@@ -260,19 +275,77 @@ func stableJSONError(err error, read []byte, readErr error) error {
 // could become null, it returns the end of the text without trailing blanks and
 // true. For a comma too many the position is the comma. For a missing comma it
 // is the end of the value before it, because the next character can be lines
-// below. The result does not depend on how the input was read.
-func mistakeAt(read []byte) (position int, ends bool) {
+// below. For the mistakes that people make by hand it also returns a reason,
+// which does not quote the file. The result does not depend on how the input was
+// read.
+func mistakeAt(read []byte) (position int, reason string, ends bool) {
 	dec := jsontext.NewDecoder(bytes.NewReader(read), jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
-	syntactic, ok := errors.AsType[*jsontext.SyntacticError](dec.SkipValue())
+	_, err := dec.ReadToken()
+	for err == nil && dec.StackDepth() > 0 {
+		_, err = dec.ReadToken()
+	}
+	const unquoted = `keys and texts need quotation marks (")`
+	syntactic, ok := errors.AsType[*jsontext.SyntacticError](err)
 	if !ok || errors.Is(syntactic, io.ErrUnexpectedEOF) {
-		return len(bytes.TrimRight(read, jsonWhitespace)), true
+		position, ends = len(bytes.TrimRight(read, jsonWhitespace)), true
+	} else {
+		position = int(syntactic.ByteOffset)
 	}
-	position = int(syntactic.ByteOffset)
+	next, _ := utf8.DecodeRune(read[position:])
+	// The start of a text, or of a word such as null, that the decoder did not accept.
+	token := bytes.TrimLeft(read[min(int(dec.InputOffset()), position):position], jsonWhitespace+",:")
+	switch {
+	case len(token) > 0 && token[0] == '"' && !ends:
+		return position, mistakeInText(next), false
+	case len(token) > 0 && token[0] >= 'a' && token[0] <= 'z':
+		return position, unquoted, ends
+	case ends:
+		return position, "", true
+	}
 	before := bytes.TrimRight(read[:position], jsonWhitespace)
-	if len(before) > 0 && !bytes.ContainsRune([]byte(",:{["), rune(before[len(before)-1])) && bytes.ContainsRune([]byte(`"{[`), rune(read[position])) {
-		return len(before), false
+	if len(before) == 0 {
+		return position, "", false
 	}
-	return position, false
+	last := before[len(before)-1]
+	container, elements := dec.StackIndex(dec.StackDepth())
+	missing := "a comma is missing"
+	if container == '{' && elements%2 == 1 {
+		missing = "a colon is missing"
+	}
+	switch {
+	case strings.ContainsRune("“”„‟‘’‚‛«»＂'`", next):
+		return position, `quotation marks around keys and texts must be straight ones (")`, false
+	case next == '/' || next == '#':
+		return position, "JSON has no comments", false
+	case next == '"' && last == '"' && len(before) == position && missing != "a colon is missing":
+		return position, `a comma is missing, or a quotation mark inside a text must be written as \"`, false
+	case strings.ContainsRune(`"{[`, next) && !strings.ContainsRune(",:{[", rune(last)):
+		return len(before), missing, false
+	case next == ',' && last == ':':
+		return position, "a text is missing", false
+	case next == ',' && missing == "a colon is missing":
+		return position, missing, false
+	case next == ',':
+		return position, "a comma too many", false
+	case strings.ContainsRune(",:{[", rune(last)) && unicode.IsLetter(next):
+		return position, unquoted, false
+	case last == '"' && (unicode.IsLetter(next) || unicode.IsDigit(next) || next == '¡' || next == '¿'):
+		return position, `a quotation mark inside a text must be written as \"`, false
+	}
+	return position, "", false
+}
+
+// mistakeInText returns why the character next cannot stand inside a text.
+func mistakeInText(next rune) string {
+	switch next {
+	case '\n', '\r':
+		return "a text does not end on that line"
+	case '\t':
+		return "a text contains a tab"
+	case '\\':
+		return `a backslash inside a text must be written as \\`
+	}
+	return ""
 }
 
 // graphReader exposes at most the byte limit and reads one extra byte to

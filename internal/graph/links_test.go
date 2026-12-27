@@ -46,7 +46,7 @@ func TestLinkEntryErrors(t *testing.T) {
 		file, want string
 	}{
 		"unknown topic":           {linkFile(entry("Recursoin", goodLink)), `entry 1 at line 3 names the topic "Recursoin", which no tuple has`},
-		"second entry":            {linkFile(entry("Recursion", goodLink), entry(" RECURSION ", goodLink)), `entry 2 at line 4 is a second entry for the topic "Recursion"`},
+		"second entry":            {linkFile(entry("Recursion", goodLink), entry(" RECURSION ", goodLink)), `entry 2 at line 4 is a second entry for the topic "Recursion", put its explanation and its resources into one`},
 		"blank topic":             {linkFile(entry(" ", goodLink)), "entry 1 at line 3 has an empty topic"},
 		"topic is null":           {linkFile(`{"topic":null,"resources":[` + goodLink + `]}`), "entry 1 at line 3 has an empty topic"},
 		"no topic":                {linkFile(`{"resources":[` + goodLink + `]}`), "entry 1 at line 3 has an empty topic"},

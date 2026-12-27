@@ -247,7 +247,7 @@ func (g *InMemoryGraph) setApproved(entries []topicEntry, read []byte) error {
 			return fmt.Errorf("entry %d at line %d names the topic %s, which no tuple has", entry.index, lineAt(read, entry.start), quoteValue(entry.Topic))
 		}
 		if entered[topic] {
-			return fmt.Errorf("entry %d at line %d is a second entry for the topic %.64q", entry.index, lineAt(read, entry.start), topic)
+			return fmt.Errorf("entry %d at line %d is a second entry for the topic %.64q, put its explanation and its resources into one", entry.index, lineAt(read, entry.start), topic)
 		}
 		entered[topic] = true
 		if len(entry.Resources) > 0 {

@@ -231,7 +231,7 @@ func TestDecodeErrorNamesLineAndField(t *testing.T) {
 			{"missing field", `{"subject":"D","object":"E"}`, "tuple 2 at line %d has an empty relation"},
 			{"unknown field", `{"subject":"D","relation":"depends_on","object":"E","extra":1}`, `tuple 2 at line %d has an unknown key "extra"`},
 			{"repeated field", `{"subject":"D","relation":"depends_on","object":"E","object":"F"}`, `tuple 2 at line %d has a repeated key "object"`},
-			{"broken syntax", `{"subject":"D",}`, "decode graph tuple 2 at line %[1]d: invalid JSON syntax in line %[1]d"},
+			{"broken syntax", `{"subject":"D",}`, "decode graph tuple 2 at line %[1]d: invalid JSON syntax in line %[1]d: a comma too many"},
 		} {
 			t.Run(layout.name+"/"+tc.name, func(t *testing.T) {
 				input := layout.open + strings.Join(append(good, tc.tuple), layout.sep) + layout.end
@@ -249,10 +249,10 @@ func TestDecodeErrorNamesLineAndField(t *testing.T) {
 func TestDecodeLineIgnoresHowTheInputIsRead(t *testing.T) {
 	good := []string{`{"subject":"A","relation":"depends_on","object":"B"}`, `{"subject":"B","relation":"depends_on","object":"C"}`}
 	for _, tc := range []struct{ name, input, want string }{
-		{"doubled comma", "[" + good[0] + ",,\n" + good[1] + "]", "decode graph tuple 1 at line 1: invalid JSON syntax in line 1"},
-		{"stray comma on a line", "[" + good[0] + ",\n,\n" + good[1] + "]", "decode graph tuple 1 at line 2: invalid JSON syntax in line 2"},
-		{"comma before the first tuple", "[,\n" + good[0] + "]", "decode graph tuple 0 at line 1: invalid JSON syntax in line 1"},
-		{"commas on several lines", "[" + good[0] + ",\n,\n,\n" + good[1] + "]", "decode graph tuple 1 at line 2: invalid JSON syntax in line 2"},
+		{"doubled comma", "[" + good[0] + ",,\n" + good[1] + "]", "decode graph tuple 1 at line 1: invalid JSON syntax in line 1: a comma too many"},
+		{"stray comma on a line", "[" + good[0] + ",\n,\n" + good[1] + "]", "decode graph tuple 1 at line 2: invalid JSON syntax in line 2: a comma too many"},
+		{"comma before the first tuple", "[,\n" + good[0] + "]", "decode graph tuple 0 at line 1: invalid JSON syntax in line 1: a comma too many"},
+		{"commas on several lines", "[" + good[0] + ",\n,\n,\n" + good[1] + "]", "decode graph tuple 1 at line 2: invalid JSON syntax in line 2: a comma too many"},
 		{"empty fields", "[" + good[0] + ",\n" + `{"subject":"","relation":"","object":""}` + "]", "tuple 1 at line 2 has an empty subject"},
 		{"empty relation and object", "[" + good[0] + ",\n" + `{"subject":"D","relation":"","object":""}` + "]", "tuple 1 at line 2 has an empty relation"},
 	} {
@@ -263,6 +263,17 @@ func TestDecodeLineIgnoresHowTheInputIsRead(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestDecodeNamesACharacterThatAReadCuts(t *testing.T) {
+	const before, after = `[{"subject":`, `“A”,"relation":"is_a","object":"B"}]`
+	const want = `decode graph tuple 0 at line 1: invalid JSON syntax in line 1: quotation marks around keys and texts must be straight ones (")`
+	for cut := range len("“") + 1 {
+		r := io.MultiReader(strings.NewReader(before+after[:cut]), strings.NewReader(after[cut:]))
+		if _, err := Decode(r); err == nil || err.Error() != want {
+			t.Errorf("cut after %d bytes: got %v, want %s", cut, err, want)
+		}
 	}
 }
 
@@ -297,21 +308,39 @@ func TestDecodeNamesTheLineOfTheMistake(t *testing.T) {
 		return start + rest
 	}
 	const syntax, ends = "invalid JSON syntax in line ", "the file ends too early, in line "
+	const tooMany, noComma, noColon, straight, unended = ": a comma too many", ": a comma is missing", ": a colon is missing",
+		`: quotation marks around keys and texts must be straight ones (")`, ": a text does not end on that line"
+	const comment, unquoted = ": JSON has no comments", `: keys and texts need quotation marks (")`
+	const inside, backslash = `: a quotation mark inside a text must be written as \"`, `: a backslash inside a text must be written as \\`
 	for _, tc := range []struct{ name, old, replacement, want string }{
-		{"comma after the last key", `"video"`, `"video",`, "decode graph tuple 1 at line 3: " + syntax + "9"},
-		{"comma after the last link", "}\n    ]", "},\n    ]", "decode graph tuple 1 at line 3: " + syntax + "16"},
-		{"comma after the list", "]\n  }", "],\n  }", "decode graph tuple 1 at line 3: " + syntax + "17"},
-		{"comma after the last object", "\"canary-g\"}\n", "\"canary-g\"},\n\n", "decode graph tuple 3 at line 22: " + syntax + "20"},
-		{"doubled comma", "},\n\n      {", "},\n,\n      {", "decode graph tuple 1 at line 3: " + syntax + "11"},
-		{"no comma after a key", `"canary-c",`, `"canary-c"`, "decode graph tuple 1 at line 3: " + syntax + "7"},
-		{"no comma between links", "},\n\n      {", "}\n\n      {", "decode graph tuple 1 at line 3: " + syntax + "10"},
-		{"no comma between objects", "},\n\n  {", "}\n\n  {", "decode graph tuple 2 at line 20: " + syntax + "18"},
-		{"no colon", `"title": "canary-e"`, `"title" "canary-e"`, "decode graph tuple 1 at line 3: " + syntax + "13"},
-		{"curly quotation marks around a key", `"title": "canary-e"`, `“title”: "canary-e"`, "decode graph tuple 1 at line 3: " + syntax + "13"},
-		{"curly quotation marks around a value", `"canary-e"`, `“canary-e”`, "decode graph tuple 1 at line 3: " + syntax + "13"},
-		{"curly quotation mark at the end", `"canary-e"`, `"canary-e”`, "decode graph tuple 1 at line 3: " + syntax + "13"},
-		{"no quotation mark at the end", `"canary-e"`, `"canary-e`, "decode graph tuple 1 at line 3: " + syntax + "13"},
-		{"no quotation mark at the start", `"canary-e"`, `canary-e"`, "decode graph tuple 1 at line 3: " + syntax + "13"},
+		{"comma after the last key", `"video"`, `"video",`, "decode graph tuple 1 at line 3: " + syntax + "9" + tooMany},
+		{"comma after the last link", "}\n    ]", "},\n    ]", "decode graph tuple 1 at line 3: " + syntax + "16" + tooMany},
+		{"comma after the list", "]\n  }", "],\n  }", "decode graph tuple 1 at line 3: " + syntax + "17" + tooMany},
+		{"comma after the last object", "\"canary-g\"}\n", "\"canary-g\"},\n\n", "decode graph tuple 3 at line 22: " + syntax + "20" + tooMany},
+		{"doubled comma", "},\n\n      {", "},\n,\n      {", "decode graph tuple 1 at line 3: " + syntax + "11" + tooMany},
+		{"no comma after a key", `"canary-c",`, `"canary-c"`, "decode graph tuple 1 at line 3: " + syntax + "7" + noComma},
+		{"no comma between links", "},\n\n      {", "}\n\n      {", "decode graph tuple 1 at line 3: " + syntax + "10" + noComma},
+		{"no comma between objects", "},\n\n  {", "}\n\n  {", "decode graph tuple 2 at line 20: " + syntax + "18" + noComma},
+		{"no colon", `"title": "canary-e"`, `"title" "canary-e"`, "decode graph tuple 1 at line 3: " + syntax + "13" + noColon},
+		{"curly quotation marks around a key", `"title": "canary-e"`, `“title”: "canary-e"`, "decode graph tuple 1 at line 3: " + syntax + "13" + straight},
+		{"curly quotation marks around a value", `"canary-e"`, `“canary-e”`, "decode graph tuple 1 at line 3: " + syntax + "13" + straight},
+		{"curly quotation mark at the end", `"canary-e"`, `"canary-e”`, "decode graph tuple 1 at line 3: " + syntax + "13" + unended},
+		{"no quotation mark at the end", `"canary-e"`, `"canary-e`, "decode graph tuple 1 at line 3: " + syntax + "13" + unended},
+		{"straight quotation marks inside a value", `"canary-e"`, `"the "canary" e"`, "decode graph tuple 1 at line 3: " + syntax + "13" + inside},
+		{"a word of JSON inside a value", `"canary-e"`, `"say "no" to e"`, "decode graph tuple 1 at line 3: " + syntax + "13" + inside},
+		{"doubled quotation marks inside a value", `"canary-e"`, `"the ""canary"" e"`, "decode graph tuple 1 at line 3: " + syntax + "13: a comma is missing, or a quotation mark inside a text must be written as \\\""},
+		{"a comment after a value", `"canary-e",`, `"canary-e", // first`, "decode graph tuple 1 at line 3: " + syntax + "13" + comment},
+		{"a comment behind the last value", `"article"`, `"article" // last`, "decode graph tuple 1 at line 3: " + syntax + "15" + comment},
+		{"a comment with a number sign", "[\n", "[\n# first\n", "decode graph tuple 0 at line 2: " + syntax + "2" + comment},
+		{"an equals sign for a colon", `"title": "canary-e"`, `"title"= "canary-e"`, "decode graph tuple 1 at line 3: " + syntax + "13"},
+		{"a semicolon for a comma", `"canary-e",`, `"canary-e";`, "decode graph tuple 1 at line 3: " + syntax + "13"},
+		{"a key without quotation marks", `"title": "canary-e"`, `title: "canary-e"`, "decode graph tuple 1 at line 3: " + syntax + "13" + unquoted},
+		{"single quotation marks", `"canary-e"`, `'canary-e'`, "decode graph tuple 1 at line 3: " + syntax + "13" + straight},
+		{"a formula", `"canary-e"`, `"\alpha"`, "decode graph tuple 1 at line 3: " + syntax + "13" + backslash},
+		{"a tab in a value", `"canary-e"`, "\"\tcanary-e\"", "decode graph tuple 1 at line 3: " + syntax + "13: a text contains a tab"},
+		{"no value", `"canary-e"`, "", "decode graph tuple 1 at line 3: " + syntax + "13: a text is missing"},
+		{"no colon and no value", `"title": "canary-e"`, `"title"`, "decode graph tuple 1 at line 3: " + syntax + "13" + noColon},
+		{"no quotation mark at the start", `"canary-e"`, `canary-e"`, "decode graph tuple 1 at line 3: " + syntax + "13" + unquoted},
 		{"no bracket after the links", "    ]\n", "", "decode graph tuple 1 at line 3: " + syntax + "17"},
 		{"wrong bracket at the end", "}\n]", "}\n}", "decode graph: " + syntax + "21"},
 		{"cut in a value", from(`ary-f"`), "", "decode graph tuple 1 at line 3: " + ends + "14"},
