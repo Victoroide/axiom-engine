@@ -376,7 +376,7 @@ func TestDecodeKeepsTheReasonOfAFailedRead(t *testing.T) {
 }
 
 func TestDecodeAcceptsOnlyTheKeysOfATuple(t *testing.T) {
-	const wrongType = "decode graph tuple 1 at line 2: json: cannot unmarshal %s into Go struct field GraphTuple.subject of type string"
+	const wrongType, noObject = "tuple 1 at line 2 has a wrong type at /subject", "tuple 1 at line 2 must be an object"
 	for _, tc := range []struct{ name, tuple, want string }{
 		{"any order", `{"object":"C","relation":"is_a","subject":"B"}`, ""},
 		{"escaped key", `{"sub\u006aect":"B","relation":"is_a","object":"C"}`, ""},
@@ -399,9 +399,12 @@ func TestDecodeAcceptsOnlyTheKeysOfATuple(t *testing.T) {
 		{"65 characters", `{"` + strings.Repeat("界", 65) + `":1}`, `tuple 1 at line 2 has an unknown key "` + strings.Repeat("界", 64) + `"`},
 		{"nested value of an unknown key", `{"subject":"B","relation":"is_a","object":"C","note":{"object":1,"object":2}}`, `tuple 1 at line 2 has an unknown key "note"`},
 		{"unknown key before a wrong type", `{"Subject":5}`, `tuple 1 at line 2 has an unknown key "Subject"`},
-		{"nested object", `{"subject":{"object":"X","object":"Y","Extra":1},"relation":"is_a","object":"C"}`, fmt.Sprintf(wrongType, "object")},
-		{"nested array", `{"subject":[{"subject":"X","subject":"Y"}],"relation":"is_a","object":"C"}`, fmt.Sprintf(wrongType, "array")},
-		{"number", `{"subject":5,"relation":"is_a","object":"C"}`, fmt.Sprintf(wrongType, "number")},
+		{"nested object", `{"subject":{"object":"X","object":"Y","Extra":1},"relation":"is_a","object":"C"}`, wrongType},
+		{"nested array", `{"subject":[{"subject":"X","subject":"Y"}],"relation":"is_a","object":"C"}`, wrongType},
+		{"number", `{"subject":5,"relation":"is_a","object":"C"}`, wrongType},
+		{"list for an object", `["B","is_a","C"]`, noObject},
+		{"text for an object", `"B is_a C"`, noObject},
+		{"list of a relation", `{"subject":"B","relation":["is_a"],"object":"C"}`, "tuple 1 at line 2 has a wrong type at /relation"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			input := "[{\"subject\":\"A\",\"relation\":\"depends_on\",\"object\":\"Base\"},\n" + tc.tuple + "]"
