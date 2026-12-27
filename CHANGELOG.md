@@ -6,6 +6,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Changed
+
+- The guides show how to change the version without a lost request, with a reverse proxy that knows the old and the new one. See [Without a lost request](docs/deployment.md#without-a-lost-request).
+- The guides give the Redis user of the service as a file, because `ACL SAVE` and `CONFIG REWRITE` fail in the official container image, and turn off the user `default`. See [Rate limits and Redis](docs/configuration.md#rate-limits-and-redis).
+- The steps for verified access tokens name the token type that the service needs and `SSL_CERT_FILE` for a private authority. See [Verified access tokens](docs/deployment.md#verified-access-tokens).
+
 ## [0.18.0] - 2026-12-26
 
 **Upgrade considerations:**

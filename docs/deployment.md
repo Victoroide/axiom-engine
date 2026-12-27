@@ -54,6 +54,10 @@ docker run -d \
   axiom-engine:local
 ```
 
+### Container network
+
+Containers started with `docker run` reach each other by name only in a network that you create. Run `docker network create axiom` and start the service, Redis and Prometheus with `--network axiom`. The service then finds Redis as `redis://<container name>:6379`, and Prometheus finds the service as `<container name>:8080`. Compose creates a network itself.
+
 ## Docker Compose
 
 The repository includes [docker-compose.yml](../docker-compose.yml) for managing local or staging container deployments:
@@ -262,7 +266,7 @@ gh attestation verify oci://ghcr.io/victoroide/axiom-engine:v0.18.0 --repo Victo
   --cert-identity 'https://github.com/Victoroide/axiom-engine/.github/workflows/release.yml@refs/tags/v0.18.0'
 ```
 
-`--repo` alone proves that this repository built the image, not for which release: the same command accepts an image of 0.12.0. `--cert-identity` fixes the release.
+If the check succeeds, the command exits with 0, and in a script it prints nothing. `--repo` alone proves that this repository built the image, not for which release: the same command accepts an image of 0.12.0. `--cert-identity` fixes the release.
 
 To verify the Cosign signature, use cosign v3 or later. The identity expression must name the exact release tag, with each dot written as `[.]`. An expression that ends in `refs/tags/v` also accepts an image that was signed for another release.
 
@@ -563,9 +567,32 @@ The times were measured with version 0.15.0 on Kubernetes 1.37, with one node an
 
 5. A refused setting ends the start with exit code 1, and `server.failed` names it. Otherwise [`/readyz`](#probes) answers 200 `{"status":"ok"}` on the new port. Pick a port that no program uses: on macOS, a program that listens only on IPv4, such as on 127.0.0.1 or 0.0.0.0, does not stop the start, and a request to that port can reach it instead. `mcp-http` has no `/readyz`: request its metadata under the public host name, for example with `curl --connect-to mcp.example:443:192.0.2.10:8444 https://mcp.example/.well-known/oauth-protected-resource/mcp`. Startup does not call the model provider: to find a wrong key or model, run `check-model` of the new version with the same settings, which makes [one model call](configuration.md#model-provider-settings).
 
-6. Stop the trial, then the old version, and start the new one on the usual port. With Compose, `docker compose up -d` does the last two. Requests fail between the stop and the start. Stop a container with `docker stop -t 65`, not `docker rm -f`, so that running plans can finish, also in a container that was started with a shorter stop time. Keep the old archive or image.
+6. With a proxy that knows both versions, go on with [Without a lost request](#without-a-lost-request). Otherwise stop the trial, then the old version, and start the new one on the usual port. With Compose, `docker compose up -d` does the last two. Requests fail between the stop and the start. Stop a container with `docker stop -t 65`, not `docker rm -f`, so that running plans can finish, also in a container that was started with a shorter stop time. Keep the old archive or image.
 
 To go back, stop the new version and start the old one. Before that, with `REDIS_URL` read the warning in [Upgrade and rollback](#upgrade-and-rollback), and if the curriculum has [approved links](knowledge-graph.md#approved-links), put back the file without them: a version before 0.9.0 does not start with such a file. Versions up to 0.11.0 do not start with [approved explanations](knowledge-graph.md#approved-explanations) either (see [Curriculum rollout](operations.md#curriculum-rollout)). With Compose, check out the old tag and run `docker compose up -d --build`. The old version ignores settings that it does not know. Start an archive up to 0.14.0 with `axiom-server-launch`.
+
+### Without a lost request
+
+For this you need a reverse proxy in front that knows both ports and tries the other one when a connection is refused. In Caddy 2, write this into the block of the site:
+
+```
+reverse_proxy 127.0.0.1:8080 127.0.0.1:8081 {
+	health_uri /readyz
+	health_interval 1s
+	lb_try_duration 3s
+	lb_try_interval 250ms
+}
+```
+
+In nginx, give each `server` in the `upstream` the setting `max_fails=0`, as in `server 127.0.0.1:8080 max_fails=0;`. Otherwise nginx leaves a port out for 10 seconds after a refused connection, even if the new version already answers there.
+
+When the new version answers on its port, stop only the old one, as in step 6. The new one stays where it is, and the next update uses the free port.
+
+List the proxy in [`TRUSTED_PROXIES`](configuration.md#server-settings), because otherwise all callers share one IP budget. Caddy sends their addresses itself. nginx needs `proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;`.
+
+This was tested with 0.17.1 and 0.18.0 and requests that need no model. In ten changes under load, none of 16,734 requests failed with Caddy, and the slowest took one second. With nginx, none of 20,139 failed. With only the addresses in the Caddy example, 28 % failed.
+
+Without `REDIS_URL`, the new version starts with empty rate limits and without the stored plans of the old one, so a retry with the same `Idempotency-Key` is a new request.
 
 ## Operating notes
 
@@ -793,7 +820,9 @@ export AXIOM_AUTH_AUDIENCE=https://api.example/axiom
 export AXIOM_AUTH_JWKS_URL=https://identity.example/keys
 ```
 
-Configure the issuer to issue signed access tokens for the API audience, with stable tenant and caller claims and the scopes each client needs. Allow the server to reach the configured key set URL over HTTPS. Verified HTTP mode uses zero clock skew: if the clock of the issuer is ahead, the service refuses each new token until its own clock has caught up. Synchronize both clocks.
+Configure the issuer to issue signed access tokens for the API audience, with stable tenant and caller claims and the scopes each client needs. The header `typ` of a token must be `at+jwt`. Many issuers write `JWT` unless you change it, and the service answers such a token with 401 and writes `token_check` `type` into the access record. Turn on `at+jwt` as in the settings for some issuers below. If yours cannot write it, read [Tokens without a type](configuration.md#tokens-without-a-type). For every other 401, `token_check` names [the check that failed](configuration.md#access-token-requirements).
+
+Allow the server to reach the configured key set URL over HTTPS. If its certificate comes from a private authority, name the PEM file of that authority in `SSL_CERT_FILE`, as for [a model provider](configuration.md#connections-to-the-provider). Verified HTTP mode uses zero clock skew: if the clock of the issuer is ahead, the service refuses each new token until its own clock has caught up. Synchronize both clocks.
 
 The server handles the key set as follows:
 - It loads keys on demand.
