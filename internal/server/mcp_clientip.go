@@ -51,15 +51,15 @@ func (p proxyPolicy) clientIP(remote string, forwarded []string) string {
 	leftmost := ""
 	for end := len(chain); end > 0; {
 		start := strings.LastIndexByte(chain[:end], ',')
-		hop := strings.TrimSpace(chain[start+1 : end])
+		hop := strings.Trim(chain[start+1:end], " \t")
 		end = max(start, 0)
 		if hop == "" {
 			continue
 		}
 		address, err := netip.ParseAddr(hop)
-		if err != nil {
-			// A hop such as "unknown" or "IP:port" names no trusted proxy, so
-			// nothing to its left can be trusted either.
+		if err != nil || address.Zone() != "" {
+			// A hop such as "unknown", "IP:port" or "fe80::1%eth0" names no
+			// trusted proxy, so nothing to its left can be trusted either.
 			break
 		}
 		leftmost = address.Unmap().String()
