@@ -268,7 +268,7 @@ gh attestation verify oci://ghcr.io/victoroide/axiom-engine:v0.18.2 --repo Victo
 
 If the check succeeds, the command exits with 0, and in a script it prints nothing. `--repo` alone proves that this repository built the image, not for which release: the same command accepts an image of 0.12.0. `--cert-identity` fixes the release.
 
-To verify the Cosign signature, use cosign v3 or later. The identity expression must name the exact release tag, with each dot written as `[.]`. An expression that ends in `refs/tags/v` also accepts an image that was signed for another release.
+With cosign v3 or later (from the release page of the Sigstore project), you can also verify the Cosign signature. The identity expression must name the exact release tag, with each dot written as `[.]`. An expression that ends in `refs/tags/v` also accepts an image that was signed for another release.
 
 ```sh
 cosign verify ghcr.io/victoroide/axiom-engine:v0.18.2 \
@@ -600,7 +600,7 @@ Without `REDIS_URL`, the new version starts with empty rate limits and without t
 
 By default, the server loads an embedded seed curriculum of 23 concepts. The container image bundles a larger computer science curriculum (130 concepts) located at `/usr/share/axiom-engine/graphs/computer-science.json`, owned by `root:root` and readable by the non-root runtime user.
 
-To run the container with the bundled curriculum:
+To run the container with the bundled curriculum (`axiom-engine:local` is the image that you [built](#build-stages); the published one works too):
 
 **Warning:** `AXIOM_AUTH_DISABLED=true` accepts every request. Keep the port on loopback, use it only for a trial and stop the service afterwards: a web page that is open in a browser on the same computer can reach it too.
 

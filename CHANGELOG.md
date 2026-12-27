@@ -9,6 +9,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ### Fixed
 
 - A curriculum reload that fails says why: the `graph.reload` record has an `error_class`, such as `not_found`, `permission` or `invalid`. The guides warn that a file mounted alone into a container does not follow a rename, so the reload keeps the old curriculum. See [Curriculum rollout](docs/operations.md#curriculum-rollout).
+- An error about invalid JSON in a curriculum file says what is wrong, for example `a comma is missing` or `quotation marks around keys and texts must be straight ones (")`. An error about a second entry for a topic says that its explanation and its resources belong in one. See [Validation rules](docs/knowledge-graph.md#validation-rules).
 
 ## [0.18.2] - 2026-12-27
 

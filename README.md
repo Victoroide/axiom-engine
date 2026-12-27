@@ -111,7 +111,7 @@ Build requirement: the Go version in `go.mod`.
 
 ### Without a Model Account
 
-The shortest way is the published image. Only the plan routes call a model provider, and only for topics without an [approved explanation](docs/knowledge-graph.md#approved-explanations); the topic and cognitive graph routes read the in-memory graph.
+The shortest way is the published image. Only the plan routes call a model provider, and only for topics without an [approved explanation](docs/knowledge-graph.md#approved-explanations); the topic and cognitive graph routes read the in-memory graph. The service starts with a small example curriculum for computer science, and step 3 replaces it with a file of your own.
 
 1. Create a token and start the image:
 
