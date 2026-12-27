@@ -620,7 +620,7 @@ To validate the bundled curriculum file directly using the container binary:
 docker run --rm axiom-engine:local validate-graph /usr/share/axiom-engine/graphs/computer-science.json
 ```
 
-To reload a curriculum in a running container, mount its directory and set `GRAPH_FILE` to the path inside that mount. Stage and rename the replacement on the host, then send `docker kill --signal=HUP <container>` to each replica started with `GRAPH_RELOAD_ENABLED=true`. A directory mount exposes the replacement after the rename. [Curriculum rollout](operations.md#curriculum-rollout)
+To reload a curriculum in a running container, mount its directory and set `GRAPH_FILE` to the path inside that mount. Stage and rename the replacement on the host, then send `docker kill --signal=HUP <container>` to each replica started with `GRAPH_RELOAD_ENABLED=true`. A file mounted alone does not follow the rename, and the old curriculum stays. [Curriculum rollout](operations.md#curriculum-rollout)
 
 ### Log format
 
