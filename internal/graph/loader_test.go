@@ -334,6 +334,7 @@ func TestDecodeNamesTheLineOfTheMistake(t *testing.T) {
 		{"a comment with a number sign", "[\n", "[\n# first\n", "decode graph tuple 0 at line 2: " + syntax + "2" + comment},
 		{"an equals sign for a colon", `"title": "canary-e"`, `"title"= "canary-e"`, "decode graph tuple 1 at line 3: " + syntax + "13"},
 		{"a semicolon for a comma", `"canary-e",`, `"canary-e";`, "decode graph tuple 1 at line 3: " + syntax + "13"},
+		{"a number without an end", `"title": "canary-e"`, `"title": 7."canary-e"`, "decode graph tuple 1 at line 3: " + syntax + "13"},
 		{"a key without quotation marks", `"title": "canary-e"`, `title: "canary-e"`, "decode graph tuple 1 at line 3: " + syntax + "13" + unquoted},
 		{"single quotation marks", `"canary-e"`, `'canary-e'`, "decode graph tuple 1 at line 3: " + syntax + "13" + straight},
 		{"a formula", `"canary-e"`, `"\alpha"`, "decode graph tuple 1 at line 3: " + syntax + "13" + backslash},

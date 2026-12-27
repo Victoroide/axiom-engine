@@ -46,6 +46,7 @@ func FuzzDecode(f *testing.F) {
 	f.Add([]byte(linkFile(`{"explanation":null,"topic":"Recursion","resources":[` + goodLink + `]}`)))
 	f.Add([]byte(linkFile("{\"topic\":\"Recursion\",\"explanation\":\"a\xff\"}")))
 	f.Add([]byte(`[{"subject":"A", n0`))
+	f.Add([]byte(`[{"subject":"A",10000000000."`))
 	f.Add([]byte("[{\"subject\":\"A\",\n\"relation\":\"is_a\",\n\"object\":\"B\"},\n\n"))
 	f.Add([]byte("\ufeff[]"))
 	f.Add([]byte(`[{"subject":"می\u200cخواهم","relation":"is_a","object":"अध्याय ९"},{"subject":"क्\u200d","relation":"is_a","object":"अध्याय 9"}]`))
