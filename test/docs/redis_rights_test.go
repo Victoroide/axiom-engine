@@ -118,15 +118,15 @@ func guideRights(t *testing.T) []string {
 	}
 	var line string
 	for candidate := range strings.SplitSeq(string(data), "\n") {
-		if strings.Contains(candidate, "ACL SETUSER ") {
+		if strings.Contains(candidate, "user axiom on ") {
 			if line != "" {
-				t.Fatal("the guide has more than one ACL SETUSER line")
+				t.Fatal("the guide has more than one line with the user axiom")
 			}
 			line = candidate
 		}
 	}
 	if line == "" {
-		t.Fatal("the guide has no ACL SETUSER line")
+		t.Fatal("the guide has no line with the user axiom")
 	}
 	matches := rightRe.FindAllStringSubmatch(line, -1)
 	rights := make([]string, 0, len(matches))

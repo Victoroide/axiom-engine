@@ -74,11 +74,25 @@ With Redis, `IDEMPOTENCY_MAX_ENTRIES` does not apply. A plan stays until `IDEMPO
 - Each connection attempt takes at most 1 second, and each read and each write at most 500 ms, also during the startup check. No setting changes these three limits. A request fails with HTTP 503 `service_unavailable` when a read or write exceeds its limit or no connection attempt succeeds.
 - In `REDIS_URL`, write special characters of the password percent-encoded, for example `@` as `%40`, `/` as `%2F`, `#` as `%23` and `:` as `%3A`.
 - `rediss://` connects with TLS. The certificate must name the host in `REDIS_URL`, and the service trusts [the same authorities](#connections-to-the-provider) as for a model provider, so an internal one needs `SSL_CERT_FILE`. The service has no client certificate, but Redis requires one by default: set `tls-auth-clients no` in Redis. If the port has no TLS, the start fails with `no answer in time`.
-- A Redis user of its own needs only the rights below, tested with Redis 7.4 and Valkey 9.2. Create it in `redis-cli` with a password of your own and name both in the URL, as in `rediss://axiom:change-me@redis.internal:6380`. Then save it with `ACL SAVE`, or with `CONFIG REWRITE` if Redis has no ACL file, because otherwise it is gone after a restart of Redis. The start checks only the connection. If a right is missing, requests get HTTP 503, and `storage.failed` has the `error_class` `permission`.
+- A Redis user of its own needs only the rights below, tested with Redis 7.4 and Valkey 9.2. Write both lines into a file `users.acl`, with a password of your own. The first line turns off the user `default`, who otherwise may do everything without a password. Leave it out if other programs use this Redis without a user.
 
   ```
-  ACL SETUSER axiom on >change-me resetchannels ~axiom:* +ping +hello +select +client|setinfo +eval +evalsha +time +del +expire +pexpire +hexists +hget +hmget +hset +zadd +zincrby +zrange +zrem +zscore
+  user default off
+  user axiom on >change-me resetchannels ~axiom:* +ping +hello +select +client|setinfo +eval +evalsha +time +del +expire +pexpire +hexists +hget +hmget +hset +zadd +zincrby +zrange +zrem +zscore
   ```
+
+  Start Redis with this file, for example with the official image:
+
+  ```sh
+  chmod 644 users.acl
+  docker run -d --name redis --network axiom -v "$PWD/users.acl:/users.acl:ro" redis:7.4-alpine redis-server --aclfile /users.acl
+  ```
+
+  Name the user in the URL, here `redis://axiom:change-me@redis:6379` for a service in the same [network](deployment.md#container-network).
+
+  In a Redis that already runs, enter the second line in `redis-cli` with `ACL SETUSER` in place of `user`. Then save it with `ACL SAVE`, or with `CONFIG REWRITE` if Redis has no ACL file, because otherwise it is gone after a restart. Without an ACL file and a config file, as in the official image, both fail.
+
+  The start checks only the connection. If a right is missing, requests get HTTP 503, and `storage.failed` has the `error_class` `permission`.
 
 - With Redis, pending idempotency reservations are leased for `REQUEST_TIMEOUT + 3s`. In memory they last until the request ends.
 - Connection error logs omit credentials and URLs. While the client cannot open a connection, it reports this as `redis.client_failed`, at most one record every 30 seconds. [Log format](deployment.md#log-format)

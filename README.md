@@ -213,7 +213,7 @@ The shortest way is the published image. Only the plan routes call a model provi
 
 4. [Which request to use](#which-request-to-use) lists the other requests. They work without a model account for every curriculum.
 
-5. To stop the service and free the port, run `docker rm -f axiom-engine`. For plans, start it again with `--stop-timeout 65`, so that a stop does not cut running plans, and with each setting of your [model provider](docs/configuration.md#model-provider-settings) as `-e`.
+5. To stop the service and free the port, run `docker stop axiom-engine` and then `docker rm axiom-engine`. If you add the settings of a [model provider](docs/configuration.md#model-provider-settings) with `-e`, start the container with `--stop-timeout 65` too, so that a stop does not cut running plans.
 
 To run it from the source instead, follow the steps below. Without a model account, set only `AXIOM_INTERNAL_TOKEN` and leave out the provider credentials.
 
