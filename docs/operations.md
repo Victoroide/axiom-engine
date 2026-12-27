@@ -152,7 +152,7 @@ If Redis cannot make a rate-limit decision, the API returns HTTP 503 `service_un
 Before you start each HTTP or MCP replica, set `GRAPH_RELOAD_ENABLED=true` and point `GRAPH_FILE` at a readable local regular file. Reload is supported on Linux and macOS. Set `LOG_LEVEL=info` or `debug` to see the active revision during rollout. HTTP and remote MCP write logs to stdout. Stdio MCP writes them to stderr.
 
 1. Stage the replacement beside `GRAPH_FILE` on the same filesystem and make it readable by the serving process. Run `axiom-server validate-graph <staged-file>` and record the SHA-256 of the staged file. Retain the preceding file for rollback.
-2. Atomically rename the staged file over `GRAPH_FILE`. Distribute the same bytes. After its file is in place, send `kill -HUP <pid>` to **each** enabled replica. Operators or the deployment system own both steps. A replica without `GRAPH_RELOAD_ENABLED=true` shuts down on this signal.
+2. Atomically rename the staged file over `GRAPH_FILE`. Distribute the same bytes. After its file is in place, send `kill -HUP <pid>` to **each** enabled replica. Operators or the deployment system own both steps. A replica without `GRAPH_RELOAD_ENABLED=true` shuts down on this signal. For a container, the command is `docker kill --signal=HUP <container>`, and the directory of the file must be mounted, not the file alone. A file mounted alone does not follow a rename: the reload then reports `unchanged` on Linux and `failed` with `not_found` in Docker Desktop on a Mac, and the old curriculum stays. In that case start the container again.
 3. Within **60 seconds from the start of the fleet rollout**, verify that each serving replica reports the expected `graph_revision` in its `graph.reload` log. If any replica still differs at the deadline, stop the rollout and drain it, or restore the previous file by rename and signal the affected replicas.
 
 Versions before 0.9.0 refuse a file with [approved links](knowledge-graph.md#approved-links). Upgrade every replica before you add the first link, and keep a file without links for a return to an older version. Versions up to 0.11.0 refuse a file with [approved explanations](knowledge-graph.md#approved-explanations), so the same holds for the first text.
@@ -161,10 +161,16 @@ The revision is the SHA-256 of the complete file, including whitespace. The `gra
 - `loaded` at startup.
 - `published` after a successful swap.
 - `unchanged` for identical bytes.
-- `failed` when the replacement cannot be loaded or validated.
+- `failed` when the replacement cannot be loaded or validated. `error_class` names the reason:
+  - `not_found`: there is no file at `GRAPH_FILE`.
+  - `permission`: the serving process may not read it.
+  - `not_regular`: it is a directory, a pipe or another special file.
+  - `too_large`: it has more than 8388608 bytes.
+  - `unreadable`: opening or reading it failed for another reason.
+  - `invalid`: its content breaks a [validation rule](knowledge-graph.md#validation-rules). `validate-graph` names the rule and the line.
 - `canceled` when shutdown interrupts a load.
 
-Each record includes the active revision and cumulative `published_total` and `failed_total` counts. Records omit the file path, curriculum contents and raw errors, so run `validate-graph` separately to diagnose validation errors. The HTTP API with `METRICS_ENABLED=true` and remote MCP with `MCP_METRICS_ADDR` also expose the unlabeled counters `axiom_graph_reload_success_total` and `axiom_graph_reload_failure_total`.
+Each record includes the active revision and cumulative `published_total` and `failed_total` counts. Records omit the file path, curriculum contents and raw errors. The HTTP API with `METRICS_ENABLED=true` and remote MCP with `MCP_METRICS_ADDR` also expose the unlabeled counters `axiom_graph_reload_success_total` and `axiom_graph_reload_failure_total`.
 
 Shutdown cancels any active reload as soon as draining starts and waits for the loader to release its file within the existing shutdown deadline.
 
@@ -480,5 +486,5 @@ First checks for each alert:
 - `AxiomEngineModelThrottled`: Check provider quotas and `LLM_MAX_CONCURRENCY`. For Bedrock, see [Bedrock Throttling](#bedrock-throttling).
 - `AxiomEngineQueueTimeouts`: Check `axiom_llm_inflight`, `LLM_MAX_CONCURRENCY` and provider latency. See [Queue Saturation](#queue-saturation).
 - `AxiomEngineCallsOutliveRequests`: Check provider latency and whether `axiom_llm_inflight_after_cancel` holds slots at `LLM_MAX_CONCURRENCY`. See [Queue Saturation](#queue-saturation).
-- `AxiomEngineReloadFailed`: Check `graph.reload` logs and run `axiom-server validate-graph` on the staged file. See [Curriculum Rollout](#curriculum-rollout).
+- `AxiomEngineReloadFailed`: Read the `error_class` in the `graph.reload` record. For `invalid`, run `axiom-server validate-graph` on the staged file. See [Curriculum Rollout](#curriculum-rollout).
 - `AxiomEngineTraceExportFailing`: The `destination` label names the receiver. Check that it is reachable from the pod and that its key is accepted. See [Exporter Error Handling and Shutdown Flushing](#exporter-error-handling-and-shutdown-flushing).

@@ -86,12 +86,17 @@ func reloadCommand(t *testing.T, mode, path, enabled string, env ...string) *exe
 	return cmd
 }
 
-func assertGraphReloadLog(t *testing.T, logs *processRecords, outcome, revision string, published, failed int) {
+func assertGraphReloadLog(t *testing.T, logs *processRecords, outcome, revision string, published, failed int) (errorClass string) {
 	t.Helper()
 	record := awaitGraphProcessLog(t, logs, "graph.reload")
 	if record["outcome"] != outcome || record["graph_revision"] != revision || record["published_total"] != float64(published) || record["failed_total"] != float64(failed) {
 		t.Fatalf("graph.reload=%v, want %s %s %d %d", record, outcome, revision, published, failed)
 	}
+	class, named := record["error_class"].(string)
+	if named != (outcome == "failed") {
+		t.Fatalf("graph.reload=%v, want an error_class only for a failure", record)
+	}
+	return class
 }
 
 func awaitGraphProcessLog(t *testing.T, logs *processRecords, message string) map[string]any {

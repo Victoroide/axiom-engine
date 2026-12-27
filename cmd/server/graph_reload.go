@@ -80,7 +80,7 @@ func startGraphReload(cfg config.Config, curriculum *graph.Curriculum, logger *s
 	ctx, cancel := context.WithCancel(context.Background())
 	r := &graphReload{path: cfg.GraphFile, curriculum: curriculum, logger: logger, signals: make(chan os.Signal, 1), done: make(chan struct{}), cancel: cancel}
 	signal.Notify(r.signals, syscall.SIGHUP)
-	r.log(ctx, "loaded")
+	r.log(ctx, "loaded", nil)
 	go r.run(ctx, graph.LoadSnapshot)
 	return r
 }
@@ -100,7 +100,7 @@ func (r *graphReload) run(ctx context.Context, load func(context.Context, string
 		r.mu.Lock()
 		if ctx.Err() != nil {
 			r.mu.Unlock()
-			r.log(ctx, "canceled")
+			r.log(ctx, "canceled", nil)
 			return
 		}
 		outcome := "unchanged"
@@ -113,7 +113,7 @@ func (r *graphReload) run(ctx context.Context, load func(context.Context, string
 			outcome = "published"
 		}
 		r.mu.Unlock()
-		r.log(ctx, outcome)
+		r.log(ctx, outcome, err)
 	}
 }
 
@@ -121,14 +121,18 @@ func (r *graphReload) counts() (published, failed uint64) {
 	return r.published.Load(), r.failed.Load()
 }
 
-func (r *graphReload) log(ctx context.Context, outcome string) {
+// log names only the class of err, because its text can quote the path and the
+// curriculum.
+func (r *graphReload) log(ctx context.Context, outcome string, err error) {
 	published, failed := r.counts()
 	level := slog.LevelInfo
-	if outcome == "failed" {
+	attrs := []slog.Attr{slog.String("outcome", outcome), slog.String("graph_revision", r.curriculum.Current().Revision()),
+		slog.Uint64("published_total", published), slog.Uint64("failed_total", failed)}
+	if err != nil {
 		level = slog.LevelWarn
+		attrs = append(attrs, slog.String("error_class", graph.LoadFailureClass(err)))
 	}
-	r.logger.Log(ctx, level, "graph.reload", "outcome", outcome,
-		"graph_revision", r.curriculum.Current().Revision(), "published_total", published, "failed_total", failed)
+	r.logger.LogAttrs(ctx, level, "graph.reload", attrs...)
 }
 
 func (r *graphReload) stop() {

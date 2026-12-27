@@ -6,7 +6,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"strings"
+	"syscall"
 	"testing"
 )
 
@@ -46,5 +48,26 @@ func TestGraphReloadSnapshotHashesFullStream(t *testing.T) {
 	}
 	if !curriculum.Publish(equivalent) || curriculum.Current() != equivalent || !equivalent.Graph().NodeExists("Basics") {
 		t.Fatal("changed source bytes did not publish a new complete revision")
+	}
+}
+
+// brokenDisk gives the start of a curriculum and then the error of a read.
+type brokenDisk struct{ started bool }
+
+func (d *brokenDisk) Read(p []byte) (int, error) {
+	if d.started {
+		return 0, &fs.PathError{Op: "read", Path: "/private/course.json", Err: syscall.EIO}
+	}
+	d.started = true
+	return copy(p, `[{"subject":"A",`), nil
+}
+
+func TestLoadFailureClassOfABrokenRead(t *testing.T) {
+	_, err := decodeSnapshot(t.Context(), &brokenDisk{})
+	if err == nil {
+		t.Fatal("a curriculum that cannot be read was loaded")
+	}
+	if got := LoadFailureClass(err); got != "unreadable" {
+		t.Fatalf("class of %v is %q, want unreadable", err, got)
 	}
 }

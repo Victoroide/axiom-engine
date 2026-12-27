@@ -6,6 +6,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Fixed
+
+- A curriculum reload that fails says why: the `graph.reload` record has an `error_class`, such as `not_found`, `permission` or `invalid`. The guides warn that a file mounted alone into a container does not follow a rename, so the reload keeps the old curriculum. See [Curriculum rollout](docs/operations.md#curriculum-rollout).
+
 ## [0.18.2] - 2026-12-27
 
 ### Fixed

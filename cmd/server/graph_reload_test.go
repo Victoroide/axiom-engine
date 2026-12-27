@@ -72,7 +72,17 @@ func TestGraphReloadKeepsLastGood(t *testing.T) {
 	}()
 	assertGraphReloadLog(t, logs, "loaded", startRevision, 0, 0)
 	failed := 0
-	for _, replacement := range []string{"unchanged", "validation", "missing", "unreadable", "fifo", "directory", "oversized"} {
+	for _, tc := range []struct{ replacement, class string }{
+		{"unchanged", ""},
+		{"validation", "invalid"},
+		{"syntax", "invalid"},
+		{"missing", "not_found"},
+		{"unreadable", "permission"},
+		{"fifo", "not_regular"},
+		{"directory", "not_regular"},
+		{"oversized", "too_large"},
+	} {
+		replacement, class := tc.replacement, tc.class
 		t.Run(replacement, func(t *testing.T) {
 			if replacement == "unreadable" && os.Geteuid() == 0 {
 				t.Skip("root can read files without read permission")
@@ -85,6 +95,8 @@ func TestGraphReloadKeepsLastGood(t *testing.T) {
 				replaceCurriculum(t, path, curriculumJSON("Old Root"))
 			case "validation":
 				replaceCurriculum(t, path, `[{"subject":"private-topic","relation":"private-relation","object":"private-root"}]`)
+			case "syntax":
+				replaceCurriculum(t, path, `[{"subject":"private-topic",}]`)
 			case "unreadable":
 				replaceCurriculum(t, path, curriculumJSON("Unreadable Root"))
 				if err := os.Chmod(path, 0); err != nil {
@@ -110,7 +122,9 @@ func TestGraphReloadKeepsLastGood(t *testing.T) {
 				failed++
 				outcome = "failed"
 			}
-			assertGraphReloadLog(t, logs, outcome, startRevision, 0, failed)
+			if got := assertGraphReloadLog(t, logs, outcome, startRevision, 0, failed); got != class {
+				t.Fatalf("error_class=%q, want %q", got, class)
+			}
 			if curriculum.Current() != initial {
 				t.Fatal("replacement changed the active snapshot")
 			}

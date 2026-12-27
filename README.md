@@ -166,6 +166,8 @@ The shortest way is the published image. Only the plan routes call a model provi
      -e GRAPH_FILE=/course.json -v "$PWD/course.json:/course.json:ro" ghcr.io/victoroide/axiom-engine:v0.18.2
    ```
 
+   After a change to the file, check it and start the container again. To [replace it in a running service](docs/operations.md#curriculum-rollout), mount its directory instead of the file.
+
    Ask for a plan:
 
    ```sh

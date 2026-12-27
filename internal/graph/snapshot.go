@@ -5,8 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"sync/atomic"
 
 	"github.com/Victoroide/axiom-engine/internal/domain"
@@ -91,6 +93,28 @@ func (c *Curriculum) Publish(next *Snapshot) bool {
 	}
 }
 
+var errNotRegular = errors.New("graph file must be a regular file")
+
+// LoadFailureClass names why LoadSnapshot failed without the path or a text of
+// the file.
+func LoadFailureClass(err error) string {
+	_, system := errors.AsType[*fs.PathError](err)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "not_found"
+	case errors.Is(err, fs.ErrPermission):
+		return "permission"
+	case errors.Is(err, errNotRegular):
+		return "not_regular"
+	case errors.Is(err, errGraphBytes):
+		return "too_large"
+	case system:
+		return "unreadable"
+	default:
+		return "invalid"
+	}
+}
+
 // LoadSnapshot opens one local regular file and validates and hashes the same byte stream.
 func LoadSnapshot(ctx context.Context, path string) (*Snapshot, error) {
 	if err := ctx.Err(); err != nil {
@@ -106,7 +130,7 @@ func LoadSnapshot(ctx context.Context, path string) (*Snapshot, error) {
 		return nil, fmt.Errorf("stat graph: %w", err)
 	}
 	if !info.Mode().IsRegular() {
-		return nil, fmt.Errorf("graph file must be a regular file")
+		return nil, errNotRegular
 	}
 	if info.Size() > maxGraphBytes {
 		return nil, errGraphBytes
